@@ -125,10 +125,16 @@ export default function CoverPicker({ cover, title, onChange, onClose }) {
           <button
             key={bg + fg}
             className={current.bg === bg && current.fg === fg ? 'swatch pair on' : 'swatch pair'}
-            style={{ background: `linear-gradient(135deg, ${bg} 50%, ${fg} 50%)` }}
             onClick={() => set({ bg, fg })}
             aria-label={`Colour pair ${bg} ${fg}`}
-          />
+          >
+            {/* Two triangles as vector shapes: one clean anti-aliased diagonal, where a hard-stop
+                angled gradient renders a stair-stepped edge. */}
+            <svg viewBox="0 0 2 2" preserveAspectRatio="none" aria-hidden="true">
+              <rect width="2" height="2" fill={bg} />
+              <polygon points="2,0 2,2 0,2" fill={fg} />
+            </svg>
+          </button>
         ))}
         <label className="swatch custom" data-tip="Custom colour" aria-label="Custom colour">
           <input type="color" value={current.bg || '#4f7cf7'} onChange={(e) => set({ bg: e.target.value, fg: null })} />

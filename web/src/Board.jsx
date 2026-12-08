@@ -2,7 +2,8 @@ import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { api, openEvents, uploadFile, uploadFiles, uploadLimit } from './api.js';
 import { PIECE, cancelUpload, getJobs, onFinished, repickUpload, resumeUploads, retryUpload, startUpload, subscribe } from './uploads.js';
 import { bootDone } from './boot.js';
-import { CardView, SafeImg, youtubeId } from './Cards.jsx';
+import { CardView, youtubeId } from './Cards.jsx';
+import ImageViewer from './ImageViewer.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import CoverPicker from './Cover.jsx';
 import ImageEditor from './ImageEditor.jsx';
@@ -1403,7 +1404,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           return { columnId: colId, index, before: kids[index - 1]?.sort, after: kids[index]?.sort };
         }
         const b = el.closest('[data-drop-board]');
-        if (b && b.dataset.dropBoard !== boardId) return { boardId: b.dataset.dropBoard };
+        if (b && b.dataset.dropBoard !== boardId) return { boardId: b.dataset.dropBoard, el: b };
         if (cardEl) return null;
         if (el === canvasRef.current) return null;
       }
@@ -1478,6 +1479,66 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     [lightbox]
   );
 
+  // Dropping into a board, macOS style. While a board is the target the dragged cards shrink to a
+  // small thumbnail hanging just below-right of the pointer, so the board under it stays visible;
+  // on drop a copy of each card is sucked into the board. Direct DOM work: it runs on every pointer
+  // move and React never sets these properties on cards.
+  const dragEls = (g) => g.ids.map((id) => worldRef.current?.querySelector(`[data-card-id="${CSS.escape(id)}"]`)).filter(Boolean);
+  const shrinkDragged = (g, ev) => {
+    const els = dragEls(g);
+    if (!ev) {
+      for (const el of els) {
+        el.style.transform = '';
+        el.style.transformOrigin = '';
+        delete el.dataset.shrink;
+      }
+      return;
+    }
+    const s = S.current.view.s;
+    const p = toWorld(ev.clientX, ev.clientY);
+    els.forEach((el, i) => {
+      const id = el.dataset.cardId;
+      const st = g.start.get(id);
+      if (!st) return;
+      // Pointer position inside the card, in card (world) units; constant for the rest of the drag.
+      const ox = p.x - (st.x + (ev.clientX - g.sx) / s);
+      const oy = p.y - (st.y + (ev.clientY - g.sy) / s);
+      const k = Math.min(0.6, Math.max(0.04, 56 / (Math.max(el.offsetWidth, el.offsetHeight, 1) * s)));
+      const gap = (16 + Math.min(i, 4) * 6) / s;
+      el.style.transformOrigin = '0 0';
+      el.style.transform = `translate(${ox + gap}px, ${oy + gap}px) scale(${k})`;
+      el.dataset.shrink = '';
+    });
+  };
+  const suckInto = (g, target) => {
+    if (!target?.isConnected) return;
+    const icon = target.querySelector('.board-icon') || target;
+    const t = icon.getBoundingClientRect();
+    const tx = t.left + t.width / 2;
+    const ty = t.top + t.height / 2;
+    dragEls(g).forEach((el, i) => {
+      const r = el.getBoundingClientRect();
+      const w = el.offsetWidth || 1;
+      const k = r.width / w;
+      const ghost = el.cloneNode(true);
+      for (const a of ['data-card-id', 'data-drop-board', 'data-lift', 'data-shrink']) ghost.removeAttribute(a);
+      ghost.className = el.className.replace(/\b(dragging|selected)\b/g, '') + ' suck-ghost';
+      Object.assign(ghost.style, { left: '0px', top: '0px', width: w + 'px', height: el.offsetHeight + 'px', transform: '', transformOrigin: '0 0', zIndex: '' });
+      document.body.appendChild(ghost);
+      const anim = ghost.animate(
+        [
+          { transform: `translate(${r.left}px, ${r.top}px) scale(${k})`, opacity: 1 },
+          { transform: `translate(${tx}px, ${ty}px) scale(0.01)`, opacity: 0.2 },
+        ],
+        { duration: 320, delay: i * 30, easing: 'cubic-bezier(0.5, 0, 0.75, 0)', fill: 'both' }
+      );
+      const done = () => ghost.remove();
+      anim.onfinish = done;
+      anim.oncancel = done;
+    });
+    icon.animate([{ scale: 1 }, { scale: 1 }, { scale: 1.14 }, { scale: 1 }], { duration: 520, easing: 'ease-out' });
+  };
+
   // Track one pointer gesture until release (window listeners, so drops anywhere count).
   const beginRef = useRef(null);
   beginRef.current = (g0) => {
@@ -1543,6 +1604,13 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           const h = findHint(ev.clientX, ev.clientY, new Set(g.ids), { columnsOk: !g.hasColumn });
           g.hint = h;
           setHint(h);
+          const over = h?.boardId ? h.el : null;
+          if (over !== g.overEl) {
+            if (g.overEl) delete g.overEl.dataset.dropInto;
+            if (over) over.dataset.dropInto = '';
+            g.overEl = over;
+            shrinkDragged(g, over ? ev : null);
+          }
         } else if (g.type === 'tool') {
           if (!g.moved && Math.hypot(ev.clientX - g.sx, ev.clientY - g.sy) < 5) return;
           g.moved = true;
@@ -1578,10 +1646,13 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         } else if (g.type === 'box') {
           setBox(null);
         } else if (g.type === 'drag') {
+          const h = g.hint;
+          if (h?.boardId) suckInto(g, h.el);
+          if (g.overEl) delete g.overEl.dataset.dropInto;
+          shrinkDragged(g, null);
           setDragIds(EMPTY);
           setHint(null);
           const cs = S.current.cards;
-          const h = g.hint;
           const back = g.ids.map((id) => ({ id, board_id: boardId, ...g.origin.get(id) }));
           if (h?.columnId) {
             let lo = h.before;
@@ -2561,11 +2632,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
 
       {player && files[player] && <VideoPlayer file={files[player]} onClose={() => setPlayer(null)} />}
 
-      {lightbox && (
-        <div className="lightbox" onClick={() => setLightbox(null)}>
-          <SafeImg src={`/files/${lightbox}`} alt="" />
-        </div>
-      )}
+      {lightbox && <ImageViewer key={lightbox} src={`/files/${lightbox}`} onClose={() => setLightbox(null)} />}
 
       {toast && (
         <div className="toast" role="status">
