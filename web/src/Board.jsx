@@ -1144,6 +1144,74 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     patchCards(moved, () => patchCards(before));
   }, [patchCards]);
 
+  // Group the selection by label: one block per label (a card with several goes under its first),
+  // cards without a label last. Each block is a grid three cards wide, in reading order; blocks sit
+  // side by side from the selection's top-left corner, alphabetically, with a wide gap between.
+  const arrangeByLabel = useCallback(() => {
+    const cs = S.current.cards;
+    const items = [...S.current.sel].filter((id) => cs[id] && !cs[id].column_id).map((id) => ({ id, r: rectOf(cs[id]), label: cs[id].data.labels?.[0] || '' }));
+    if (items.length < 2) return;
+    const GAP = 24;
+    const GROUP_GAP = 120;
+    const COLS = 3;
+    const groups = new Map();
+    for (const it of items.sort((a, b) => a.r.y - b.r.y || a.r.x - b.r.x)) {
+      if (!groups.has(it.label)) groups.set(it.label, []);
+      groups.get(it.label).push(it);
+    }
+    const names = [...groups.keys()].sort((a, b) => (!a ? 1 : !b ? -1 : a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true })));
+    let x = Math.min(...items.map((it) => it.r.x));
+    const y0 = Math.min(...items.map((it) => it.r.y));
+    const patches = [];
+    for (const name of names) {
+      const g = groups.get(name);
+      const cols = Math.min(COLS, g.length);
+      const colW = [];
+      const rowH = [];
+      g.forEach((it, i) => {
+        colW[i % cols] = Math.max(colW[i % cols] || 0, it.r.w);
+        rowH[Math.floor(i / cols)] = Math.max(rowH[Math.floor(i / cols)] || 0, it.r.h);
+      });
+      const colX = colW.map((_, c) => x + colW.slice(0, c).reduce((s, w) => s + w + GAP, 0));
+      const rowY = rowH.map((_, r) => y0 + rowH.slice(0, r).reduce((s, h) => s + h + GAP, 0));
+      g.forEach((it, i) => patches.push({ id: it.id, x: Math.round(colX[i % cols]), y: Math.round(rowY[Math.floor(i / cols)]) }));
+      x += colW.reduce((s, w) => s + w, 0) + GAP * (cols - 1) + GROUP_GAP;
+    }
+    const moved = patches.filter((p) => p.x !== cs[p.id].x || p.y !== cs[p.id].y);
+    const before = moved.map((p) => ({ id: p.id, x: cs[p.id].x, y: cs[p.id].y }));
+    patchCards(moved, () => patchCards(before));
+    notify(`Grouped ${items.length} cards into ${names.length} label group${names.length > 1 ? 's' : ''}`);
+  }, [patchCards, notify]);
+
+  // Even out the selected images: each gets the same area on the board (the middle one of the
+  // selection's current sizes), so wide and tall pictures look equally big. Width follows from the
+  // picture's shape, kept between 120 and 720.
+  const evenImages = useCallback(() => {
+    const cs = S.current.cards;
+    const fs = S.current.files || {};
+    const imgs = [...S.current.sel]
+      .map((id) => cs[id])
+      .filter((c) => c && c.type === 'image' && !c.column_id)
+      .map((c) => {
+        const f = fs[c.data.fileId];
+        const rot = c.data.rotate || 0;
+        const crop = c.data.crop || { w: 1, h: 1 };
+        const fw = f?.width ? (rot % 180 ? f.height : f.width) * crop.w : null;
+        const fh = f?.height ? (rot % 180 ? f.width : f.height) * crop.h : null;
+        const w = c.w || DEFAULT_W.image;
+        const r = rects.current.get(c.id);
+        const aspect = fw && fh ? fw / fh : r?.h ? w / r.h : 1;
+        return { c, w, aspect };
+      });
+    if (imgs.length < 2) return;
+    const areas = imgs.map((it) => (it.w * it.w) / it.aspect).sort((a, b) => a - b);
+    const area = clamp(areas[Math.floor(areas.length / 2)], 160 * 160, 480 * 480);
+    const patches = imgs.map((it) => ({ id: it.c.id, w: Math.round(clamp(Math.sqrt(area * it.aspect), 120, 720)) })).filter((p) => p.w !== (cs[p.id].w || DEFAULT_W.image));
+    const before = patches.map((p) => ({ id: p.id, w: cs[p.id].w || DEFAULT_W.image }));
+    patchCards(patches, () => patchCards(before));
+    notify(`Resized ${patches.length} image${patches.length === 1 ? '' : 's'} to an even size`);
+  }, [patchCards, notify]);
+
   const selectAll = useCallback(() => {
     const cs = S.current.cards;
     setSel(new Set(Object.values(cs).filter((c) => !c.column_id || !cs[c.column_id]).map((c) => c.id)));
@@ -2308,7 +2376,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     }
     if (!selCards.every((c) => c.type === 'drawing' || c.type === 'color')) out.push(act('Color', 'palette', openPop('color'), { aria: 'Colour', pop: 'color', tip: 'Colour' }));
     out.push(act('Labels', 'tag', openPop('labels'), { pop: 'labels', tip: 'Labels (searchable)' }));
-    if (selCards.filter((c) => !c.column_id).length > 1) out.push(act('Arrange', 'grid', arrangeGrid, { aria: 'Arrange in a grid', tip: 'Arrange in a tidy grid' }));
+    if (selCards.filter((c) => !c.column_id).length > 1) out.push(act('Arrange', 'grid', openPop('arrange'), { pop: 'arrange', aria: 'Arrange', tip: 'Arrange: tidy grid, group by label, even image sizes' }));
     out.push(act('More', 'dots', openPop('more'), { pop: 'more', aria: 'More actions', tip: 'More' }));
     return out;
   }
@@ -2356,6 +2424,16 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           onStrip={(c) => setStrip(c)}
         />
       );
+    if (pop.kind === 'arrange') {
+      const imgCount = selCards.filter((c) => c.type === 'image' && !c.column_id).length;
+      return (
+        <div className="pop-menu">
+          {row('Tidy grid', 'grid', arrangeGrid)}
+          {row('Group by label', 'tag', arrangeByLabel)}
+          {imgCount > 1 && row('Even out image sizes', 'resize', evenImages)}
+        </div>
+      );
+    }
     if (pop.kind === 'labels') return <LabelPicker current={labelState} onToggle={toggleLabel} onClose={close} />;
     if (pop.kind === 'arrowColor' && arrowBar)
       return (
