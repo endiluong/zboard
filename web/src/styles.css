@@ -1537,7 +1537,7 @@ kbd {
   text-align: center;
   cursor: default !important;
 }
-.sr-failed {
+.search-results .sr-failed {
   color: var(--danger);
 }
 .sr-retry {
