@@ -25,6 +25,13 @@ await sleep(500);
 check(/Search failed/.test(await text()), 'then says it failed again');
 check(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') === 'Search'), 'focus stays in the search box');
 
+// A 200 that isn't the API's JSON (a proxy's login page) is a failure, not an endless "Searching…".
+await page.unroute('**/api/search**');
+await page.route('**/api/search**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<html>Sign in</html>' }));
+await page.click('.sr-retry');
+await sleep(700);
+check(/Search failed: Unexpected answer from the server/.test(await text()), 'a 200 page that is not JSON says the search failed', await text());
+
 await page.unroute('**/api/search**');
 await page.click('.sr-retry');
 await sleep(700);

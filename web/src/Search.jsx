@@ -60,15 +60,23 @@ export default function Search({ initial, onClose }) {
     const t = setTimeout(async () => {
       setAnswer((a) => ({ ...a, query, status: 'loading', error: a.query === query ? a.error : null }));
       const url = tagOnly ? `/api/search?tag=${encodeURIComponent(tagOnly)}` : `/api/search?q=${encodeURIComponent(query)}`;
-      // A retry stays on "Searching…" for at least 400 ms, so a server that is still down
-      // visibly tried again instead of looking like the button did nothing.
-      const [r] = await Promise.allSettled([api('GET', url), retry && new Promise((ok) => setTimeout(ok, 400))]);
+      const started = Date.now();
+      let results, error;
+      try {
+        results = (await api('GET', url))?.results;
+        // A 200 that isn't our JSON (say, a proxy's login page) is a failure too.
+        if (!Array.isArray(results)) error = 'Unexpected answer from the server';
+      } catch (e) {
+        error = e.message || 'Something went wrong';
+      }
+      // A failed retry stays on "Searching…" for at least 400 ms, so a server that is still
+      // down visibly tried again instead of looking like the button did nothing.
+      if (error && retry) await new Promise((ok) => setTimeout(ok, 400 - (Date.now() - started)));
       if (!alive) return;
-      if (r.status === 'fulfilled') {
-        setAnswer({ query, status: 'ok', results: r.value.results, error: null });
+      if (error) setAnswer({ query, status: 'failed', results: [], error });
+      else {
+        setAnswer({ query, status: 'ok', results, error: null });
         setActive(0);
-      } else {
-        setAnswer({ query, status: 'failed', results: [], error: r.reason?.message || 'Something went wrong' });
       }
     }, retry ? 0 : 120);
     return () => {
@@ -93,11 +101,12 @@ export default function Search({ initial, onClose }) {
     onClose();
   }
 
-  // Run the same search again; focus goes back to the box so typing, arrows and Esc keep working.
-  function retry() {
+  // Run the same search again. A click never takes focus (onMouseDown), so focus is moved back to
+  // the box only after a keyboard press, which keeps a phone's closed keyboard closed on a tap.
+  function retry(e) {
     retrying.current = true;
     setAttempt((n) => n + 1);
-    inputRef.current?.focus();
+    if (document.activeElement === e.currentTarget) inputRef.current?.focus();
   }
 
   function onKey(e) {
