@@ -1537,6 +1537,18 @@ kbd {
   text-align: center;
   cursor: default !important;
 }
+.sr-failed {
+  color: var(--danger);
+}
+.sr-retry {
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
 .tag-cloud {
   padding: 14px;
   display: flex;

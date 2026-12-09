@@ -16,6 +16,8 @@ export default function Search({ initial, onClose }) {
   const [tags, setTags] = useState([]);
   const [active, setActive] = useState(0);
   const [answered, setAnswered] = useState(''); // the query the current results belong to
+  const [failed, setFailed] = useState(null); // why the last search failed, so it isn't shown as "No matches"
+  const [attempt, setAttempt] = useState(0); // bumped by "Try again"
   const listRef = useRef(null);
 
   useEffect(() => {
@@ -39,9 +41,13 @@ export default function Search({ initial, onClose }) {
         if (alive) {
           setResults(r.results);
           setActive(0);
+          setFailed(null);
         }
-      } catch {
-        if (alive) setResults([]);
+      } catch (e) {
+        if (alive) {
+          setResults([]);
+          setFailed(e.message || 'Something went wrong');
+        }
       } finally {
         if (alive) setAnswered(query);
       }
@@ -50,7 +56,7 @@ export default function Search({ initial, onClose }) {
       alive = false;
       clearTimeout(t);
     };
-  }, [q, tagOnly]);
+  }, [q, tagOnly, attempt]);
 
   useEffect(() => {
     listRef.current?.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
@@ -103,7 +109,18 @@ export default function Search({ initial, onClose }) {
                 </div>
               </li>
             ))}
-            {!results.length && answered === q.trim() && <li className="sr-empty">No matches</li>}
+            {!results.length &&
+              answered === q.trim() &&
+              (failed ? (
+                <li className="sr-empty sr-failed" role="alert">
+                  Search failed: {failed}.{' '}
+                  <button className="sr-retry" onClick={() => setAttempt((n) => n + 1)}>
+                    Try again
+                  </button>
+                </li>
+              ) : (
+                <li className="sr-empty">No matches</li>
+              ))}
           </ul>
         ) : (
           <div className="tag-cloud scrolls">
