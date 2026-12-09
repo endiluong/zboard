@@ -18,7 +18,9 @@ export default function Search({ initial, onClose }) {
   const [answered, setAnswered] = useState(''); // the query the current results belong to
   const [failed, setFailed] = useState(null); // why the last search failed, so it isn't shown as "No matches"
   const [attempt, setAttempt] = useState(0); // bumped by "Try again"
+  const [searching, setSearching] = useState(false); // a request is in flight
   const listRef = useRef(null);
+  const inputRef = useRef(null);
 
   useEffect(() => {
     api('GET', '/api/tags')
@@ -35,6 +37,7 @@ export default function Search({ initial, onClose }) {
       return;
     }
     const t = setTimeout(async () => {
+      setSearching(true);
       try {
         const url = tagOnly ? `/api/search?tag=${encodeURIComponent(tagOnly)}` : `/api/search?q=${encodeURIComponent(query)}`;
         const r = await api('GET', url);
@@ -49,7 +52,10 @@ export default function Search({ initial, onClose }) {
           setFailed(e.message || 'Something went wrong');
         }
       } finally {
-        if (alive) setAnswered(query);
+        if (alive) {
+          setAnswered(query);
+          setSearching(false);
+        }
       }
     }, 120);
     return () => {
@@ -62,9 +68,9 @@ export default function Search({ initial, onClose }) {
     listRef.current?.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
   }, [active]);
 
-  // Esc closes even when focus has left the input.
+  // Esc closes wherever focus is (the input handles its own Esc in onKey).
   useEffect(() => {
-    const onEsc = (e) => e.key === 'Escape' && !e.target.closest?.('.search-panel') && onClose();
+    const onEsc = (e) => e.key === 'Escape' && e.target !== inputRef.current && onClose();
     window.addEventListener('keydown', onEsc);
     return () => window.removeEventListener('keydown', onEsc);
   }, [onClose]);
@@ -72,6 +78,12 @@ export default function Search({ initial, onClose }) {
   function open(r) {
     location.hash = r.kind === 'board' ? `#/b/${r.id}` : `#/b/${r.board_id}?focus=${r.id}`;
     onClose();
+  }
+
+  // Run the same search again; focus goes back to the box so typing, arrows and Esc keep working.
+  function retry() {
+    setAttempt((n) => n + 1);
+    inputRef.current?.focus();
   }
 
   function onKey(e) {
@@ -90,7 +102,7 @@ export default function Search({ initial, onClose }) {
       <div className="search-panel" role="dialog" aria-label="Search">
         <div className="search-input-row">
           <Icon name="search" size={18} />
-          <input autoFocus placeholder="Search cards and boards, or #tag" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} aria-label="Search" />
+          <input ref={inputRef} autoFocus placeholder="Search cards and boards, or #tag" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} aria-label="Search" />
           <kbd>Esc</kbd>
           <button className="search-cancel" onClick={onClose}>
             Cancel
@@ -113,10 +125,16 @@ export default function Search({ initial, onClose }) {
               answered === q.trim() &&
               (failed ? (
                 <li className="sr-empty sr-failed" role="alert">
-                  Search failed: {failed}.{' '}
-                  <button className="sr-retry" onClick={() => setAttempt((n) => n + 1)}>
-                    Try again
-                  </button>
+                  {searching ? (
+                    'Searching…'
+                  ) : (
+                    <>
+                      Search failed: {failed.replace(/\.+$/, '')}.{' '}
+                      <button className="sr-retry" onMouseDown={(e) => e.preventDefault()} onClick={retry}>
+                        Try again
+                      </button>
+                    </>
+                  )}
                 </li>
               ) : (
                 <li className="sr-empty">No matches</li>

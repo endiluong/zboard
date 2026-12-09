@@ -1538,6 +1538,7 @@ kbd {
   cursor: default !important;
 }
 .search-results .sr-failed {
+  display: block; /* one line of text with the button inline, not two flex columns */
   color: var(--danger);
 }
 .sr-retry {
