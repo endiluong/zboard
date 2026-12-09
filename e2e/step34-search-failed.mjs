@@ -1,0 +1,37 @@
+// Search when the server can't answer: the panel says "Search failed" (never "No matches"), "Try again"
+// shows "Searching…" and runs the search again, and focus stays in the search box throughout.
+// Needs a server on ZB_URL started from an empty data dir.
+import { api, BASE, check, done, launch, login, sleep } from './lib.mjs';
+
+await api('GET', '/api/me');
+await api('POST', '/api/boards/root/cards', { cards: [{ type: 'note', x: 60, y: 60, data: { html: '<p>Brass rivet colours</p>' } }] });
+
+const browser = await launch();
+const { page } = await login(browser);
+const text = async () => (await page.locator('.search-results').textContent()) || '';
+
+await page.route('**/api/search**', (r) => r.abort('connectionrefused'));
+await page.keyboard.press('Control+k');
+await page.waitForSelector('.search-panel');
+await page.keyboard.type('rivet');
+await sleep(600);
+check(/Search failed/.test(await text()), 'a failed search says "Search failed"', await text());
+check(!/No matches/.test(await text()), 'and not "No matches"');
+
+await page.click('.sr-retry');
+await sleep(150);
+check(/Searching/.test(await text()), 'Try again shows "Searching…" even when the server refuses at once', await text());
+await sleep(500);
+check(/Search failed/.test(await text()), 'then says it failed again');
+check(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') === 'Search'), 'focus stays in the search box');
+
+await page.unroute('**/api/search**');
+await page.click('.sr-retry');
+await sleep(700);
+check((await page.locator('.search-results li:not(.sr-empty)').count()) === 1, 'once the server answers, Try again shows the result');
+await page.keyboard.press('Escape');
+await sleep(200);
+check(!(await page.locator('.search-panel').count()), 'Esc still closes the panel');
+
+await browser.close();
+done();

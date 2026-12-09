@@ -1550,6 +1550,11 @@ kbd {
   text-decoration: underline;
   cursor: pointer;
 }
+@media (pointer: coarse) {
+  .sr-retry {
+    padding: 12px 8px; /* about 44 px tall to tap */
+  }
+}
 .tag-cloud {
   padding: 14px;
   display: flex;
