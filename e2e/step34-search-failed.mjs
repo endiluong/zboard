@@ -32,6 +32,18 @@ await page.click('.sr-retry');
 await sleep(700);
 check(/Search failed: Unexpected answer from the server/.test(await text()), 'a 200 page that is not JSON says the search failed', await text());
 
+// Keyboard: Space and Enter on a focused Try again both run it and put focus back in the box.
+for (const key of ['Space', 'Enter']) {
+  await page.focus('.sr-retry');
+  const before = Date.now();
+  const req = page.waitForRequest('**/api/search**', { timeout: 2000 }).catch(() => null);
+  await page.keyboard.press(key);
+  check((await req) !== null, `${key} on Try again searches again`, `${Date.now() - before} ms`);
+  check(await page.evaluate(() => document.activeElement?.getAttribute('aria-label') === 'Search'), `and puts focus back in the box (${key})`);
+  check(!(await page.locator('.canvas.panning').count()), `and does not pan the board (${key})`);
+  await sleep(700);
+}
+
 await page.unroute('**/api/search**');
 await page.click('.sr-retry');
 await sleep(700);
