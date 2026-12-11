@@ -1,0 +1,54 @@
+# Proves the runner can do what a Zeview review needs (install, build, start a throwaway ZBoard,
+# drive it in headless Chromium) without calling Claude, so it needs no secret and costs no tokens.
+# Runs when the Zeview setup or the e2e harness changes, or by hand from the Actions tab.
+name: Zeview runner check
+
+on:
+  pull_request:
+    paths: ['.zeview/**', 'e2e/lib.mjs', 'e2e/package.json', '.github/workflows/zeview*.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zeview-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Set up the runner
+        run: .zeview/helpers/ci-setup.sh
+      - name: Build
+        run: cd web && npm run build
+      - name: Start, drive, stop (as verify.md describes)
+        shell: bash
+        run: |
+          H="$PWD/.zeview/helpers"
+          RUN_DIR="$RUNNER_TEMP/zeview-smoke"
+          "$H/zv-app.sh" start "$RUN_DIR"
+          . "$RUN_DIR/app.env"
+          trap '"$H/zv-app.sh" stop "$RUN_DIR"' EXIT
+          "$H/zv-app.sh" doctor "$RUN_DIR"
+          (cd e2e && PW=$PWD/node_modules/playwright-core ZB_URL=$URL SHOT_DIR=$RUN_DIR/search \
+            node --require "$H/zv-pw-wsl.cjs" step26.mjs) | tee "$RUN_DIR/step26.txt"
+          "$H/zv-app.sh" stop "$RUN_DIR"
+          "$H/zv-app.sh" start "$RUN_DIR"
+          . "$RUN_DIR/app.env"
+          ZB_URL=$URL OUT=$RUN_DIR/drive-search PW=$PWD/e2e/node_modules/playwright-core \
+            node "$H/drive-search.mjs" | tee "$RUN_DIR/drive-search.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zeview-smoke
+          path: ${{ runner.temp }}/zeview-smoke
+          if-no-files-found: ignore
