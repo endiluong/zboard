@@ -51,12 +51,14 @@ jobs:
           GIT_CONFIG_KEY_1=http.https://github.com/.extraheader GIT_CONFIG_VALUE_1="AUTHORIZATION: basic $auth" \
             git fetch --quiet "https://github.com/$GITHUB_REPOSITORY.git" "+refs/heads/main:refs/remotes/origin/main"
           git merge --ff-only --quiet refs/remotes/origin/main || {
-            echo "::error::$dir has commits that aren't on main, so it can't fast-forward. Push or drop them, then re-run."
+            echo "::error::$dir can't fast-forward to main (local commits, or untracked files in the way: see above). Fix that, then re-run."
             exit 1
           }
           echo "Updated $(git rev-parse --short "$prev") → $(git log -1 --format='%h %s')"
 
       - name: Install, build, restart
+        # Under the job's 20 minutes, so a hung install or restart still leaves time to go back.
+        timeout-minutes: 12
         shell: bash
         env:
           PREV: ${{ steps.pull.outputs.prev }}
@@ -75,9 +77,15 @@ jobs:
           dir=${ZB_DIR/#\~/$HOME}
           cd "$dir"
           if [ "$(git rev-parse HEAD)" = "$PREV" ]; then
-            echo "Already back on $(git log -1 --format='%h %s')."
-            exit 0
+            port=$(sed -n 's/^PORT=//p' .env | tr -d '[:space:]')
+            code=$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' "http://localhost:${port:-3000}/" || true)
+            if [ "$code" != 000 ] && [ "$code" -lt 500 ]; then
+              echo "Already back on $(git log -1 --format='%h %s'), and ZBoard answers."
+              exit 0
+            fi
+            echo "::warning::Back on $(git log -1 --format='%h %s'), but ZBoard doesn't answer. Deploying it again."
+          else
+            echo "::warning::Going back to $(git log -1 --format='%h %s' "$PREV")."
+            git reset --hard --quiet "$PREV"
           fi
-          echo "::warning::Going back to $(git log -1 --format='%h %s' "$PREV")."
-          git reset --hard --quiet "$PREV"
           scripts/home-server/deploy.sh
