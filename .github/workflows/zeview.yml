@@ -47,7 +47,7 @@ jobs:
       PR: ${{ github.event.pull_request.number || inputs.pr }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Check secrets
+      - name: Check secrets and PR state
         env:
           HAS_CLAUDE: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' || secrets.ANTHROPIC_API_KEY != '' }}
           HAS_ZEVIEW: ${{ secrets.ZEVIEW_READ_TOKEN != '' }}
@@ -57,8 +57,12 @@ jobs:
           [ "$HAS_ZEVIEW" = true ] || { echo "::error::Add the ZEVIEW_READ_TOKEN repository secret (read access to endiluong/zeview)."; ok=0; }
           [ "$ok" = 1 ]
           case "$PR" in ''|*[!0-9]*) echo "::error::PR must be a number"; exit 1 ;; esac
+          # A label added just before a merge still starts a run; a review can't gate a closed PR.
+          state=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .state)
+          if [ "$state" = open ]; then echo "PR_OPEN=true" >> "$GITHUB_ENV"; else echo "::notice::PR #$PR is $state; Zeview reviews open PRs only. Skipping."; fi
 
       - uses: actions/checkout@v4
+        if: env.PR_OPEN == 'true'
         with:
           fetch-depth: 0
           # The PR head, so the committed .zeview/ and helpers are the ones under review.
@@ -66,6 +70,7 @@ jobs:
           path: zboard
 
       - uses: actions/checkout@v4
+        if: env.PR_OPEN == 'true'
         with:
           repository: endiluong/zeview
           ref: ${{ vars.ZEVIEW_REF || 'main' }}
@@ -74,14 +79,17 @@ jobs:
           persist-credentials: false
 
       - uses: actions/setup-node@v4
+        if: env.PR_OPEN == 'true'
         with:
           node-version: 22
 
       - name: Set up the runner
+        if: env.PR_OPEN == 'true'
         working-directory: zboard
         run: .zeview/helpers/ci-setup.sh --claude
 
       - name: Zeview review
+        if: env.PR_OPEN == 'true'
         working-directory: zboard
         shell: bash
         env:
@@ -107,7 +115,7 @@ jobs:
             });'
 
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && env.PR_OPEN == 'true'
         with:
           name: zeview-runs
           path: |
