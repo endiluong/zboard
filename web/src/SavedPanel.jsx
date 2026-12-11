@@ -7,12 +7,11 @@ const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)'
 const HOLD_MS = 300;
 const NARROW = '(max-width: 700px)'; // same breakpoint as the phone strip in styles.css
 
-// Tile grid. Desktop: squares in as many columns as fit (two in the 320px panel), scrolled down.
+// Tile list. Desktop: one square per row, as wide as the panel, scrolled down.
 // Phones: one row of squares as tall as the strip, scrolled sideways.
 const PAD = 10;
 const GAP = 10;
-const MIN_TILE = 132;
-const OVERSCAN = 2; // rows (or columns on phones) kept beyond each edge of the view
+const OVERSCAN = 2; // tiles kept beyond each edge of the view
 
 // Where every tile goes, and which ones are near enough to the view to be worth rendering. Only those
 // are mounted, so a few hundred saved items cost the same as a dozen, and their pictures load as they
@@ -61,20 +60,19 @@ function useTileLayout(ref, count) {
       at: (i) => ({ left: PAD + i * step, top: PAD }),
     };
   }
-  const cols = Math.max(1, Math.floor((w - 2 * PAD + GAP) / (MIN_TILE + GAP)));
-  const tile = Math.floor((w - 2 * PAD - (cols - 1) * GAP) / cols);
+  const tile = w - 2 * PAD;
   const step = tile + GAP;
-  const rows = Math.ceil(count / cols);
-  const firstRow = Math.max(0, Math.floor((box.pos - PAD) / step) - OVERSCAN);
-  const lastRow = Math.ceil((box.pos + h - PAD) / step) + OVERSCAN;
+  const first = Math.max(0, Math.floor((box.pos - PAD) / step) - OVERSCAN);
+  const last = Math.min(count - 1, Math.ceil((box.pos + h - PAD) / step) + OVERSCAN);
   return {
     tile,
-    track: { height: rows ? 2 * PAD + rows * step - GAP : 0 },
-    first: firstRow * cols,
-    last: Math.min(count - 1, (lastRow + 1) * cols - 1),
-    at: (i) => ({ left: PAD + (i % cols) * step, top: PAD + Math.floor(i / cols) * step }),
+    track: { height: count ? 2 * PAD + count * step - GAP : 0 },
+    first,
+    last,
+    at: (i) => ({ left: PAD, top: PAD + i * step }),
   };
 }
+
 
 // Phones and tablets: hold an item, then drag it out onto the board (the browser's own drag and drop
 // doesn't work there, and holding a picture opened iOS's "Save image / Copy" menu instead). Moving
