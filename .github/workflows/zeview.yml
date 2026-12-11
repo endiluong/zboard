@@ -1,0 +1,117 @@
+# Zeview fresh review on GitHub Actions: runs `/zeview:review <PR>` headless on a throwaway runner.
+# A fresh agent re-runs verify on the PR head in a clean worktree, reviews the diff, and writes the
+# evidence pack into the PR body (screenshots on the `zeview-evidence` branch). It never fixes,
+# approves or merges: fixes stay with the writer.
+#
+# When it runs:
+#   - on a PR from this repo labelled `zeview`: when the label is added, and on every push after that
+#   - by hand: Actions tab → "Zeview review" → Run workflow → PR number
+#
+# Needs these repository secrets (Settings → Secrets and variables → Actions):
+#   CLAUDE_CODE_OAUTH_TOKEN  from `claude setup-token` (uses your Claude plan), or ANTHROPIC_API_KEY instead
+#   ZEVIEW_READ_TOKEN        fine-grained token with Contents: read on endiluong/zeview (it is private)
+# Optional repository variable ZEVIEW_REF pins the Zeview version (a tag or commit); default main.
+name: Zeview review
+
+on:
+  pull_request:
+    types: [labeled, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: PR number to review
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: zeview-review-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       !github.event.pull_request.draft &&
+       contains(github.event.pull_request.labels.*.name, 'zeview') &&
+       (github.event.action != 'labeled' || github.event.label.name == 'zeview'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write        # push screenshots to the zeview-evidence branch
+      pull-requests: write   # write the evidence pack into the PR body
+      issues: read           # read issues the PR links
+    env:
+      CI: 'true'
+      PR: ${{ github.event.pull_request.number || inputs.pr }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check secrets
+        env:
+          HAS_CLAUDE: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' || secrets.ANTHROPIC_API_KEY != '' }}
+          HAS_ZEVIEW: ${{ secrets.ZEVIEW_READ_TOKEN != '' }}
+        run: |
+          ok=1
+          [ "$HAS_CLAUDE" = true ] || { echo "::error::Add the CLAUDE_CODE_OAUTH_TOKEN (or ANTHROPIC_API_KEY) repository secret."; ok=0; }
+          [ "$HAS_ZEVIEW" = true ] || { echo "::error::Add the ZEVIEW_READ_TOKEN repository secret (read access to endiluong/zeview)."; ok=0; }
+          [ "$ok" = 1 ]
+          case "$PR" in ''|*[!0-9]*) echo "::error::PR must be a number"; exit 1 ;; esac
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          # The PR head, so the committed .zeview/ and helpers are the ones under review.
+          ref: refs/pull/${{ env.PR }}/head
+          path: zboard
+
+      - uses: actions/checkout@v4
+        with:
+          repository: endiluong/zeview
+          ref: ${{ vars.ZEVIEW_REF || 'main' }}
+          token: ${{ secrets.ZEVIEW_READ_TOKEN }}
+          path: zeview-plugin
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up the runner
+        working-directory: zboard
+        run: .zeview/helpers/ci-setup.sh --claude
+
+      - name: Zeview review
+        working-directory: zboard
+        shell: bash
+        env:
+          OAUTH: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ZEVIEW_WORK: ${{ runner.temp }}/zeview-work
+        run: |
+          if [ -n "$OAUTH" ]; then export CLAUDE_CODE_OAUTH_TOKEN="$OAUTH"; else export ANTHROPIC_API_KEY="$API_KEY"; fi
+          note="You are running unattended in GitHub Actions on a throwaway runner (CI=true). Nobody can answer questions: where a skill says to ask the user, take the safe choice, skip that step and say so in the evidence pack. Everything the run needs is installed; never use sudo or install system packages. Follow the On CI section of .zeview/verify.md. Never approve or merge."
+          claude -p "/zeview:review $PR" \
+            --plugin-dir "$GITHUB_WORKSPACE/zeview-plugin" \
+            --permission-mode bypassPermissions \
+            --append-system-prompt "$note" \
+            --output-format stream-json --verbose \
+            > "$RUNNER_TEMP/zeview-transcript.jsonl"
+          # The last line is the result event: show the final report in the log and the job summary.
+          tail -n 1 "$RUNNER_TEMP/zeview-transcript.jsonl" | node -e '
+            let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", () => {
+              const r = JSON.parse(s);
+              console.log(r.result || JSON.stringify(r));
+              require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY, "## Zeview review\n\n" + (r.result || "") + "\n");
+              if (r.is_error) process.exit(1);
+            });'
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zeview-runs
+          path: |
+            ~/.zeview/runs
+            ${{ runner.temp }}/zeview-transcript.jsonl
+          if-no-files-found: ignore
+          retention-days: 14
