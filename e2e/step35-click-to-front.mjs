@@ -37,12 +37,19 @@ check((await top(overlap.x, overlap.y)) === imgId, 'at first the image is above 
 await page.screenshot({ path: `${SHOTS}/1-before.png` });
 
 const pb0 = await el(pdfId).boundingBox();
+await page.evaluate((id) => {
+  const node = document.querySelector(`[data-card-id="${id}"]`);
+  window.zvMoved = 0;
+  new MutationObserver((ms) => ms.forEach((m) => m.removedNodes.forEach((n) => n === node && window.zvMoved++))).observe(node.parentNode, { childList: true });
+}, pdfId);
 const notePoint = await el(noteId).boundingBox();
 await page.mouse.click(pb0.x + pb0.width - 30, pb0.y + 30); // a part of the PDF nothing covers
 await sleep(300);
 const pb1 = await el(pdfId).boundingBox();
 check(Math.abs(pb1.x - pb0.x) < 1 && Math.abs(pb1.y - pb0.y) < 1, 'clicking the PDF does not move it', JSON.stringify([pb0, pb1]));
 check((await top(overlap.x, overlap.y)) === pdfId, 'the clicked PDF is in front');
+// Moving a card's node in the DOM reloads any iframe in it (a playing video would restart).
+check((await page.evaluate(() => window.zvMoved)) === 0, 'the raised card stays where it is in the DOM');
 await page.screenshot({ path: `${SHOTS}/2-clicked.png` });
 
 await page.mouse.click(notePoint.x + 20, notePoint.y + 15); // select something else
@@ -79,6 +86,25 @@ const nb = await el(newer).boundingBox();
 await page.mouse.click(nb.x + nb.width - 15, nb.y + nb.height - 10); // the newer card, which nothing covers
 await sleep(400);
 check((await zOf(newer)) === 50, 'a click on the newer of two same-z cards leaves its z alone', String(await zOf(newer)));
+
+
+// A card inside a column that another card covers: the click brings the column forward.
+const col = (await api('POST', `/api/boards/${board}/cards`, { cards: [{ type: 'column', x: 640, y: 300, z: 60, data: { title: 'Col' } }] })).cards[0];
+const kid = (await api('POST', `/api/boards/${board}/cards`, { cards: [{ type: 'note', x: 0, y: 0, column_id: col.id, sort: 1, data: { html: '<p>in the column</p>' } }] })).cards[0];
+const cover = (await api('POST', `/api/boards/${board}/cards`, { cards: [{ type: 'note', x: 700, y: 330, z: 61, data: { html: '<p>cover<br>cover<br>cover</p>' } }] })).cards[0];
+await page.reload();
+await page.waitForSelector('.canvas');
+await sleep(800);
+const kb = await el(kid.id).boundingBox();
+const cb = await el(cover.id).boundingBox();
+const kidOverlap = { x: Math.max(kb.x, cb.x) + 10, y: Math.max(kb.y, cb.y) + 10 };
+check((await top(kidOverlap.x, kidOverlap.y)) === cover.id, 'at first a note covers the card in the column');
+await page.mouse.click(kb.x + 8, kb.y + 8);
+await sleep(300);
+await page.mouse.click(nb.x + nb.width - 15, nb.y + nb.height - 10); // select something else
+await sleep(500);
+check((await zOf(col.id)) > (await zOf(cover.id)), 'clicking the card in the column brings its column forward', String(await zOf(col.id)));
+check((await top(kidOverlap.x, kidOverlap.y)) === kid.id, 'and the card in the column is now in front');
 
 await browser.close();
 done();
