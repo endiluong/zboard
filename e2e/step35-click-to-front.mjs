@@ -21,6 +21,7 @@ const { cards } = await api('POST', `/api/boards/${board}/cards`, {
 });
 const [pdfId, imgId, noteId] = cards.map((c) => c.id);
 
+const SHOTS = process.env.SHOT_DIR || '/tmp';
 const browser = await launch();
 const { page } = await login(browser, { width: 1000, height: 700 });
 await page.goto(`${BASE}/#/b/${board}`);
@@ -33,7 +34,7 @@ const zOf = async (id) => (await api('GET', `/api/boards/${board}`)).cards.find(
 const ib = await el(imgId).boundingBox();
 const overlap = { x: ib.x + 40, y: ib.y + 20 }; // inside both cards
 check((await top(overlap.x, overlap.y)) === imgId, 'at first the image is above the PDF where they overlap');
-await page.screenshot({ path: '/tmp/zshots/1-before.png' });
+await page.screenshot({ path: `${SHOTS}/1-before.png` });
 
 const pb0 = await el(pdfId).boundingBox();
 const notePoint = await el(noteId).boundingBox();
@@ -42,13 +43,13 @@ await sleep(300);
 const pb1 = await el(pdfId).boundingBox();
 check(Math.abs(pb1.x - pb0.x) < 1 && Math.abs(pb1.y - pb0.y) < 1, 'clicking the PDF does not move it', JSON.stringify([pb0, pb1]));
 check((await top(overlap.x, overlap.y)) === pdfId, 'the clicked PDF is in front');
-await page.screenshot({ path: '/tmp/zshots/2-clicked.png' });
+await page.screenshot({ path: `${SHOTS}/2-clicked.png` });
 
 await page.mouse.click(notePoint.x + 20, notePoint.y + 15); // select something else
 await sleep(500);
 check((await top(overlap.x, overlap.y)) === pdfId, 'and stays in front once something else is selected');
 check((await zOf(pdfId)) > (await zOf(imgId)), 'the new order is saved');
-await page.screenshot({ path: '/tmp/zshots/3-after.png' });
+await page.screenshot({ path: `${SHOTS}/3-after.png` });
 
 const noteZ = await zOf(noteId);
 await page.mouse.click(notePoint.x + 20, notePoint.y + 15);
@@ -73,6 +74,11 @@ await page.waitForSelector('.canvas');
 await sleep(800);
 const ob = await el(same.cards[0].id).boundingBox();
 check((await top(ob.x + 40, ob.y + 30)) === same2.cards[0].id, 'two cards with the same z: the newer one is on top');
+const newer = same2.cards[0].id;
+const nb = await el(newer).boundingBox();
+await page.mouse.click(nb.x + nb.width - 15, nb.y + nb.height - 10); // the newer card, which nothing covers
+await sleep(400);
+check((await zOf(newer)) === 50, 'a click on the newer of two same-z cards leaves its z alone', String(await zOf(newer)));
 
 await browser.close();
 done();

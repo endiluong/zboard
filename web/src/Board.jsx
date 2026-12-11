@@ -88,6 +88,12 @@ function edgePoint(r, tx, ty) {
   return { x: cx + dx * Math.min(k, 1), y: cy + dy * Math.min(k, 1) };
 }
 
+// Drawing order of top-level cards, bottom first. Equal z (older boards, cards from another device): the
+// newer card goes on top, always the same way. The click-to-front check uses it too, so "covered" means
+// exactly what the screen shows.
+const stackOrder = (a, b) =>
+  (a.z ?? 0) - (b.z ?? 0) || (a.created_at ?? Infinity) - (b.created_at ?? Infinity) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
 export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved, onClipCount }) {
   // A board fetched ahead or seen before draws at once; load() below refreshes it from the server.
   const [cached] = useState(() => cachedBoard(boardId));
@@ -437,9 +443,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   // Highest z handed out so far, including ones not rendered yet: two cards made before the next render
   // (two uploads finishing together) would otherwise get the same z and stack in no particular order.
   const zHigh = useRef(0);
-  useEffect(() => {
-    zHigh.current = 0;
-  }, [boardId]);
   const topZ = () => Math.max(zHigh.current, ...Object.values(S.current.cards).map((c) => c.z || 0));
 
   const createCards = useCallback(
@@ -1115,9 +1118,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const c = cs[id];
     if (!c || c.column_id) return;
     const r = rectOf(c);
-    const z = c.z ?? 0;
     const covered = Object.values(cs).some((o) => {
-      if (o.id === id || o.column_id || (o.z ?? 0) < z) return false;
+      if (o.id === id || o.column_id || stackOrder(o, c) < 0) return false;
       const q = rectOf(o);
       return q.x < r.x + r.w && q.x + q.w > r.x && q.y < r.y + r.h && q.y + q.h > r.y;
     });
@@ -2145,8 +2147,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       } else topCards.push(c);
     }
     for (const list of kidsOf.values()) list.sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
-    // Equal z (older boards, cards from another device): the newer card goes on top, always the same way.
-    topCards.sort((a, b) => (a.z ?? 0) - (b.z ?? 0) || (a.created_at ?? Infinity) - (b.created_at ?? Infinity) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    topCards.sort(stackOrder);
     return { topCards, kidsOf };
   }, [cards]);
 
