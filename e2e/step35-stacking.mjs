@@ -84,6 +84,33 @@ await page.waitForSelector('.canvas');
 await sleep(800);
 check((await top(overlap.x, overlap.y)) === pdfId, 'and that is saved');
 
+// Right-click on a selected card's handle opens that card's menu (Bring to front lives there).
+await page.mouse.click(pb0.x + 30, pb0.y + 30);
+await sleep(300);
+const nh = await page.locator(`[data-handle-for="${pdfId}"] [data-handle="arrow"]`).boundingBox(); // the resize corner is off screen
+await page.mouse.click(nh.x + nh.width / 2, nh.y + nh.height / 2, { button: 'right' });
+await sleep(300);
+check(await page.locator('.ctx-menu').getByText('Bring to front', { exact: true }).isVisible(), 'right-click on a handle opens the card menu', JSON.stringify(nh));
+await page.keyboard.press('Escape');
+await sleep(200);
+
+// A card inside a column that another card covers: a click selects it and changes no layer.
+const col = (await api('POST', `/api/boards/${board}/cards`, { cards: [{ type: 'column', x: 640, y: 300, z: 60, data: { title: 'Col' } }] })).cards[0];
+const kid = (await api('POST', `/api/boards/${board}/cards`, { cards: [{ type: 'note', x: 0, y: 0, column_id: col.id, sort: 1, data: { html: '<p>in the column</p>' } }] })).cards[0];
+const cover = (await api('POST', `/api/boards/${board}/cards`, { cards: [{ type: 'note', x: 700, y: 330, z: 61, data: { html: '<p>cover<br>cover<br>cover</p>' } }] })).cards[0];
+await page.reload();
+await page.waitForSelector('.canvas');
+await sleep(800);
+const kb = await el(kid.id).boundingBox();
+const cb = await el(cover.id).boundingBox();
+const kidOverlap = { x: Math.max(kb.x, cb.x) + 10, y: Math.max(kb.y, cb.y) + 10 };
+check((await top(kidOverlap.x, kidOverlap.y)) === cover.id, 'at first a note covers the card in the column');
+await page.mouse.click(kb.x + 8, kb.y + 8);
+await sleep(400);
+check((await el(kid.id).getAttribute('class')).includes('selected') && (await top(kidOverlap.x, kidOverlap.y)) === cover.id, 'clicking the card in the column selects it; the note still covers it');
+check((await zOf(col.id)) === 60 && (await zOf(cover.id)) === 61, 'and no layer was saved');
+await page.keyboard.press('Escape');
+
 // Same z: newer card on top, every time.
 const same = await api('POST', `/api/boards/${board}/cards`, {
   cards: [
@@ -103,7 +130,7 @@ const big = (await api('POST', '/api/boards/root/cards', { cards: [{ type: 'boar
 const tall = (t) => `<p>${Array(8).fill(t).join('<br>')}</p>`;
 const [older] = (await api('POST', `/api/boards/${big}/cards`, { cards: [{ type: 'note', x: 0, y: 0, w: 300, z: 500, color: '#ff0000', data: { html: tall('older, high z') } }] })).cards;
 await sleep(5);
-await api('POST', `/api/boards/${big}/cards`, { cards: [{ type: 'note', x: 150, y: 60, w: 300, z: 10, color: '#0000ff', data: { html: tall('newer, low z') } }] });
+const [newer] = (await api('POST', `/api/boards/${big}/cards`, { cards: [{ type: 'note', x: 150, y: 60, w: 300, z: 10, color: '#0000ff', data: { html: tall('newer, low z') } }] })).cards;
 await api('POST', `/api/boards/${big}/cards`, { cards: Array.from({ length: 160 }, (_, i) => ({ type: 'note', x: 2000 + (i % 16) * 300, y: Math.floor(i / 16) * 300, w: 240, z: 20, data: { html: `<p>f${i}</p>` } })) });
 await page.goto(`${BASE}/#/b/${big}`);
 await page.waitForSelector(`[data-card-id="${older.id}"]`);
@@ -122,6 +149,16 @@ const px = await page.evaluate(() => {
 });
 check(px && px[0] > 200 && px[2] < 80, 'far out on a big board, the card with the higher z is painted on top', JSON.stringify(px));
 await page.screenshot({ path: `${SHOTS}/4-far.png` });
+// Selecting the covered (blue) card there keeps it in the picture, under the red one; only its frame is live.
+const nbb = await el(newer.id).boundingBox();
+await page.mouse.click(nbb.x + nbb.width - 3, nbb.y + nbb.height / 2); // its part the red card doesn't cover
+await sleep(800);
+const farSel = await page.evaluate((id) => {
+  const c = document.querySelector(`[data-card-id="${id}"]`);
+  return { selected: c.classList.contains('selected'), live: getComputedStyle(c).opacity !== '0', frame: !!document.querySelector(`.sel-frame[data-handle-for="${id}"]`) };
+}, newer.id);
+check(farSel.selected && !farSel.live && farSel.frame, 'far out, a selected covered card stays in the picture under its cover, with its frame on top', JSON.stringify(farSel));
+await page.screenshot({ path: `${SHOTS}/5-far-selected.png` });
 
 await browser.close();
 done();

@@ -627,7 +627,7 @@ export const CardView = memo(function CardView(props) {
   // Selecting never changes the stack: a card under another stays under it (its frame and handles are
   // drawn above everything by SelectionFrame). Only a card being typed in comes forward while it lasts.
   const style = inColumn ? bg || undefined : { left: card.x, top: card.y, width: card.w || DEFAULT_W[card.type], zIndex: editing ? 1e6 + (card.z || 0) : card.z, ...bg };
-  const cutout = card.type === 'image' && props.file?.alpha === 1; // see-through PNG: no card frame
+  const cutout = isCutout(card, props.file);
   const cls = ['card', `card-${card.type}`, cutout && 'cutout', selected && 'selected', editing && 'editing', dragging && 'dragging', cut && 'cut', hidden && (card.type === 'image' ? 'ink-hide' : 'ink-editing'), card.color && !isHex(card.color) && `c-${card.color}`, isHex(card.color) && 'has-bg', inColumn && 'in-column']
     .filter(Boolean)
     .join(' ');
@@ -649,11 +649,17 @@ export const CardView = memo(function CardView(props) {
   );
 });
 
+// A see-through PNG: drawn without a card frame.
+const isCutout = (card, file) => card.type === 'image' && file?.alpha === 1;
+
 // The selected card's outline and handles, in a layer above every card: a card that sits under a
-// neighbour stays there when selected, and its handles can still be seen and grabbed.
-export function SelectionFrame({ id, rect, settledS }) {
+// neighbour stays there when selected, and its handles can still be seen and grabbed. This is the only
+// selected look of a card on the board (styles.css, .sel-frame); a card in a column has none and keeps
+// .card.in-column.selected. Boards, drawings and cut-outs get their own outline.
+export function SelectionFrame({ card, file, rect, settledS }) {
+  const kind = isCutout(card, file) ? 'cutout' : card.type === 'board' || card.type === 'drawing' ? card.type : null;
   return (
-    <div className="sel-frame" data-handle-for={id} style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }}>
+    <div className={kind ? `sel-frame sel-${kind}` : 'sel-frame'} data-handle-for={card.id} style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }}>
       {/* Touch screens: an Arrow button above the card (finger-sized, keeps the corners clear) and a
           circle on the bottom-right corner to resize by pulling it. Moving is hold-and-drag on the
           card itself. Same size on screen at any zoom. */}

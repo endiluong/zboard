@@ -37,6 +37,10 @@ const GRID = 24;
 const EMPTY = new Set();
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
+// The card an element belongs to: the card itself, or the selected card whose frame (and handles) it is
+// part of. The frame sits outside the card in the DOM (Cards.jsx, SelectionFrame).
+const cardIdAt = (el) => el?.closest?.('[data-handle-for]')?.dataset.handleFor ?? el?.closest?.('[data-card-id]')?.dataset.cardId;
+
 // Copied cards live in localStorage (shared by every tab) and, as application/x-zboard, on the system clipboard.
 const CLIP_KEY = 'zb:clipboard';
 const CLIP_TYPE = 'application/x-zboard';
@@ -1389,10 +1393,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const openMenuRef = useRef(null);
   openMenuRef.current = (cx, cy, target) => {
     const at = toWorld(cx, cy);
-    const cardEl = target?.closest?.('[data-card-id]');
+    const id = cardIdAt(target);
     let ids = null;
-    if (cardEl) {
-      const id = cardEl.dataset.cardId;
+    if (id) {
       ids = S.current.sel.has(id) ? [...S.current.sel] : [id];
       if (!S.current.sel.has(id)) setSel(new Set([id]));
     }
@@ -1510,7 +1513,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       } else if (e.button !== 0) {
         return;
       } else if (t.closest('[data-handle]')) {
-        const id = t.closest('[data-handle-for]').dataset.handleFor;
+        const id = cardIdAt(t);
         const c = S.current.cards[id];
         if (!c) return;
         e.preventDefault();
@@ -2167,7 +2170,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const lowResNow = sizeFor(view.s); // for cards that appear mid-zoom: right size straight away
   // Very far out on a big board, the board is shown as one picture (see FarSnapshot.jsx).
   const snap = settledS < 0.2 && topCards.length > CULL_AFTER && !drawing;
-  const snapSkip = useMemo(() => new Set([...sel, ...dragIds, editing].filter(Boolean)), [sel, dragIds, editing]);
+  // Selected cards are painted in the picture like the rest (their frame stays live above it), so a
+  // covered card stays covered far out too. Only cards drawn above the stack are left to the DOM.
+  const snapSkip = useMemo(() => new Set([...dragIds, editing].filter(Boolean)), [dragIds, editing]);
 
   // Watch card sizes. Keyed on which cards are rendered, not their positions, so a drag
   // does not re-subscribe every card on every mouse move.
@@ -2226,7 +2231,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const c = cards[id];
     const r = rects.current.get(id);
     if (!c || !r || (c.column_id && cards[c.column_id]) || editing === id || dragIds.has(id) || drawing?.cardId === id) return null;
-    return <SelectionFrame key={id} id={id} rect={r} settledS={settledS} />;
+    return <SelectionFrame key={id} card={c} file={files[c.data.fileId]} rect={r} settledS={settledS} />;
   });
 
   const arrowLayer = useMemo(() => {
