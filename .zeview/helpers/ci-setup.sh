@@ -19,6 +19,6 @@ if [ "${1:-}" = --claude ]; then
 	claude --version
 fi
 
-# Identity for the evidence-branch commit zeview-upload.sh makes.
+# Identity for the evidence-branch commit that the Zeview plugin's scripts/zeview-upload.sh makes.
 git config --global user.name "github-actions[bot]"
 git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"

@@ -42,7 +42,7 @@ Z's server on :3000 and the mini PC are prod: never driven, never restarted, nev
 
 ## Drive
 
-- Harness: headless Chromium (headless shell) through `playwright-core` from the checkout's `e2e/node_modules` (browser in `~/.cache/ms-playwright`; system deps installed in WSL on 2026-12-10, on CI by the workflow).
+- Harness: headless Chromium (headless shell) through `playwright-core` from the checkout's `e2e/node_modules` (pinned to 1.65.2 in `e2e/package.json`, browser chromium-1255 in `~/.cache/ms-playwright`; system deps installed in WSL on 2026-12-10, on CI by the workflow).
 - WSL trap: with its default GPU path, headless Chromium in WSL never fires `requestAnimationFrame`, so every Playwright click times out waiting for "stable". Always launch with `--disable-gpu --disable-software-rasterizer`. The repo's `e2e/lib.mjs` can't pass args and defaults to Windows Edge, so run its scripts through the preload `$H/zv-pw-wsl.cjs`, which adds the flags and drops the `msedge` channel. Use it on CI too: there is no Edge on the runner.
 - Run a repo e2e script: `cd e2e && PW=$PWD/node_modules/playwright-core ZB_URL=$URL SHOT_DIR=$RUN_DIR/<feature> node --require $H/zv-pw-wsl.cjs stepNN.mjs`. Each prints `PASS`/`FAIL` lines and `FAILS=<n>`; exit code 1 on any fail. Each needs a fresh empty data dir: stop and start the app between scripts.
 - Live drive scripts: `$H/drive-<feature>.mjs`, run as `ZB_URL=$URL OUT=$RUN_DIR/<feature> PW=$PWD/e2e/node_modules/playwright-core node $H/drive-<feature>.mjs`.
