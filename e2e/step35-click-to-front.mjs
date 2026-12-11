@@ -106,5 +106,31 @@ await sleep(500);
 check((await zOf(col.id)) > (await zOf(cover.id)), 'clicking the card in the column brings its column forward', String(await zOf(col.id)));
 check((await top(kidOverlap.x, kidOverlap.y)) === kid.id, 'and the card in the column is now in front');
 
+// Far out on a big board (over 150 cards) the board is painted as one picture, which can't use zIndex:
+// an older card with the higher z must still be painted over a newer one.
+const big = (await api('POST', '/api/boards/root/cards', { cards: [{ type: 'board', title: 'Big', x: 300, y: 40 }] })).cards[0].data.boardId;
+const tall = (t) => `<p>${Array(8).fill(t).join('<br>')}</p>`;
+const [older] = (await api('POST', `/api/boards/${big}/cards`, { cards: [{ type: 'note', x: 0, y: 0, w: 300, z: 500, color: '#ff0000', data: { html: tall('older, high z') } }] })).cards;
+await sleep(5);
+await api('POST', `/api/boards/${big}/cards`, { cards: [{ type: 'note', x: 150, y: 60, w: 300, z: 10, color: '#0000ff', data: { html: tall('newer, low z') } }] });
+await api('POST', `/api/boards/${big}/cards`, { cards: Array.from({ length: 160 }, (_, i) => ({ type: 'note', x: 2000 + (i % 16) * 300, y: Math.floor(i / 16) * 300, w: 240, z: 20, data: { html: `<p>f${i}</p>` } })) });
+await page.goto(`${BASE}/#/b/${big}`);
+await page.waitForSelector(`[data-card-id="${older.id}"]`);
+await sleep(800);
+const obb = await el(older.id).boundingBox();
+await page.mouse.move(obb.x + 200, obb.y + 100);
+await page.keyboard.down('Control');
+for (let i = 0; i < 12; i++) { await page.mouse.wheel(0, 200); await sleep(60); }
+await page.keyboard.up('Control');
+await sleep(1500);
+const px = await page.evaluate(() => {
+  const cv = [...document.querySelectorAll('.world canvas')].find((c) => c.width > 0 && c.style.left !== '');
+  if (!cv) return null;
+  const x1 = parseFloat(cv.style.left), y1 = parseFloat(cv.style.top), k = cv.width / parseFloat(cv.style.width);
+  return [...cv.getContext('2d').getImageData(Math.round((200 - x1) * k), Math.round((100 - y1) * k), 1, 1).data];
+});
+check(px && px[0] > 200 && px[2] < 80, 'far out on a big board, the card with the higher z is painted on top', JSON.stringify(px));
+await page.screenshot({ path: `${SHOTS}/4-far.png` });
+
 await browser.close();
 done();

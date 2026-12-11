@@ -8,6 +8,7 @@ import ContextMenu from './ContextMenu.jsx';
 import CoverPicker from './Cover.jsx';
 import ImageEditor from './ImageEditor.jsx';
 import FarSnapshot from './FarSnapshot.jsx';
+import { bornOrder, stackOrder } from './stack.js';
 import LabelPicker from './Labels.jsx';
 import ColorPicker from './ColorPicker.jsx';
 import DrawLayer from './Draw.jsx';
@@ -87,13 +88,6 @@ function edgePoint(r, tx, ty) {
   const k = Math.min(Math.abs(r.w / 2 / (dx || 1e-9)), Math.abs(r.h / 2 / (dy || 1e-9)));
   return { x: cx + dx * Math.min(k, 1), y: cy + dy * Math.min(k, 1) };
 }
-
-// Top-level cards sit in the DOM oldest first and never move there when z changes: moving a node reloads
-// any iframe in it (a playing video would restart on a click). CSS zIndex = z does the stacking, and equal
-// z falls back to that DOM order, so the newer card is on top, always the same way.
-const bornOrder = (a, b) => (a.created_at ?? Infinity) - (b.created_at ?? Infinity) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-// The order the screen shows, bottom first. Everything that compares or hands out z uses it.
-const stackOrder = (a, b) => (a.z ?? 0) - (b.z ?? 0) || bornOrder(a, b);
 
 export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved, onClipCount }) {
   // A board fetched ahead or seen before draws at once; load() below refreshes it from the server.
