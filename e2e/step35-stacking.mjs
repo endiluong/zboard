@@ -111,6 +111,33 @@ check((await el(kid.id).getAttribute('class')).includes('selected') && (await to
 check((await zOf(col.id)) === 60 && (await zOf(cover.id)) === 61, 'and no layer was saved');
 await page.keyboard.press('Escape');
 
+// A plain click (and a double-click) on the arrow handle makes no arrow, even where the handle lies over
+// another card: the handle belongs to its own card.
+const [ax, ay] = (await api('POST', `/api/boards/${board}/cards`, { cards: [{ type: 'note', x: 60, y: 430, w: 200, z: 70, data: { html: '<p>arrow from</p>' } }, { type: 'note', x: 250, y: 400, w: 200, z: 71, data: { html: '<p>next<br>next<br>next</p>' } }] })).cards;
+await page.reload();
+await page.waitForSelector('.canvas');
+await sleep(800);
+const axb = await el(ax.id).boundingBox();
+await page.mouse.click(axb.x + 15, axb.y + 10);
+await sleep(300);
+const ah = await page.locator(`[data-handle-for="${ax.id}"] [data-handle="arrow"]`).boundingBox();
+const under = await page.evaluate(([x, y]) => document.elementsFromPoint(x, y).map((e) => e.closest('[data-card-id]')?.dataset.cardId).find(Boolean), [ah.x + ah.width / 2, ah.y + ah.height / 2]);
+const arrowCount = async () => ((await api('GET', `/api/boards/${board}`)).arrows || []).length;
+const a0 = await arrowCount();
+await page.mouse.click(ah.x + ah.width / 2, ah.y + ah.height / 2);
+await sleep(300);
+await page.mouse.dblclick(ah.x + ah.width / 2, ah.y + ah.height / 2);
+await sleep(500);
+check(under === ay.id && (await arrowCount()) === a0, 'a click on the arrow handle over another card makes no arrow', JSON.stringify({ under, a0, a1: await arrowCount() }));
+// Shift-press on another card where the handle lies over it adds that card to the selection.
+await page.keyboard.down('Shift');
+await page.mouse.click(ah.x + ah.width / 2, ah.y + ah.height / 2);
+await page.keyboard.up('Shift');
+await sleep(300);
+check((await el(ay.id).getAttribute('class')).includes('selected') && (await el(ax.id).getAttribute('class')).includes('selected'), 'Shift-click through a handle adds the card under it');
+await page.keyboard.press('Escape');
+await sleep(200);
+
 // Same z: newer card on top, every time.
 const same = await api('POST', `/api/boards/${board}/cards`, {
   cards: [

@@ -1497,8 +1497,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const onPointerDown = useCallback(
     (e) => {
       if (lightbox) return;
-      const t = e.target;
+      let t = e.target;
       if (t.closest('.ctx-menu')) return;
+      // With Shift or Ctrl a press on a selected card's handle is a press on what lies under it, so adding
+      // a neighbour to the selection works where a handle overlaps it.
+      if (e.button === 0 && (e.shiftKey || e.metaKey || (e.ctrlKey && !IS_MAC)) && t.closest('.sel-frame')) t = document.elementsFromPoint(e.clientX, e.clientY).find((el) => !el.closest('.sel-frame')) || t;
       pointer.current = { x: e.clientX, y: e.clientY };
       lastPointerType.current = e.pointerType;
       if (e.pointerType === 'touch' && !t.closest('[data-handle]')) {
@@ -1726,8 +1729,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           patchCards([{ id: g.id, w: g.w }], () => patchCards([{ id: g.id, w: g.w0 }]));
         } else if (g.type === 'arrow') {
           setTempArrow(null);
-          const target = document.elementsFromPoint(ev.clientX, ev.clientY).map((el) => el.closest('[data-card-id]')).find(Boolean);
-          const to = target?.dataset.cardId;
+          // A handle counts as its own card (it sits in the frame, outside the card), so a click on it is no arrow.
+          const to = document.elementsFromPoint(ev.clientX, ev.clientY).map(cardIdAt).find(Boolean);
           if (to && to !== g.from) createArrow(g.from, to);
         } else if (g.type === 'box') {
           setBox(null);

@@ -45,6 +45,15 @@ let hit = await hitAt(`[data-handle-for="${a}"] .pill-arrow`);
 check(hit === 'arrow', 'the Arrow button is on top of the card above', hit);
 hit = await hitAt(`[data-handle-for="${a}"] .handle-resize-touch`);
 check(hit === 'resize', 'the resize circle is on top too', hit);
+// A tap on the Arrow button (it lies over B) starts an arrow; lifting there makes none.
+const arrowsBefore = ((await api('GET', `/api/boards/${board}`)).arrows || []).length;
+const pb = await page.locator(`[data-handle-for="${a}"] .pill-arrow`).boundingBox();
+await page.touchscreen.tap(pb.x + pb.width / 2, pb.y + pb.height / 2);
+await sleep(500);
+const arrowsAfter = ((await api('GET', `/api/boards/${board}`)).arrows || []).length;
+check(arrowsAfter === arrowsBefore, 'a tap on the Arrow button makes no arrow', `${arrowsBefore} -> ${arrowsAfter}`);
+if (!(await page.locator(`[data-handle-for="${a}"]`).count())) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+await sleep(400);
 await page.screenshot({ path: `${process.env.SHOT_DIR || '.'}/step28-handles.png` });
 const z = (id) => page.locator(`[data-card-id="${id}"]`).evaluate((el) => +getComputedStyle(el).zIndex);
 check((await z(a)) < (await z(b)), 'selected, A stays under the card above');
