@@ -18,6 +18,7 @@ await page.goto(`${BASE}/#/b/${boardId}`);
 await page.waitForSelector(`[data-card-id="${id}"] img`);
 await sleep(600);
 const card = page.locator(`[data-card-id="${id}"]`);
+const frame = page.locator(`[data-handle-for="${id}"]`); // outline and handles, drawn above the cards
 
 check(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'phone emulation has a coarse pointer');
 const img = card.locator('img').first();
@@ -27,7 +28,7 @@ check((await img.evaluate((e) => getComputedStyle(e).userSelect)) === 'none', 'c
 const box0 = await card.boundingBox();
 await page.touchscreen.tap(box0.x + box0.width / 2, box0.y + box0.height / 2);
 await sleep(400);
-check((await card.locator('[data-handle="move"]').count()) === 0 && (await card.locator('[data-handle="arrow"]').isVisible()), 'a selected card shows the arrow and resize handles, no move handle');
+check((await frame.locator('[data-handle="move"]').count()) === 0 && (await frame.locator('[data-handle="arrow"]').isVisible()), 'a selected card shows the arrow and resize handles, no move handle');
 
 // Hold the card, then drag it with a real touch: it follows the finger.
 const cdp = await context.newCDPSession(page);
@@ -75,7 +76,7 @@ const pre = await card.boundingBox();
 await page.touchscreen.tap(pre.x + pre.width / 2, pre.y + pre.height / 2);
 await sleep(400);
 const rb0 = await card.boundingBox(); // selected: the caption row makes an image card taller
-const rh =await card.locator('[data-handle="resize"]').boundingBox();
+const rh =await frame.locator('[data-handle="resize"]').boundingBox();
 check(rh && rh.width >= 36 && Math.abs(rh.x + rh.width / 2 - (rb0.x + rb0.width)) < 3 && Math.abs(rh.y + rh.height / 2 - (rb0.y + rb0.height)) < 3, 'tapping a card shows a large resize handle centred on its bottom-right corner', JSON.stringify({ rh, rb0 }));
 const hit = await page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return e && (e.closest('[data-handle]')?.dataset.handle || e.className?.baseVal || e.className); }, [rh.x + rh.width / 2, rh.y + rh.height / 2]);
 check(hit === 'resize', 'the finger lands on the resize handle', String(hit));
@@ -100,7 +101,7 @@ const pre2 = await card.boundingBox();
 await page.touchscreen.tap(pre2.x + pre2.width / 2, pre2.y + 40);
 await sleep(400);
 const cb = await card.boundingBox();
-const ah = await card.locator('[data-handle="arrow"]').boundingBox();
+const ah = await frame.locator('[data-handle="arrow"]').boundingBox();
 check(ah && ah.width >= 44 && ah.y + ah.height <= cb.y && Math.abs(ah.x + ah.width / 2 - (cb.x + cb.width / 2)) < 60, 'a finger-sized connect handle sits in the pill above the card', JSON.stringify({ ah, cb }));
 const tb = await page.locator(`[data-card-id="${other.id}"]`).boundingBox();
 const ax = ah.x + ah.width / 2;
@@ -199,6 +200,6 @@ await dp.goto(`${BASE}/#/b/${boardId}`);
 await dp.waitForSelector(`[data-card-id="${id}"] img`);
 await dp.locator(`[data-card-id="${id}"] img`).click();
 await sleep(300);
-check((await dp.locator(`[data-card-id="${id}"] [data-handle="move"]`).count()) === 0, 'no move handle with a mouse');
+check((await dp.locator(`[data-handle-for="${id}"] [data-handle="move"]`).count()) === 0, 'no move handle with a mouse');
 await desk.close();
 done();

@@ -73,7 +73,7 @@ await page.waitForSelector('.card-todo');
 
 // --- arrow, delete, undo ---
 await page.locator('.card-todo .todo-body').click({ position: { x: 200, y: 70 } });
-const handle = page.locator('.card-todo .handle-arrow');
+const handle = page.locator('.sel-frame .handle-arrow');
 await drag(page, await center(handle), await center(page.locator('.card-link')));
 await sleep(500);
 check((await page.locator('.arrow-line:not(.temp)').count()) === 1, 'arrow drawn between cards');
@@ -174,7 +174,7 @@ await page.screenshot({ path: process.env.SHOT_DIR ? process.env.SHOT_DIR + '/st
     const b = await card(c).boundingBox();
     const p = { x: b.x + 30, y: b.y + 30 };
     await drag(hi.page, p, { x: p.x + 90, y: p.y + 40 }, 80);
-    const h = await center(card(c).locator('.handle-resize'));
+    const h = await center(hi.page.locator(`[data-handle-for="${c.id}"] .handle-resize`));
     await drag(hi.page, h, { x: h.x - 100, y: h.y + 30 }, 80);
     await drag(hi.page, { x: h.x - 100, y: h.y + 30 }, { x: h.x + 80, y: h.y }, 80);
   }

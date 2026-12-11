@@ -41,11 +41,11 @@ async function drag(from, to) {
   await sleep(700);
 }
 const mid = (r) => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
-const sel = (h) => page.locator(`[data-card-id="${a}"] [data-handle="${h}"]`);
+const sel = (h) => page.locator(`[data-handle-for="${a}"] [data-handle="${h}"]`);
 
 await page.locator(`[data-card-id="${a}"]`).tap();
 await sleep(500);
-const pill = await page.locator(`[data-card-id="${a}"] .handle-pill`).boundingBox();
+const pill = await page.locator(`[data-handle-for="${a}"] .handle-pill`).boundingBox();
 const cardBox = await page.locator(`[data-card-id="${a}"]`).boundingBox();
 const ar = await sel('arrow').boundingBox();
 const rs = await sel('resize').boundingBox();
@@ -104,6 +104,6 @@ await dp.goto(`${BASE}/#/b/${board}`);
 await dp.waitForSelector(`[data-card-id="${b}"]`);
 await dp.locator(`[data-card-id="${b}"]`).click();
 await sleep(400);
-check((await dp.locator('.handle-pill').count()) === 0 && (await dp.locator(`[data-card-id="${b}"] .handle-resize`).count()) === 1, 'with a mouse: no pill, the usual small handles');
+check((await dp.locator('.handle-pill').count()) === 0 && (await dp.locator(`[data-handle-for="${b}"] .handle-resize`).count()) === 1, 'with a mouse: no pill, the usual small handles');
 await browser.close();
 done();

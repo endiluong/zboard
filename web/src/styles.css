@@ -406,6 +406,17 @@ input {
 .card.c-purple { background: var(--c-purple); }
 .card.c-grey { background: var(--c-grey); }
 
+/* The selected card's outline and handles sit above every card, so a card under another stays under it. */
+.sel-frame {
+  position: absolute;
+  z-index: 2000000;
+  pointer-events: none;
+  border-radius: var(--radius);
+  box-shadow: 0 0 0 1px var(--accent), 0 0 0 3px var(--accent-soft);
+}
+.sel-frame .handle {
+  pointer-events: auto;
+}
 .handle {
   position: absolute;
   z-index: 2;

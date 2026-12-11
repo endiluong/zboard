@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { api, openEvents, uploadFile, uploadFiles, uploadLimit } from './api.js';
 import { PIECE, cancelUpload, getJobs, onFinished, repickUpload, resumeUploads, retryUpload, startUpload, subscribe } from './uploads.js';
 import { bootDone } from './boot.js';
-import { CardView, youtubeId } from './Cards.jsx';
+import { CardView, SelectionFrame, youtubeId } from './Cards.jsx';
 import ImageViewer from './ImageViewer.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import CoverPicker from './Cover.jsx';
@@ -1107,25 +1107,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     patchCards(patches, () => patchCards(before));
   }, [patchCards]);
 
-  // A click on a card that another card overlaps from above brings it to the front for good, the way a
-  // drag already does. Selecting draws it on top only while selected, so without this it dropped back
-  // under its neighbour as soon as something else was clicked. Not an undo step: it is part of the click.
-  // A card inside a column brings its column forward.
-  const raiseIfCovered = useCallback((clicked) => {
-    const cs = S.current.cards;
-    const c = cs[clicked]?.column_id ? cs[cs[clicked].column_id] : cs[clicked];
-    if (!c || c.column_id) return;
-    const r = rectOf(c);
-    const covered = Object.values(cs).some((o) => {
-      if (o.id === c.id || o.column_id || stackOrder(o, c) < 0) return false;
-      const q = rectOf(o);
-      return q.x < r.x + r.w && q.x + q.w > r.x && q.y < r.y + r.h && q.y + q.h > r.y;
-    });
-    if (covered) patchCards([{ id: c.id, z: (zHigh.current = topZ() + 1) }]);
-  }, [patchCards]);
-  const raiseRef = useRef(raiseIfCovered);
-  raiseRef.current = raiseIfCovered;
-
   const sendToBack = useCallback((only) => {
     const cs = S.current.cards;
     let z = Math.min(0, ...Object.values(cs).map((c) => c.z || 0));
@@ -1529,8 +1510,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       } else if (e.button !== 0) {
         return;
       } else if (t.closest('[data-handle]')) {
-        const id = t.closest('[data-card-id]').dataset.cardId;
+        const id = t.closest('[data-handle-for]').dataset.handleFor;
         const c = S.current.cards[id];
+        if (!c) return;
         e.preventDefault();
         const handle = t.closest('[data-handle]').dataset.handle;
         if (handle === 'resize') g = { type: 'resize', id, sx: e.clientX, w0: c.w || DEFAULT_W[c.type] };
@@ -1740,8 +1722,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           if (to && to !== g.from) createArrow(g.from, to);
         } else if (g.type === 'box') {
           setBox(null);
-        } else if (g.type === 'maybe-drag') {
-          if (g.ids.length === 1) raiseRef.current(g.ids[0]); // a click, not a drag
         } else if (g.type === 'drag') {
           const h = g.hint;
           if (h?.boardId) suckInto(g, h.el);
@@ -1924,7 +1904,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           panelHoldTimer.current = setTimeout(() => setPanelHold(false), 350);
           setSel(new Set([g.card]));
           setSelArrow(null);
-          raiseRef.current(g.card);
           if (S.current.editing && S.current.editing !== g.card) document.activeElement?.blur?.();
         }
       } else if (g.type === 'hold-empty') {
@@ -2241,6 +2220,14 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       ),
     [shown, kidsOf, sel, editing, dragIds, cutIds, actions, files, hint, lowRes, lowResNow, settledS, drawing?.cardId]
   );
+
+  // Outline and handles of the selected cards, above every card (Cards.jsx, SelectionFrame).
+  const selFrames = [...sel].map((id) => {
+    const c = cards[id];
+    const r = rects.current.get(id);
+    if (!c || !r || (c.column_id && cards[c.column_id]) || editing === id || dragIds.has(id) || drawing?.cardId === id) return null;
+    return <SelectionFrame key={id} id={id} rect={r} settledS={settledS} />;
+  });
 
   const arrowLayer = useMemo(() => {
     const items = [];
@@ -2624,6 +2611,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           <FarSnapshot active={snap} scale={settledS} worldRef={worldRef} rects={rects} cards={cards} files={files} skip={snapSkip} version={rectsVersion} />
           {arrowLayer}
           {cardLayer}
+          {selFrames}
           {uploads.map((u) => (
             <UploadCard
               key={u.key}

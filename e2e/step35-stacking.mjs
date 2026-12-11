@@ -1,6 +1,7 @@
-// Stacking: a PDF card partly under an image comes to the front when clicked, stays there after
-// something else is selected, and does not move. A click on a card nothing covers changes no z.
-// Cards with the same z always stack the same way (newer on top). Needs a server on ZB_URL.
+// Stacking: clicking or selecting a card never changes its layer. A PDF partly under an image stays
+// under it when clicked; its outline and handles are drawn above everything, so it can still be resized.
+// Bring to front changes the layer. Cards with the same z always stack the same way (newer on top), also
+// in the zoomed-out snapshot. Needs a server on ZB_URL.
 import { api, BASE, check, done, launch, login, makePdf, sleep, solidPng } from './lib.mjs';
 
 await api('GET', '/api/me');
@@ -37,36 +38,51 @@ check((await top(overlap.x, overlap.y)) === imgId, 'at first the image is above 
 await page.screenshot({ path: `${SHOTS}/1-before.png` });
 
 const pb0 = await el(pdfId).boundingBox();
-await page.evaluate((id) => {
-  const node = document.querySelector(`[data-card-id="${id}"]`);
-  window.zvMoved = 0;
-  new MutationObserver((ms) => ms.forEach((m) => m.removedNodes.forEach((n) => n === node && window.zvMoved++))).observe(node.parentNode, { childList: true });
-}, pdfId);
 const notePoint = await el(noteId).boundingBox();
-await page.mouse.click(pb0.x + pb0.width - 30, pb0.y + 30); // a part of the PDF nothing covers
-await sleep(300);
+const z0 = { pdf: await zOf(pdfId), img: await zOf(imgId) };
+await page.mouse.click(pb0.x + 30, pb0.y + 30); // a part of the PDF nothing covers
+await sleep(400);
 const pb1 = await el(pdfId).boundingBox();
 check(Math.abs(pb1.x - pb0.x) < 1 && Math.abs(pb1.y - pb0.y) < 1, 'clicking the PDF does not move it', JSON.stringify([pb0, pb1]));
-check((await top(overlap.x, overlap.y)) === pdfId, 'the clicked PDF is in front');
-// Moving a card's node in the DOM reloads any iframe in it (a playing video would restart).
-check((await page.evaluate(() => window.zvMoved)) === 0, 'the raised card stays where it is in the DOM');
+check((await el(pdfId).getAttribute('class')).includes('selected'), 'the PDF is selected');
+check((await top(overlap.x, overlap.y)) === imgId, 'and stays under the image while selected');
+const frame = page.locator(`[data-handle-for="${pdfId}"]`);
+const fb = await frame.boundingBox();
+check(fb && Math.abs(fb.x - pb1.x) < 1 && Math.abs(fb.width - pb1.width) < 1 && Math.abs(fb.height - pb1.height) < 1, 'its outline is drawn round the whole card, over the image', JSON.stringify([fb, pb1]));
+const rh = await frame.locator('[data-handle="resize"]').boundingBox();
+const hit = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('[data-handle]')?.dataset.handle, [rh.x + rh.width / 2, rh.y + rh.height / 2]);
+check(hit === 'resize', 'its resize handle can be grabbed even where the image covers the card', String(hit));
 await page.screenshot({ path: `${SHOTS}/2-clicked.png` });
 
 await page.mouse.click(notePoint.x + 20, notePoint.y + 15); // select something else
 await sleep(500);
-check((await top(overlap.x, overlap.y)) === pdfId, 'and stays in front once something else is selected');
-check((await zOf(pdfId)) > (await zOf(imgId)), 'the new order is saved');
+check((await top(overlap.x, overlap.y)) === imgId, 'the image is still on top once something else is selected');
+check((await zOf(pdfId)) === z0.pdf && (await zOf(imgId)) === z0.img, 'no layer was saved by the clicks');
 await page.screenshot({ path: `${SHOTS}/3-after.png` });
 
-const noteZ = await zOf(noteId);
-await page.mouse.click(notePoint.x + 20, notePoint.y + 15);
-await sleep(400);
-check((await zOf(noteId)) === noteZ, 'a click on a card nothing covers leaves its z alone');
+// Resize the covered PDF from its handle: it gets wider and stays under the image.
+await page.mouse.click(pb0.x + 30, pb0.y + 30);
+await sleep(300);
+const rh2 = await page.locator(`[data-handle-for="${pdfId}"] [data-handle="resize"]`).boundingBox();
+await page.mouse.move(rh2.x + rh2.width / 2, rh2.y + rh2.height / 2);
+await page.mouse.down();
+for (let i = 1; i <= 8; i++) await page.mouse.move(rh2.x + rh2.width / 2 + i * 5, rh2.y + rh2.height / 2);
+await page.mouse.up();
+await sleep(500);
+const pb2 = await el(pdfId).boundingBox();
+check(pb2.width > pb1.width + 30, 'dragging the handle widens the covered PDF', `${pb1.width} -> ${pb2.width}`);
+check((await top(overlap.x, overlap.y)) === imgId && (await zOf(pdfId)) === z0.pdf, 'and it stays under the image');
+
+// Bring to front is still how a card changes layer.
+await page.mouse.click(pb0.x + 30, pb0.y + 30, { button: 'right' });
+await page.getByText('Bring to front', { exact: true }).first().click();
+await sleep(500);
+check((await top(overlap.x, overlap.y)) === pdfId, 'Bring to front puts the PDF over the image');
 
 await page.reload();
 await page.waitForSelector('.canvas');
 await sleep(800);
-check((await top(overlap.x, overlap.y)) === pdfId, 'after a reload the PDF is still in front');
+check((await top(overlap.x, overlap.y)) === pdfId, 'and that is saved');
 
 // Same z: newer card on top, every time.
 const same = await api('POST', `/api/boards/${board}/cards`, {
@@ -81,31 +97,6 @@ await page.waitForSelector('.canvas');
 await sleep(800);
 const ob = await el(same.cards[0].id).boundingBox();
 check((await top(ob.x + 40, ob.y + 30)) === same2.cards[0].id, 'two cards with the same z: the newer one is on top');
-const newer = same2.cards[0].id;
-const nb = await el(newer).boundingBox();
-await page.mouse.click(nb.x + nb.width - 15, nb.y + nb.height - 10); // the newer card, which nothing covers
-await sleep(400);
-check((await zOf(newer)) === 50, 'a click on the newer of two same-z cards leaves its z alone', String(await zOf(newer)));
-
-
-// A card inside a column that another card covers: the click brings the column forward.
-const col = (await api('POST', `/api/boards/${board}/cards`, { cards: [{ type: 'column', x: 640, y: 300, z: 60, data: { title: 'Col' } }] })).cards[0];
-const kid = (await api('POST', `/api/boards/${board}/cards`, { cards: [{ type: 'note', x: 0, y: 0, column_id: col.id, sort: 1, data: { html: '<p>in the column</p>' } }] })).cards[0];
-const cover = (await api('POST', `/api/boards/${board}/cards`, { cards: [{ type: 'note', x: 700, y: 330, z: 61, data: { html: '<p>cover<br>cover<br>cover</p>' } }] })).cards[0];
-await page.reload();
-await page.waitForSelector('.canvas');
-await sleep(800);
-const kb = await el(kid.id).boundingBox();
-const cb = await el(cover.id).boundingBox();
-const kidOverlap = { x: Math.max(kb.x, cb.x) + 10, y: Math.max(kb.y, cb.y) + 10 };
-check((await top(kidOverlap.x, kidOverlap.y)) === cover.id, 'at first a note covers the card in the column');
-await page.mouse.click(kb.x + 8, kb.y + 8);
-await sleep(300);
-await page.mouse.click(nb.x + nb.width - 15, nb.y + nb.height - 10); // select something else
-await sleep(500);
-check((await zOf(col.id)) > (await zOf(cover.id)), 'clicking the card in the column brings its column forward', String(await zOf(col.id)));
-check((await top(kidOverlap.x, kidOverlap.y)) === kid.id, 'and the card in the column is now in front');
-
 // Far out on a big board (over 150 cards) the board is painted as one picture, which can't use zIndex:
 // an older card with the higher z must still be painted over a newer one.
 const big = (await api('POST', '/api/boards/root/cards', { cards: [{ type: 'board', title: 'Big', x: 300, y: 40 }] })).cards[0].data.boardId;

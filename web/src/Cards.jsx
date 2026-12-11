@@ -624,10 +624,9 @@ export const CardView = memo(function CardView(props) {
     mounted.current = true;
   }, [props.lowRes, props.settledS]);
   const bg = isHex(card.color) && card.type !== 'board' ? { background: card.color, color: inkFor(card.color) === '#ffffff' ? '#f5f5f4' : undefined } : null;
-  // A card showing its handles comes to the front while selected: the handles live inside the card,
-  // so they could never be drawn above a neighbour that sits higher in the stack.
-  const withHandles = selected && !inColumn && !editing;
-  const style = inColumn ? bg || undefined : { left: card.x, top: card.y, width: card.w || DEFAULT_W[card.type], zIndex: withHandles ? 1e6 + (card.z || 0) : card.z, ...bg };
+  // Selecting never changes the stack: a card under another stays under it (its frame and handles are
+  // drawn above everything by SelectionFrame). Only a card being typed in comes forward while it lasts.
+  const style = inColumn ? bg || undefined : { left: card.x, top: card.y, width: card.w || DEFAULT_W[card.type], zIndex: editing ? 1e6 + (card.z || 0) : card.z, ...bg };
   const cutout = card.type === 'image' && props.file?.alpha === 1; // see-through PNG: no card frame
   const cls = ['card', `card-${card.type}`, cutout && 'cutout', selected && 'selected', editing && 'editing', dragging && 'dragging', cut && 'cut', hidden && (card.type === 'image' ? 'ink-hide' : 'ink-editing'), card.color && !isHex(card.color) && `c-${card.color}`, isHex(card.color) && 'has-bg', inColumn && 'in-column']
     .filter(Boolean)
@@ -646,30 +645,35 @@ export const CardView = memo(function CardView(props) {
         </div>
       )}
       {card.type !== 'image' && card.type !== 'file' && card.type !== 'column' && <LabelChips labels={card.data.labels} />}
-      {withHandles && (
+    </div>
+  );
+});
+
+// The selected card's outline and handles, in a layer above every card: a card that sits under a
+// neighbour stays there when selected, and its handles can still be seen and grabbed.
+export function SelectionFrame({ id, rect, settledS }) {
+  return (
+    <div className="sel-frame" data-handle-for={id} style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }}>
+      {/* Touch screens: an Arrow button above the card (finger-sized, keeps the corners clear) and a
+          circle on the bottom-right corner to resize by pulling it. Moving is hold-and-drag on the
+          card itself. Same size on screen at any zoom. */}
+      {TOUCH ? (
         <>
-          {/* Touch screens: an Arrow button above the card (finger-sized, keeps the corners clear) and a
-              circle on the bottom-right corner to resize by pulling it. Moving is hold-and-drag on the
-              card itself. Same size on screen at any zoom. */}
-          {TOUCH ? (
-            <>
-              <div className="handle-pill" style={{ '--hs': 1 / (props.settledS || 1) }}>
-                <div className="handle pill-btn pill-arrow" data-handle="arrow" aria-label="Connect with an arrow">
-                  <Icon name="arrowEnd" size={20} />
-                </div>
-              </div>
-              <div className="handle handle-move handle-resize-touch" data-handle="resize" aria-label="Resize" style={{ '--hs': 1 / (props.settledS || 1) }}>
-                <Icon name="resize" size={18} />
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="handle handle-resize" data-handle="resize" data-tip="Resize" />
-              <div className="handle handle-arrow" data-handle="arrow" data-tip="Drag to a card to connect" />
-            </>
-          )}
+          <div className="handle-pill" style={{ '--hs': 1 / (settledS || 1) }}>
+            <div className="handle pill-btn pill-arrow" data-handle="arrow" aria-label="Connect with an arrow">
+              <Icon name="arrowEnd" size={20} />
+            </div>
+          </div>
+          <div className="handle handle-move handle-resize-touch" data-handle="resize" aria-label="Resize" style={{ '--hs': 1 / (settledS || 1) }}>
+            <Icon name="resize" size={18} />
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="handle handle-resize" data-handle="resize" data-tip="Resize" />
+          <div className="handle handle-arrow" data-handle="arrow" data-tip="Drag to a card to connect" />
         </>
       )}
     </div>
   );
-});
+}

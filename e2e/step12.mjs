@@ -107,7 +107,7 @@ check((await page.locator('.draw-layer').count()) === 0 && (await drawings()).le
 
 // Resizing the card scales the drawing.
 await page.locator('.card-drawing').click();
-const hb = await page.locator('.card-drawing .handle-resize').boundingBox();
+const hb = await page.locator('.sel-frame .handle-resize').boundingBox();
 const w0 = (await page.locator('.card-drawing').boundingBox()).width;
 await drag(page, { x: hb.x + 4, y: hb.y + 4 }, { x: hb.x + 4 + 140, y: hb.y + 4 }, 10);
 await sleep(400);
@@ -173,7 +173,7 @@ check(ink?.strokes?.length === 1 && ink.vw === 1000 && Math.abs(ink.vh - 750) <=
 check((await imgEl.locator('.img-ink path').count()) === 1, 'the drawing shows over the image');
 // Resize: the overlay keeps covering the picture.
 await imgEl.locator('.img-wrap').click();
-const rh = await imgEl.locator('.handle-resize').boundingBox();
+const rh = await page.locator(`[data-handle-for="${imgCard.id}"] .handle-resize`).boundingBox();
 await drag(page, { x: rh.x + 4, y: rh.y + 4 }, { x: rh.x + 124, y: rh.y + 4 }, 10);
 await sleep(400);
 const wrap2 = await imgEl.locator('.img-wrap').boundingBox();
