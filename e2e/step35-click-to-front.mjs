@@ -1,0 +1,78 @@
+// Stacking: a PDF card partly under an image comes to the front when clicked, stays there after
+// something else is selected, and does not move. A click on a card nothing covers changes no z.
+// Cards with the same z always stack the same way (newer on top). Needs a server on ZB_URL.
+import { api, BASE, check, done, launch, login, makePdf, sleep, solidPng } from './lib.mjs';
+
+await api('GET', '/api/me');
+const board = (await api('POST', '/api/boards/root/cards', { cards: [{ type: 'board', title: 'Stacking', x: 40, y: 40 }] })).cards[0].data.boardId;
+const upload = async (buf, type, name) => {
+  const fd = new FormData();
+  fd.append('file', new Blob([buf], { type }), name);
+  return (await (await fetch(BASE + '/api/upload', { method: 'POST', headers: { cookie: api.cookie }, body: fd })).json()).file;
+};
+const pdf = await upload(makePdf(10), 'application/pdf', 'Gold NMM.pdf');
+const img = await upload(solidPng(400, 440, [60, 60, 70]), 'image/png', 'handle.png');
+const { cards } = await api('POST', `/api/boards/${board}/cards`, {
+  cards: [
+    { type: 'file', x: 200, y: 120, w: 300, z: 1, data: { fileId: pdf.id, caption: '' } },
+    { type: 'image', x: 380, y: 260, w: 220, z: 2, data: { fileId: img.id, caption: '' } },
+    { type: 'note', x: 700, y: 120, z: 3, data: { html: '<p>Somewhere else</p>' } },
+  ],
+});
+const [pdfId, imgId, noteId] = cards.map((c) => c.id);
+
+const browser = await launch();
+const { page } = await login(browser, { width: 1000, height: 700 });
+await page.goto(`${BASE}/#/b/${board}`);
+await page.waitForSelector(`[data-card-id="${pdfId}"] img, [data-card-id="${pdfId}"] canvas`, { timeout: 10000 }).catch(() => {});
+await sleep(1200);
+const el = (id) => page.locator(`[data-card-id="${id}"]`);
+const top = (x, y) => page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('[data-card-id]')?.dataset.cardId, [x, y]);
+const zOf = async (id) => (await api('GET', `/api/boards/${board}`)).cards.find((c) => c.id === id).z;
+
+const ib = await el(imgId).boundingBox();
+const overlap = { x: ib.x + 40, y: ib.y + 20 }; // inside both cards
+check((await top(overlap.x, overlap.y)) === imgId, 'at first the image is above the PDF where they overlap');
+await page.screenshot({ path: '/tmp/zshots/1-before.png' });
+
+const pb0 = await el(pdfId).boundingBox();
+const notePoint = await el(noteId).boundingBox();
+await page.mouse.click(pb0.x + pb0.width - 30, pb0.y + 30); // a part of the PDF nothing covers
+await sleep(300);
+const pb1 = await el(pdfId).boundingBox();
+check(Math.abs(pb1.x - pb0.x) < 1 && Math.abs(pb1.y - pb0.y) < 1, 'clicking the PDF does not move it', JSON.stringify([pb0, pb1]));
+check((await top(overlap.x, overlap.y)) === pdfId, 'the clicked PDF is in front');
+await page.screenshot({ path: '/tmp/zshots/2-clicked.png' });
+
+await page.mouse.click(notePoint.x + 20, notePoint.y + 15); // select something else
+await sleep(500);
+check((await top(overlap.x, overlap.y)) === pdfId, 'and stays in front once something else is selected');
+check((await zOf(pdfId)) > (await zOf(imgId)), 'the new order is saved');
+await page.screenshot({ path: '/tmp/zshots/3-after.png' });
+
+const noteZ = await zOf(noteId);
+await page.mouse.click(notePoint.x + 20, notePoint.y + 15);
+await sleep(400);
+check((await zOf(noteId)) === noteZ, 'a click on a card nothing covers leaves its z alone');
+
+await page.reload();
+await page.waitForSelector('.canvas');
+await sleep(800);
+check((await top(overlap.x, overlap.y)) === pdfId, 'after a reload the PDF is still in front');
+
+// Same z: newer card on top, every time.
+const same = await api('POST', `/api/boards/${board}/cards`, {
+  cards: [
+    { type: 'note', x: 200, y: 520, z: 50, data: { html: '<p>older</p>' } },
+  ],
+});
+await sleep(20);
+const same2 = await api('POST', `/api/boards/${board}/cards`, { cards: [{ type: 'note', x: 230, y: 540, z: 50, data: { html: '<p>newer</p>' } }] });
+await page.reload();
+await page.waitForSelector('.canvas');
+await sleep(800);
+const ob = await el(same.cards[0].id).boundingBox();
+check((await top(ob.x + 40, ob.y + 30)) === same2.cards[0].id, 'two cards with the same z: the newer one is on top');
+
+await browser.close();
+done();

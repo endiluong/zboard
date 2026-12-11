@@ -434,12 +434,19 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     if (undoStack.current.length > 100) undoStack.current.shift();
   }, []);
 
-  const topZ = () => Math.max(0, ...Object.values(S.current.cards).map((c) => c.z || 0));
+  // Highest z handed out so far, including ones not rendered yet: two cards made before the next render
+  // (two uploads finishing together) would otherwise get the same z and stack in no particular order.
+  const zHigh = useRef(0);
+  useEffect(() => {
+    zHigh.current = 0;
+  }, [boardId]);
+  const topZ = () => Math.max(zHigh.current, ...Object.values(S.current.cards).map((c) => c.z || 0));
 
   const createCards = useCallback(
     async (list, { edit = false, record = true } = {}) => {
       let z = topZ() + 1;
       const full = list.map((c) => ({ id: uid(), w: DEFAULT_W[c.type], data: {}, ...c, z: c.column_id ? 0 : z++ }));
+      zHigh.current = z - 1;
       setCards((p) => {
         const n = { ...p };
         for (const c of full) {
@@ -1100,6 +1107,25 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     patchCards(ids.map((id) => ({ id, z: ++z })), () => patchCards(before));
   }, [patchCards]);
 
+  // A click on a card that another card overlaps from above brings it to the front for good, the way a
+  // drag already does. Selecting draws it on top only while selected, so without this it dropped back
+  // under its neighbour as soon as something else was clicked. Not an undo step: it is part of the click.
+  const raiseIfCovered = useCallback((id) => {
+    const cs = S.current.cards;
+    const c = cs[id];
+    if (!c || c.column_id) return;
+    const r = rectOf(c);
+    const z = c.z ?? 0;
+    const covered = Object.values(cs).some((o) => {
+      if (o.id === id || o.column_id || (o.z ?? 0) < z) return false;
+      const q = rectOf(o);
+      return q.x < r.x + r.w && q.x + q.w > r.x && q.y < r.y + r.h && q.y + q.h > r.y;
+    });
+    if (covered) patchCards([{ id, z: (zHigh.current = topZ() + 1) }]);
+  }, [patchCards]);
+  const raiseRef = useRef(raiseIfCovered);
+  raiseRef.current = raiseIfCovered;
+
   const sendToBack = useCallback((only) => {
     const cs = S.current.cards;
     let z = Math.min(0, ...Object.values(cs).map((c) => c.z || 0));
@@ -1713,6 +1739,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           if (to && to !== g.from) createArrow(g.from, to);
         } else if (g.type === 'box') {
           setBox(null);
+        } else if (g.type === 'maybe-drag') {
+          if (g.ids.length === 1) raiseRef.current(g.ids[0]); // a click, not a drag
         } else if (g.type === 'drag') {
           const h = g.hint;
           if (h?.boardId) suckInto(g, h.el);
@@ -1895,6 +1923,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           panelHoldTimer.current = setTimeout(() => setPanelHold(false), 350);
           setSel(new Set([g.card]));
           setSelArrow(null);
+          raiseRef.current(g.card);
           if (S.current.editing && S.current.editing !== g.card) document.activeElement?.blur?.();
         }
       } else if (g.type === 'hold-empty') {
@@ -2116,7 +2145,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       } else topCards.push(c);
     }
     for (const list of kidsOf.values()) list.sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
-    topCards.sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
+    // Equal z (older boards, cards from another device): the newer card goes on top, always the same way.
+    topCards.sort((a, b) => (a.z ?? 0) - (b.z ?? 0) || (a.created_at ?? Infinity) - (b.created_at ?? Infinity) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     return { topCards, kidsOf };
   }, [cards]);
 
