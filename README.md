@@ -299,6 +299,16 @@ ZBoard runs inside WSL2 (Ubuntu) and is opened from Windows at <http://localhost
 from sleeping while plugged in: `powercfg /change standby-timeout-ac 0`. (On native Windows, wrap
 `start.ps1` with [NSSM](https://nssm.cc) as a service instead.)
 
+**Update by itself after every merge to `main`** (WSL with systemd, or a Linux box): in WSL run
+`cd ~/zboard && git pull && scripts/home-server/setup.sh`. It runs ZBoard as a systemd user service,
+makes `~/.local/bin/zb-start` rebuild and restart that service, and installs a GitHub Actions runner
+(label `zboard-home`) that only takes the "Deploy to home server" workflow on `main`
+(`.github/workflows/deploy-home.yml`). That workflow fast-forwards `~/zboard`, installs, builds and
+restarts; if the new version fails to build or to start, it goes back to the previous commit.
+It needs a runner registration token from Settings → Actions → Runners → New self-hosted runner. The
+"ZBoard" boot task keeps working: its `start.sh` sees the service, starts it, and stays up so WSL stays awake.
+Undo with `scripts/home-server/setup.sh --uninstall`.
+
 **Linux or macOS**: install Node 22.13+, clone, `./start.sh`.
 
 ## .env reference
