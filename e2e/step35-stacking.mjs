@@ -159,6 +159,17 @@ const farSel = await page.evaluate((id) => {
 }, newer.id);
 check(farSel.selected && !farSel.live && farSel.frame, 'far out, a selected covered card stays in the picture under its cover, with its frame on top', JSON.stringify(farSel));
 await page.screenshot({ path: `${SHOTS}/5-far-selected.png` });
+// Resizing it there shows the card live while the handle is pulled, not just a growing outline.
+const frh = await page.locator(`[data-handle-for="${newer.id}"] [data-handle="resize"]`).boundingBox();
+await page.mouse.move(frh.x + frh.width / 2, frh.y + frh.height / 2);
+await page.mouse.down();
+for (let i = 1; i <= 6; i++) { await page.mouse.move(frh.x + frh.width / 2 + i * 4, frh.y + frh.height / 2); await sleep(30); }
+const midResize = await page.evaluate((id) => getComputedStyle(document.querySelector(`[data-card-id="${id}"]`)).opacity, newer.id);
+await page.mouse.up();
+await sleep(800);
+check(midResize !== '0', 'far out, a card being resized is shown live', midResize);
+const backIn = await page.evaluate((id) => getComputedStyle(document.querySelector(`[data-card-id="${id}"]`)).opacity, newer.id);
+check(backIn === '0', 'and goes back into the picture after', backIn);
 
 await browser.close();
 done();

@@ -370,10 +370,12 @@ input {
 .card[data-lift] {
   box-shadow: var(--shadow-lift);
 }
-.card[data-lift='hold'] {
+.card[data-lift='hold'],
+.sel-frame[data-lift='hold'] {
   animation: card-hold 0.28s ease-in forwards;
 }
-.card[data-lift='pop'] {
+.card[data-lift='pop'],
+.sel-frame[data-lift='pop'] {
   animation: card-pop 0.42s cubic-bezier(0.3, 0.7, 0.4, 1) forwards;
 }
 @keyframes card-hold {
@@ -395,7 +397,8 @@ input {
 }
 @media (prefers-reduced-motion: reduce) {
   .card[data-lift='hold'],
-  .card[data-lift='pop'] {
+  .card[data-lift='pop'],
+  .sel-frame[data-lift] {
     animation: none;
     scale: 1.05;
   }
@@ -3126,7 +3129,7 @@ kbd {
   position: absolute;
   pointer-events: none;
 }
-.world.snap > .card:not(.dragging):not(.editing) {
+.world.snap > .card:not(.live) {
   opacity: 0;
 }
 

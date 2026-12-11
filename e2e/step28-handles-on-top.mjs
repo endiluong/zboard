@@ -1,6 +1,6 @@
 // Touch screens: a selected card's Arrow button and resize circle stay on top of a neighbour that sits
-// higher in the stack (the handles live inside the card, so the card comes to the front while selected),
-// and the card goes back to its place in the stack once deselected.
+// higher in the stack (they are drawn in the selection frame, above every card), while the card itself
+// stays under that neighbour, selected or not.
 // Needs a server on ZB_URL.
 import { api, BASE, check, done, launch, sleep, PASSWORD } from './lib.mjs';
 
@@ -32,7 +32,7 @@ await sleep(500);
 const cardA = page.locator(`[data-card-id="${a}"]`);
 const box = await cardA.boundingBox();
 await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-await page.waitForSelector('.card.selected .handle-pill');
+await page.waitForSelector(`[data-handle-for="${a}"] .handle-pill`);
 await sleep(500);
 const hitAt = async (sel) => {
   const r = await page.locator(sel).boundingBox();
@@ -41,15 +41,27 @@ const hitAt = async (sel) => {
     return el?.closest('[data-handle]')?.dataset.handle || el?.closest('.card')?.innerText || String(el?.className);
   }, [r.x + r.width / 2, r.y + r.height / 2]);
 };
-let hit = await hitAt('.card.selected .pill-arrow');
+let hit = await hitAt(`[data-handle-for="${a}"] .pill-arrow`);
 check(hit === 'arrow', 'the Arrow button is on top of the card above', hit);
-hit = await hitAt('.card.selected .handle-resize-touch');
+hit = await hitAt(`[data-handle-for="${a}"] .handle-resize-touch`);
 check(hit === 'resize', 'the resize circle is on top too', hit);
 await page.screenshot({ path: `${process.env.SHOT_DIR || '.'}/step28-handles.png` });
+const z = (id) => page.locator(`[data-card-id="${id}"]`).evaluate((el) => +getComputedStyle(el).zIndex);
+check((await z(a)) < (await z(b)), 'selected, A stays under the card above');
+
+// Holding the selected card: its frame (and handles) swell with it.
+const hold = await cardA.boundingBox();
+const cdp = await ctx.newCDPSession(page);
+const tp = [{ x: hold.x + 30, y: hold.y + hold.height - 8 }];
+await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: tp });
+await sleep(800);
+const lifted = await page.evaluate((id) => ({ card: document.querySelector(`[data-card-id="${id}"]`).dataset.lift, frame: document.querySelector(`.sel-frame[data-handle-for="${id}"]`)?.dataset.lift }), a);
+check(lifted.card === 'pop' && lifted.frame === 'pop', 'held, the frame is lifted with the card', JSON.stringify(lifted));
+await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+await sleep(400);
 
 await page.touchscreen.tap(30, 700);
 await sleep(300);
-const z = (id) => page.locator(`[data-card-id="${id}"]`).evaluate((el) => +getComputedStyle(el).zIndex);
 const [za, zb] = [await z(a), await z(b)];
 check(za < zb, 'deselected, it is back under the card above', `${za} vs ${zb}`);
 check(!errors.length, 'no page errors', errors.join(' | '));

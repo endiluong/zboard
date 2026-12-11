@@ -614,7 +614,7 @@ function ColorBody({ card, editing, actions }) {
 const BODIES = { note: NoteBody, todo: TodoBody, image: ImageBody, file: FileBody, link: LinkBody, board: BoardBody, drawing: DrawingBody, color: ColorBody };
 
 export const CardView = memo(function CardView(props) {
-  const { card, inColumn, selected, editing, dragging, cut, hidden } = props;
+  const { card, inColumn, selected, editing, dragging, live, cut, hidden } = props;
   // Image size: a card that mounts mid-zoom takes the size for the current zoom; after that it only
   // follows the settled zoom, so a zoom never makes every visible image reload at once.
   const [lowRes, setLowRes] = useState(props.lowResNow ?? props.lowRes);
@@ -628,7 +628,7 @@ export const CardView = memo(function CardView(props) {
   // drawn above everything by SelectionFrame). Only a card being typed in comes forward while it lasts.
   const style = inColumn ? bg || undefined : { left: card.x, top: card.y, width: card.w || DEFAULT_W[card.type], zIndex: editing ? 1e6 + (card.z || 0) : card.z, ...bg };
   const cutout = isCutout(card, props.file);
-  const cls = ['card', `card-${card.type}`, cutout && 'cutout', selected && 'selected', editing && 'editing', dragging && 'dragging', cut && 'cut', hidden && (card.type === 'image' ? 'ink-hide' : 'ink-editing'), card.color && !isHex(card.color) && `c-${card.color}`, isHex(card.color) && 'has-bg', inColumn && 'in-column']
+  const cls = ['card', `card-${card.type}`, cutout && 'cutout', selected && 'selected', editing && 'editing', dragging && 'dragging', live && 'live', cut && 'cut', hidden && (card.type === 'image' ? 'ink-hide' : 'ink-editing'), card.color && !isHex(card.color) && `c-${card.color}`, isHex(card.color) && 'has-bg', inColumn && 'in-column']
     .filter(Boolean)
     .join(' ');
   const Body = card.type === 'column' ? ColumnBody : BODIES[card.type];
@@ -656,10 +656,10 @@ const isCutout = (card, file) => card.type === 'image' && file?.alpha === 1;
 // neighbour stays there when selected, and its handles can still be seen and grabbed. This is the only
 // selected look of a card on the board (styles.css, .sel-frame); a card in a column has none and keeps
 // .card.in-column.selected. Boards, drawings and cut-outs get their own outline.
-export function SelectionFrame({ card, file, rect, settledS }) {
+export function SelectionFrame({ card, file, rect, settledS, lift }) {
   const kind = isCutout(card, file) ? 'cutout' : card.type === 'board' || card.type === 'drawing' ? card.type : null;
   return (
-    <div className={kind ? `sel-frame sel-${kind}` : 'sel-frame'} data-handle-for={card.id} style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }}>
+    <div className={kind ? `sel-frame sel-${kind}` : 'sel-frame'} data-handle-for={card.id} data-lift={lift} style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }}>
       {/* Touch screens: an Arrow button above the card (finger-sized, keeps the corners clear) and a
           circle on the bottom-right corner to resize by pulling it. Moving is hold-and-drag on the
           card itself. Same size on screen at any zoom. */}
