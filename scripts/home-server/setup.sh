@@ -81,7 +81,10 @@ echo "zb-start now runs scripts/home-server/deploy.sh"
 say "3/3  GitHub Actions runner"
 mkdir -p "$runner_dir"
 if [ ! -x "$runner_dir/config.sh" ]; then
-  rel=$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest)
+  # Signed-in gh first: GitHub allows only 60 anonymous API calls an hour per IP, and they run out.
+  rel=$(gh api repos/actions/runner/releases/latest 2>/dev/null ||
+    curl -fsSL https://api.github.com/repos/actions/runner/releases/latest) ||
+    die "could not ask GitHub for the latest runner (anonymous rate limit?). Sign in with: gh auth login"
   ver=$(printf '%s' "$rel" | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' | head -1)
   sha=$(printf '%s' "$rel" | grep -o 'BEGIN SHA linux-x64 -->[0-9a-f]*' | sed 's/.*-->//' | head -1)
   [ -n "$ver" ] && [ -n "$sha" ] || die "could not read the latest runner release from GitHub."
