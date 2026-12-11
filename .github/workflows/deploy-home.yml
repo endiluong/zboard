@@ -1,0 +1,59 @@
+# Updates the home ZBoard (WSL on Z's PC, ~/zboard) whenever something lands on main.
+# Runs on the self-hosted runner labelled `zboard-home`, set up once with scripts/home-server/setup.sh.
+# That runner only takes this workflow on main: its job guard (scripts/home-server/job-guard.sh,
+# copied outside the repo) refuses anything else, and every other workflow stays on ubuntu-latest.
+# Never add `zboard-home` to another workflow, and never trigger this one from pull_request.
+name: Deploy to home server
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-home
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.repository == 'endiluong/zboard' && github.ref == 'refs/heads/main'
+    runs-on: [zboard-home]
+    timeout-minutes: 20
+    env:
+      ZB_DIR: ${{ vars.ZB_DIR || '~/zboard' }}
+    steps:
+      - name: Fast-forward ~/zboard to main
+        id: pull
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dir=${ZB_DIR/#\~/$HOME}
+          cd "$dir"
+          branch=$(git symbolic-ref --short HEAD 2>/dev/null || echo detached)
+          [ "$branch" = main ] || { echo "::error::$dir is on '$branch', not main. Switch it back to main, then re-run."; exit 1; }
+          if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+            echo "::error::$dir has local changes to tracked files; not touching it."
+            git status --short --untracked-files=no
+            exit 1
+          fi
+          prev=$(git rev-parse HEAD)
+          echo "prev=$prev" >> "$GITHUB_OUTPUT"
+          # Fetch over HTTPS with this job's read-only token, so it needs none of Z's own credentials.
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c credential.helper= -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+            fetch --quiet "https://github.com/$GITHUB_REPOSITORY.git" "+refs/heads/main:refs/remotes/origin/main"
+          git merge --ff-only --quiet refs/remotes/origin/main
+          echo "Updated $(git rev-parse --short "$prev") → $(git log -1 --format='%h %s')"
+
+      - name: Install, build, restart
+        shell: bash
+        env:
+          PREV: ${{ steps.pull.outputs.prev }}
+        run: |
+          dir=${ZB_DIR/#\~/$HOME}
+          "$dir/scripts/home-server/deploy.sh" --rollback "$PREV"

@@ -1,0 +1,18 @@
+# ZBoard as a systemd user service (installed by setup.sh to ~/.config/systemd/user/zboard.service).
+# Runs the already-built app; deploy.sh does the install and build, then restarts this unit.
+# Starts at boot through user lingering, so it needs no terminal. Logs: ~/zboard/data/server.log
+[Unit]
+Description=ZBoard
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/zboard/server
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env node --disable-warning=ExperimentalWarning --env-file=../.env src/index.js
+StandardOutput=append:%h/zboard/data/server.log
+StandardError=append:%h/zboard/data/server.log
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

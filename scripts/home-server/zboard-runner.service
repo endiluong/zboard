@@ -1,0 +1,19 @@
+# The GitHub Actions runner that deploys ZBoard, as a systemd user service (installed by setup.sh to
+# ~/.config/systemd/user/zboard-runner.service). It only accepts the deploy job: see job-guard.sh.
+[Unit]
+Description=GitHub Actions runner for ZBoard deploys
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/actions-runner
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/actions-runner/run.sh
+# Let a running deploy finish its restart of ZBoard instead of killing the whole group.
+KillMode=process
+KillSignal=SIGTERM
+TimeoutStopSec=5min
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=default.target
