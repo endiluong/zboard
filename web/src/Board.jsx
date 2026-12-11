@@ -1971,7 +1971,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         }
         return;
       }
-      if (typing || lightbox) return;
+      // Other keys inside a dialog (search, menus) belong to it: Space presses its buttons, not pans.
+      if (typing || lightbox || e.target.closest?.('[role="dialog"]')) return;
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
       const { sel, selArrow, cards } = S.current;

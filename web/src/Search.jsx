@@ -10,13 +10,36 @@ function Snippet({ text }) {
   return parts.map((p, i) => (i % 2 ? <mark key={i}>{p}</mark> : p));
 }
 
+// The line under the box when a search has no results: why, and what to do about it.
+function Status({ answer, onRetry }) {
+  if (answer.status === 'ok') return <li className="sr-empty">No matches</li>;
+  if (answer.status === 'failed')
+    return (
+      <li className="sr-empty sr-failed">
+        <span role="alert">Search failed: {answer.error.replace(/\.+$/, '')}.</span>{' '}
+        {/* No focus on mousedown, so typing, arrows and Esc stay with the search box. */}
+        <button className="sr-retry" onMouseDown={(e) => e.preventDefault()} onClick={onRetry}>
+          Try again
+        </button>
+      </li>
+    );
+  // Loading: say so only when this query failed before ("Try again", or the same query retyped).
+  return answer.error ? <li className="sr-empty">Searching…</li> : null;
+}
+
 export default function Search({ initial, onClose }) {
   const [q, setQ] = useState(initial?.tag ? '#' + initial.tag : initial?.q || '');
-  const [results, setResults] = useState([]);
   const [tags, setTags] = useState([]);
   const [active, setActive] = useState(0);
-  const [answered, setAnswered] = useState(''); // the query the current results belong to
+  // The latest search and how it went. status: 'idle' (empty box), 'loading' (a request is out),
+  // 'ok' or 'failed'. results stay from the last answer while the next one loads; error is kept
+  // while the same query is tried again, so the panel can say "Searching…" instead of "No matches".
+  const [answer, setAnswer] = useState({ query: '', status: 'idle', results: [], error: null });
+  const [attempt, setAttempt] = useState(0); // bumped by "Try again"
+  const retrying = useRef(false); // the next search is a "Try again": no debounce, shown for a moment
   const listRef = useRef(null);
+  const inputRef = useRef(null);
+  const results = answer.results;
 
   useEffect(() => {
     api('GET', '/api/tags')
@@ -29,36 +52,46 @@ export default function Search({ initial, onClose }) {
     let alive = true;
     const query = q.trim();
     if (!query) {
-      setResults([]);
+      setAnswer({ query: '', status: 'idle', results: [], error: null });
       return;
     }
+    const retry = retrying.current;
+    retrying.current = false;
     const t = setTimeout(async () => {
+      setAnswer((a) => ({ ...a, query, status: 'loading', error: a.query === query ? a.error : null }));
+      const url = tagOnly ? `/api/search?tag=${encodeURIComponent(tagOnly)}` : `/api/search?q=${encodeURIComponent(query)}`;
+      const started = Date.now();
+      let results, error;
       try {
-        const url = tagOnly ? `/api/search?tag=${encodeURIComponent(tagOnly)}` : `/api/search?q=${encodeURIComponent(query)}`;
-        const r = await api('GET', url);
-        if (alive) {
-          setResults(r.results);
-          setActive(0);
-        }
-      } catch {
-        if (alive) setResults([]);
-      } finally {
-        if (alive) setAnswered(query);
+        results = (await api('GET', url))?.results;
+        // A 200 that isn't our JSON (say, a proxy's login page) is a failure too.
+        if (!Array.isArray(results)) error = 'Unexpected answer from the server';
+      } catch (e) {
+        error = e.message || 'Something went wrong';
       }
-    }, 120);
+      // A failed retry stays on "Searching…" for at least 400 ms, so a server that is still
+      // down visibly tried again instead of looking like the button did nothing.
+      if (error && retry) await new Promise((ok) => setTimeout(ok, 400 - (Date.now() - started)));
+      if (!alive) return;
+      if (error) setAnswer({ query, status: 'failed', results: [], error });
+      else {
+        setAnswer({ query, status: 'ok', results, error: null });
+        setActive(0);
+      }
+    }, retry ? 0 : 120);
     return () => {
       alive = false;
       clearTimeout(t);
     };
-  }, [q, tagOnly]);
+  }, [q, tagOnly, attempt]);
 
   useEffect(() => {
     listRef.current?.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
   }, [active]);
 
-  // Esc closes even when focus has left the input.
+  // Esc closes wherever focus is (the input handles its own Esc in onKey).
   useEffect(() => {
-    const onEsc = (e) => e.key === 'Escape' && !e.target.closest?.('.search-panel') && onClose();
+    const onEsc = (e) => e.key === 'Escape' && e.target !== inputRef.current && onClose();
     window.addEventListener('keydown', onEsc);
     return () => window.removeEventListener('keydown', onEsc);
   }, [onClose]);
@@ -66,6 +99,14 @@ export default function Search({ initial, onClose }) {
   function open(r) {
     location.hash = r.kind === 'board' ? `#/b/${r.id}` : `#/b/${r.board_id}?focus=${r.id}`;
     onClose();
+  }
+
+  // Run the same search again. A click never takes focus (onMouseDown), so focus is moved back to
+  // the box only after a keyboard press, which keeps a phone's closed keyboard closed on a tap.
+  function retry(e) {
+    retrying.current = true;
+    setAttempt((n) => n + 1);
+    if (document.activeElement === e.currentTarget) inputRef.current?.focus();
   }
 
   function onKey(e) {
@@ -84,7 +125,7 @@ export default function Search({ initial, onClose }) {
       <div className="search-panel" role="dialog" aria-label="Search">
         <div className="search-input-row">
           <Icon name="search" size={18} />
-          <input autoFocus placeholder="Search cards and boards, or #tag" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} aria-label="Search" />
+          <input ref={inputRef} autoFocus placeholder="Search cards and boards, or #tag" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} aria-label="Search" />
           <kbd>Esc</kbd>
           <button className="search-cancel" onClick={onClose}>
             Cancel
@@ -103,7 +144,7 @@ export default function Search({ initial, onClose }) {
                 </div>
               </li>
             ))}
-            {!results.length && answered === q.trim() && <li className="sr-empty">No matches</li>}
+            {!results.length && answer.query === q.trim() && <Status answer={answer} onRetry={retry} />}
           </ul>
         ) : (
           <div className="tag-cloud scrolls">

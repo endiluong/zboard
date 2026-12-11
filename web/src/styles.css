@@ -1537,6 +1537,24 @@ kbd {
   text-align: center;
   cursor: default !important;
 }
+.search-results .sr-failed {
+  display: block; /* one line of text with the button inline, not two flex columns */
+  color: var(--danger);
+}
+.sr-retry {
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+@media (pointer: coarse) {
+  .sr-retry {
+    padding: 12px 8px; /* about 44 px tall to tap */
+  }
+}
 .tag-cloud {
   padding: 14px;
   display: flex;
