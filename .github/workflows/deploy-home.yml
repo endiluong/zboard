@@ -50,7 +50,10 @@ jobs:
           GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0= \
           GIT_CONFIG_KEY_1=http.https://github.com/.extraheader GIT_CONFIG_VALUE_1="AUTHORIZATION: basic $auth" \
             git fetch --quiet "https://github.com/$GITHUB_REPOSITORY.git" "+refs/heads/main:refs/remotes/origin/main"
-          git merge --ff-only --quiet refs/remotes/origin/main
+          git merge --ff-only --quiet refs/remotes/origin/main || {
+            echo "::error::$dir has commits that aren't on main, so it can't fast-forward. Push or drop them, then re-run."
+            exit 1
+          }
           echo "Updated $(git rev-parse --short "$prev") → $(git log -1 --format='%h %s')"
 
       - name: Install, build, restart
@@ -60,3 +63,21 @@ jobs:
         run: |
           dir=${ZB_DIR/#\~/$HOME}
           "$dir/scripts/home-server/deploy.sh" --rollback "$PREV"
+
+      # deploy.sh rolls back on its own, but it is the new commit's copy. If that copy is what broke
+      # and ~/zboard is still on the new commit, go back with the previous commit's deploy.sh instead.
+      - name: Go back to the previous version
+        if: failure() && steps.pull.outputs.prev != ''
+        shell: bash
+        env:
+          PREV: ${{ steps.pull.outputs.prev }}
+        run: |
+          dir=${ZB_DIR/#\~/$HOME}
+          cd "$dir"
+          if [ "$(git rev-parse HEAD)" = "$PREV" ]; then
+            echo "Already back on $(git log -1 --format='%h %s')."
+            exit 0
+          fi
+          echo "::warning::Going back to $(git log -1 --format='%h %s' "$PREV")."
+          git reset --hard --quiet "$PREV"
+          scripts/home-server/deploy.sh

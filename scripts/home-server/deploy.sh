@@ -37,7 +37,7 @@ if ! build; then
   if [ -n "$rollback" ]; then
     echo "::error::Install or build failed. Going back to $rollback; the running ZBoard was not restarted."
     git -C "$root" reset --hard --quiet "$rollback"
-    build || echo "::error::Rebuilding $rollback failed too: ZBoard still runs, but restart it only after a fix."
+    build || echo "::error::Rebuilding $rollback failed too. The running ZBoard was not restarted, but its packages or web build may be half-replaced: fix and run zb-start soon."
   fi
   exit 1
 fi
