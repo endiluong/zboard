@@ -14,6 +14,7 @@ if [ -z "$why" ]; then
 fi
 if [ -n "$why" ]; then
   echo "::error::This runner only runs ZBoard's deploy on main. Refused: $why"
+  env | grep -E '^GITHUB_(REPOSITORY|REF|EVENT_NAME|WORKFLOW_REF)=' || echo "(no GITHUB_* variables in the hook)"
   exit 1
 fi
 echo "Job guard: deploy-home.yml on main ($GITHUB_EVENT_NAME), allowed."

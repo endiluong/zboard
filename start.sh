@@ -3,6 +3,17 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# Where scripts/home-server/setup.sh made ZBoard a systemd user service, the service runs it: start that
+# instead of a second server on the same port. Called with no terminal (the Windows boot task), stay
+# running so WSL stays awake for the service.
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+if systemctl --user is-enabled --quiet zboard.service 2>/dev/null; then
+  systemctl --user start zboard.service
+  echo "ZBoard runs as the zboard service (systemctl --user status zboard). To update and restart: zb-start"
+  [ -t 0 ] || exec sleep infinity
+  exit 0
+fi
+
 need=22.13.0
 if ! command -v node >/dev/null 2>&1; then
   echo "ZBoard needs Node.js $need or newer (https://nodejs.org, or nvm install 22)." >&2

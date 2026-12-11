@@ -44,9 +44,12 @@ jobs:
           prev=$(git rev-parse HEAD)
           echo "prev=$prev" >> "$GITHUB_OUTPUT"
           # Fetch over HTTPS with this job's read-only token, so it needs none of Z's own credentials.
+          # The header goes in through the environment, not the command line, so `ps` doesn't show it.
           auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
-          git -c credential.helper= -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
-            fetch --quiet "https://github.com/$GITHUB_REPOSITORY.git" "+refs/heads/main:refs/remotes/origin/main"
+          GIT_CONFIG_COUNT=2 \
+          GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0= \
+          GIT_CONFIG_KEY_1=http.https://github.com/.extraheader GIT_CONFIG_VALUE_1="AUTHORIZATION: basic $auth" \
+            git fetch --quiet "https://github.com/$GITHUB_REPOSITORY.git" "+refs/heads/main:refs/remotes/origin/main"
           git merge --ff-only --quiet refs/remotes/origin/main
           echo "Updated $(git rev-parse --short "$prev") → $(git log -1 --format='%h %s')"
 

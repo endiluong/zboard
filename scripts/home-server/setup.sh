@@ -119,6 +119,13 @@ say "Done"
 echo "- ZBoard: zboard.service on :$port (systemctl --user status zboard)"
 echo "- Runner: zboard-runner.service; it should show Idle at $repo_url/settings/actions/runners"
 if grep -qi microsoft /proc/version 2>/dev/null; then
-  echo "- WSL: services don't keep WSL awake by themselves. In an admin PowerShell run once:"
-  echo "    powershell -ExecutionPolicy Bypass -File scripts\\windows\\install-autostart.ps1 -KeepAlive"
+  # systemd services alone don't keep WSL awake; the "ZBoard" boot task did, by running the server.
+  # Its start.sh now sees the service and just stays up. Restarting the server above ended it: start it again.
+  if /mnt/c/Windows/System32/schtasks.exe /Run /TN ZBoard >/dev/null 2>&1; then
+    echo "- WSL: the Windows \"ZBoard\" task is running again and keeps WSL awake."
+  else
+    echo "- WSL: start the Windows \"ZBoard\" task again so WSL stays awake after you close this terminal."
+    echo "  In an admin PowerShell:  Start-ScheduledTask -TaskName ZBoard"
+    echo "  (No boot task yet? Run: powershell -ExecutionPolicy Bypass -File scripts\\windows\\install-autostart.ps1)"
+  fi
 fi

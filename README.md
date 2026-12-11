@@ -304,10 +304,9 @@ from sleeping while plugged in: `powercfg /change standby-timeout-ac 0`. (On nat
 makes `~/.local/bin/zb-start` rebuild and restart that service, and installs a GitHub Actions runner
 (label `zboard-home`) that only takes the "Deploy to home server" workflow on `main`
 (`.github/workflows/deploy-home.yml`). That workflow fast-forwards `~/zboard`, installs, builds and
-restarts; if the build fails it goes back to the previous commit and leaves the running server alone.
-It needs a runner registration token from Settings → Actions → Runners → New self-hosted runner. On WSL,
-then re-register the boot task as a keep-alive (systemd services alone don't keep WSL awake):
-`powershell -ExecutionPolicy Bypass -File scripts\windows\install-autostart.ps1 -KeepAlive`.
+restarts; if the new version fails to build or to start, it goes back to the previous commit.
+It needs a runner registration token from Settings → Actions → Runners → New self-hosted runner. The
+"ZBoard" boot task keeps working: its `start.sh` sees the service, starts it, and stays up so WSL stays awake.
 Undo with `scripts/home-server/setup.sh --uninstall`.
 
 **Linux or macOS**: install Node 22.13+, clone, `./start.sh`.
