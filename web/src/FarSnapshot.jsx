@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { strokePath } from './ink.js';
+import { stackOrder } from './stack.js';
 
 // Far out (cards only a few dozen pixels wide) Chrome repaints every image on every pan frame,
 // whatever we do with layers: ~34 ms a frame with 1,500 images. So the board is drawn once into
@@ -28,7 +29,7 @@ export default function FarSnapshot({ active, scale, worldRef, rects, cards, fil
     const draw = () => {
       const world = worldRef.current;
       if (!world) return;
-      // Everything measured, in stacking order: the DOM order of the cards.
+      // Everything measured. The DOM holds cards oldest first, so sort them into stacking order below.
       const els = [...world.querySelectorAll('[data-card-id]')];
       const items = [];
       let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
@@ -44,6 +45,9 @@ export default function FarSnapshot({ active, scale, worldRef, rects, cards, fil
         if (skip.has(id) || (c.column_id && skip.has(c.column_id))) continue;
         items.push({ el, r, c });
       }
+      // A card in a column paints with its column; sort is stable, so the column stays under its cards.
+      const topOf = (c) => (c.column_id && cards[c.column_id]) || c;
+      items.sort((a, b) => stackOrder(topOf(a.c), topOf(b.c)));
       if (!items.length) {
         cv.width = cv.height = 0;
         return;

@@ -3,35 +3,7 @@
 // scroll into view, counts pages, zooms and closes with Escape. A PDF added elsewhere (no preview yet)
 // gets its preview drawn by the first browser that shows it. Other files get a tile with their type.
 // Needs a server on ZB_URL.
-import { api, BASE, check, done, launch, login, sleep, solidPng } from './lib.mjs';
-
-// A small real PDF: `pages` pages, each with a big "Page N" in Helvetica (a standard font pdf.js
-// draws from its font files) and a coloured block.
-function makePdf(pages, height = 792) {
-  const objs = [];
-  const kids = [];
-  objs[1] = '<< /Type /Catalog /Pages 2 0 R >>';
-  objs[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>';
-  for (let i = 0; i < pages; i++) {
-    const pageNo = 4 + i * 2;
-    const content = `0.2 0.45 0.85 rg 72 ${height - 232} 450 160 re f 0 0 0 rg BT /F1 48 Tf 72 ${height - 332} Td (Page ${i + 1}) Tj ET BT /F1 18 Tf 72 400 Td (ZBoard PDF reader check) Tj ET`;
-    objs[pageNo] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 ${height}] /Resources << /Font << /F1 3 0 R >> >> /Contents ${pageNo + 1} 0 R >>`;
-    objs[pageNo + 1] = `<< /Length ${content.length} >>\nstream\n${content}\nendstream`;
-    kids.push(`${pageNo} 0 R`);
-  }
-  objs[2] = `<< /Type /Pages /Kids [${kids.join(' ')}] /Count ${pages} >>`;
-  let out = '%PDF-1.4\n';
-  const offsets = [];
-  for (let n = 1; n < objs.length; n++) {
-    offsets[n] = out.length;
-    out += `${n} 0 obj\n${objs[n]}\nendobj\n`;
-  }
-  const xref = out.length;
-  out += `xref\n0 ${objs.length}\n0000000000 65535 f \n`;
-  for (let n = 1; n < objs.length; n++) out += `${String(offsets[n]).padStart(10, '0')} 00000 n \n`;
-  out += `trailer\n<< /Size ${objs.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  return Buffer.from(out, 'latin1');
-}
+import { api, BASE, check, done, launch, login, makePdf, sleep, solidPng } from './lib.mjs';
 
 await api('GET', '/api/me');
 const board = (await api('POST', '/api/boards/root/cards', { cards: [{ type: 'board', title: 'PDFs', x: 40, y: 40 }] })).cards[0].data.boardId;
