@@ -192,9 +192,9 @@ function Preview({ clip }) {
 
 // Inbox of things saved with the browser extension. Drag one onto the board to make it a card.
 // onDropAt(clipId, clientX, clientY) places it where the finger let go; false if that isn't the board.
-export default function SavedPanel({ clips, boardId, boardTitles, onPlace, onDropAt, onDelete, onClose }) {
-  // On the root board the badge counts every saved item, so the panel starts on All boards to match.
-  const [scope, setScope] = useState(boardId === 'root' ? 'all' : 'board');
+// initialScope ('board' | 'all') is the tab it starts on, matching what the badge counts.
+export default function SavedPanel({ clips, boardId, initialScope = 'board', boardTitles, onPlace, onDropAt, onDelete, onClose }) {
+  const [scope, setScope] = useState(initialScope);
   const [ghost, setGhost] = useState(null); // { clip, x, y } while a finger carries an item
   const list = scope === 'board' ? clips.filter((c) => c.board_id === boardId) : clips;
   const lift = useRef(null);
