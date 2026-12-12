@@ -4,13 +4,15 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 # Where scripts/home-server/setup.sh made ZBoard a systemd user service, the service runs it: start that
-# instead of a second server on the same port. Called with no terminal (the Windows boot task), stay
-# running so WSL stays awake for the service.
+# instead of a second server on the same port. Unless a person runs it in a terminal (stdin and stdout
+# both one), stay running so WSL stays awake for the service. The Windows boot task can get a console
+# for stdin, but its output goes to ~/zboard-autostart.log, so checking stdin alone let it exit and WSL
+# then shut down when idle, taking the server with it.
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 if systemctl --user is-enabled --quiet zboard.service 2>/dev/null; then
   systemctl --user start zboard.service
   echo "ZBoard runs as the zboard service (systemctl --user status zboard). To update and restart: zb-start"
-  [ -t 0 ] || exec sleep infinity
+  { [ -t 0 ] && [ -t 1 ]; } || exec sleep infinity
   exit 0
 fi
 
