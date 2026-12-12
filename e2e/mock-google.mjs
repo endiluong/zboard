@@ -10,6 +10,7 @@ let files = new Map();
 let sessions = new Map();
 let polls = 0;
 let tokens = 0;
+let failUploads = false; // /__fail?uploads=1: every upload answers 503 (Drive having a bad day)
 const id = () => crypto.randomBytes(8).toString('hex');
 
 const read = (req) =>
@@ -64,6 +65,10 @@ http
           tokens,
         });
       }
+      if (p === '/__fail') {
+        failUploads = url.searchParams.get('uploads') === '1';
+        return json(res, 200, { failUploads });
+      }
       if (p === '/__reset') {
         files = new Map();
         sessions = new Map();
@@ -84,6 +89,7 @@ http
       if (p.startsWith('/upload-session/') && req.method === 'PUT') {
         const meta = sessions.get(p.split('/').pop());
         if (!meta) return json(res, 404, { error: 'no session' });
+        if (failUploads) return json(res, 503, { error: 'backendError' });
         // MOCK_UPLOAD_MS slows each upload down like a real connection (progress checks need it).
         if (process.env.MOCK_UPLOAD_MS) await new Promise((r) => setTimeout(r, Number(process.env.MOCK_UPLOAD_MS)));
         return json(res, 200, { id: create(meta, body).id });

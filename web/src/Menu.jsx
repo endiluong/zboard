@@ -141,7 +141,7 @@ function BackupSection({ cleanupBusy, onCleanupBusy }) {
             </dd>
           </dl>
           {last?.local && !last.local.ok && <div className="error-text">This PC: {last.local.error}</div>}
-          {last?.drive && !last.drive.ok && <div className={last.drive.skipped ? 'muted' : 'error-text'}>Google Drive: {last.drive.error || last.drive.skipped}</div>}
+          {last?.drive && !last.drive.ok && <div className={last.drive.skipped ? 'muted' : 'error-text'}>Google Drive: {last.drive.error || last.drive.skipped}{last.drive.error && b.drive_retry && ' (tried again within the hour)'}</div>}
           {d.last_error && driveOn && <div className="error-text">Google Drive: {d.last_error}</div>}
           {!d.configured && <div className="muted backup-note">Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to .env to also back up to Google Drive (see README).</div>}
           {d.pending && !d.pending.error && (

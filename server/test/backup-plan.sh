@@ -72,3 +72,21 @@ chmod u+w $D/bk/db
 [ "$(echo "$N" | jq_ 'd.result.local.ok + "/" + d.result.drive.ok + "/" + !!d.result.local.error')" = "false/true/true" ] \
   && ok "if the local part fails, Google Drive still gets a backup (and the error is shown)" || fail "local fail: $N"
 grep -q "Full backup (scheduled)" $D/log && grep -q "Full backup (manual)" $D/log && ok "runs are logged" || fail "log"
+
+# Google Drive's part fails: this PC's backup stands, and Drive is tried again (same snapshot) at the next check.
+sleep 1.1
+curl -s "localhost:4556/__fail?uploads=1" >/dev/null
+N=$(curl -s -X POST -H "$H" $B/api/backup)
+[ "$(echo "$N" | jq_ 'd.result.local.ok + "/" + d.result.drive.ok + "/" + d.drive_retry')" = "true/false/true" ] \
+  && ok "if Google Drive fails, the backup on this PC stands and Drive's part waits to be tried again" || fail "drive fail: $N"
+L=$(echo "$N" | jq_ 'd.result.local.snapshot')
+AT=$(echo "$N" | jq_ 'd.last.at')
+sleep 1
+[ "$(plan | jq_ 'd.drive_retry + "/" + d.last.drive.ok')" = "true/false" ] && ok "while Drive keeps failing, it keeps waiting" || fail "still failing: $(plan)"
+curl -s "localhost:4556/__fail?uploads=0" >/dev/null
+for i in $(seq 1 40); do [ "$(plan | jq_ 'd.drive_retry')" = false ] && break; sleep 0.25; done
+P=$(plan)
+[ "$(echo "$P" | jq_ 'd.last.drive.ok + "/" + d.last.drive.snapshot + "/" + !!d.last.drive.retried_at + "/" + (d.last.at === '"$AT"')')" = "true/$L.enc/true/true" ] \
+  && ok "once Drive works again, the same snapshot goes up at the next check (not a new full backup)" || fail "retry: $P"
+driveSnaps | grep -q "$L.enc" && ok "the retried snapshot is really in Drive" || fail "retry not in drive: $(driveSnaps)"
+grep -q "tried again: ok" $D/log && ok "the retry is logged" || fail "retry log"
