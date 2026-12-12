@@ -138,6 +138,37 @@ check((await el(ay.id).getAttribute('class')).includes('selected') && (await el(
 await page.keyboard.press('Escape');
 await sleep(200);
 
+// On a board of their own: Shift-drag on a card's own resize handle (nothing under it) still resizes, and a
+// card being typed in shows the accent edge (its frame is hidden while editing).
+const solo = (await api('POST', '/api/boards/root/cards', { cards: [{ type: 'board', title: 'Solo', x: 600, y: 40 }] })).cards[0].data.boardId;
+const [sn] = (await api('POST', `/api/boards/${solo}/cards`, { cards: [{ type: 'note', x: 100, y: 100, w: 220, data: { html: '<p>solo note</p>' } }] })).cards;
+await page.goto(`${BASE}/#/b/${solo}`);
+await page.waitForSelector(`[data-card-id="${sn.id}"]`);
+await sleep(800);
+const snb = await el(sn.id).boundingBox();
+await page.mouse.click(snb.x + 20, snb.y + 10);
+await sleep(300);
+const srh = await page.locator(`[data-handle-for="${sn.id}"] [data-handle="resize"]`).boundingBox();
+await page.keyboard.down('Shift');
+await page.mouse.move(srh.x + srh.width / 2, srh.y + srh.height / 2);
+await page.mouse.down();
+for (let i = 1; i <= 8; i++) { await page.mouse.move(srh.x + srh.width / 2 + i * 6, srh.y + srh.height / 2); await sleep(16); }
+await page.mouse.up();
+await page.keyboard.up('Shift');
+await sleep(500);
+const snb2 = await el(sn.id).boundingBox();
+check(snb2.width > snb.width + 30, 'Shift-drag on its own resize handle resizes the card', `${snb.width} -> ${snb2.width}`);
+await page.mouse.dblclick(snb2.x + 20, snb2.y + 10);
+await sleep(500);
+const editLook = await el(sn.id).evaluate((e) => ({ editing: e.classList.contains('editing'), border: getComputedStyle(e).borderTopColor }));
+const accent = await page.evaluate(() => { const d = document.createElement('div'); d.style.color = 'var(--accent)'; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; });
+check(editLook.editing && editLook.border === accent, 'a card being typed in shows the accent edge', JSON.stringify({ ...editLook, accent }));
+await page.keyboard.press('Escape');
+await sleep(300);
+await page.goto(`${BASE}/#/b/${board}`);
+await page.waitForSelector('.canvas');
+await sleep(600);
+
 // Same z: newer card on top, every time.
 const same = await api('POST', `/api/boards/${board}/cards`, {
   cards: [

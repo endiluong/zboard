@@ -348,8 +348,10 @@ input {
   position: relative;
   margin-bottom: 8px;
 }
-/* A selected card on the board shows its .sel-frame instead; only a card in a column has no frame. */
-.card.in-column.selected {
+/* A selected card on the board shows its .sel-frame instead. A card in a column has no frame, and a card
+   being typed in hides it (the card itself comes forward), so those two carry the accent edge. */
+.card.in-column.selected,
+.card.editing {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow);
 }
@@ -746,7 +748,8 @@ img[data-img='loading'] {
   box-shadow: none;
   text-align: center;
 }
-.card-board.in-column.selected {
+.card-board.in-column.selected,
+.card-board.editing {
   box-shadow: none;
 }
 .board-body {

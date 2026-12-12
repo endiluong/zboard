@@ -1499,9 +1499,13 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       if (lightbox) return;
       let t = e.target;
       if (t.closest('.ctx-menu')) return;
-      // With Shift or Ctrl a press on a selected card's handle is a press on what lies under it, so adding
-      // a neighbour to the selection works where a handle overlaps it.
-      if (e.button === 0 && (e.shiftKey || e.metaKey || (e.ctrlKey && !IS_MAC)) && t.closest('.sel-frame')) t = document.elementsFromPoint(e.clientX, e.clientY).find((el) => !el.closest('.sel-frame')) || t;
+      // With Shift or Ctrl a press on a selected card's handle over another card is a press on that card,
+      // so it can be added to the selection. Over its own card or empty board the handle keeps the press.
+      if (e.button === 0 && (e.shiftKey || e.metaKey || (e.ctrlKey && !IS_MAC)) && t.closest('.sel-frame')) {
+        const under = document.elementsFromPoint(e.clientX, e.clientY).find((el) => !el.closest('.sel-frame'));
+        const id = under?.closest('[data-card-id]')?.dataset.cardId;
+        if (id && id !== cardIdAt(t)) t = under;
+      }
       pointer.current = { x: e.clientX, y: e.clientY };
       lastPointerType.current = e.pointerType;
       if (e.pointerType === 'touch' && !t.closest('[data-handle]')) {
