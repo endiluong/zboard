@@ -169,6 +169,23 @@ await page.goto(`${BASE}/#/b/${board}`);
 await page.waitForSelector('.canvas');
 await sleep(600);
 
+// Double-clicking a selected note's handle starts editing that note, as a double-click on the card does.
+const dn = (await api('POST', `/api/boards/${board}/cards`, { cards: [{ type: 'note', x: 20, y: 120, w: 140, data: { html: '<p>double</p>' } }] })).cards[0].id;
+await page.reload();
+await page.waitForSelector(`[data-card-id="${dn}"]`);
+await sleep(600);
+const nb0 = await el(dn).boundingBox();
+await page.mouse.click(nb0.x + 20, nb0.y + 15);
+await sleep(300);
+const nrh = await page.locator(`[data-handle-for="${dn}"] [data-handle="resize"]`).boundingBox();
+await page.mouse.dblclick(nrh.x + nrh.width / 2, nrh.y + nrh.height / 2);
+await sleep(400);
+const ncls = await el(dn).getAttribute('class');
+check(ncls.includes('editing'), 'double-clicking a handle starts editing its card', ncls + ' ' + JSON.stringify(nrh));
+await page.keyboard.press('Escape');
+await page.mouse.click(5, 300);
+await sleep(300);
+
 // Same z: newer card on top, every time.
 const same = await api('POST', `/api/boards/${board}/cards`, {
   cards: [
@@ -228,6 +245,15 @@ await sleep(800);
 check(midResize !== '0', 'far out, a card being resized is shown live', midResize);
 const backIn = await page.evaluate((id) => getComputedStyle(document.querySelector(`[data-card-id="${id}"]`)).opacity, newer.id);
 check(backIn === '0', 'and goes back into the picture after', backIn);
+// Pressing and holding the resize handle without moving: the card is shown live at once, never hidden.
+const frh2 = await page.locator(`[data-handle-for="${newer.id}"] [data-handle="resize"]`).boundingBox();
+await page.mouse.move(frh2.x + frh2.width / 2, frh2.y + frh2.height / 2);
+await page.mouse.down();
+await sleep(400);
+const held = await page.evaluate((id) => getComputedStyle(document.querySelector(`[data-card-id="${id}"]`)).opacity, newer.id);
+await page.mouse.up();
+await sleep(600);
+check(held !== '0', 'far out, holding the resize handle without moving keeps the card shown', held);
 
 await browser.close();
 done();

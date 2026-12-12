@@ -1956,9 +1956,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const onDoubleClick = useCallback(
     (e) => {
       if (lastPointerType.current === 'touch') return; // double-tap is handled by the touch code
-      const el = e.target.closest('[data-card-id]');
-      if (el) {
-        const c = S.current.cards[el.dataset.cardId];
+      const id = cardIdAt(e.target); // a handle in the selection layer counts as its card
+      if (id) {
+        const c = S.current.cards[id];
         if (!c || S.current.editing === c.id) return;
         if (e.target.closest('input, textarea, button, a')) return;
         if (c.type === 'board' && e.target.closest('.board-title')) startEdit(c.id); // double-click the name to rename
@@ -2247,7 +2247,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           />
         )
       ),
-    [shown, kidsOf, sel, editing, dragIds, cutIds, actions, files, hint, lowRes, lowResNow, settledS, drawing?.cardId]
+    [shown, kidsOf, sel, editing, dragIds, cutIds, actions, files, hint, lowRes, lowResNow, settledS, drawing?.cardId, liveIds]
   );
 
   // Outline and handles of the selected cards, above every card (Cards.jsx, SelectionFrame).
