@@ -608,6 +608,8 @@ export function createStore(file) {
     const boardIds = [...new Set(roots.flatMap(subtreeIds))];
     const snapshot = { boards: boardIds.map(getBoard).filter(Boolean), cards: [...cards.values()], arrows: [] };
     for (const b of boardIds) snapshot.cards.push(...cardsOf(b));
+    // Saved items waiting on those boards go with them (ON DELETE CASCADE); keep them for undo.
+    snapshot.clips = boardIds.length ? db.prepare(`SELECT * FROM clips WHERE board_id IN (${placeholders(boardIds.length)})`).all(...boardIds).map(parse) : [];
     const arrows = new Map();
     for (const b of boardIds) for (const a of arrowsOf(b)) arrows.set(a.id, a);
     if (cards.size) {
@@ -624,7 +626,7 @@ export function createStore(file) {
     unindex('board', boardIds);
     for (const b of roots) db.prepare('DELETE FROM boards WHERE id = ?').run(b);
     for (const id of cards.keys()) db.prepare('DELETE FROM cards WHERE id = ?').run(id);
-    return { snapshot, removed, removedArrows };
+    return { snapshot, removed, removedArrows, removedClips: snapshot.clips.map((c) => c.id) };
   });
 
   // Put back what deleteCards removed. Rows that already exist are left alone.
@@ -659,12 +661,19 @@ export function createStore(file) {
       db.prepare(insertSql('arrows', ARROW_COLS)).run(pack(a));
       arrows.push(a.id);
     }
+    const clips = [];
+    for (const c of snapshot.clips ?? []) {
+      if (!obj(c) || !isId(c.id) || getClip(c.id) || !getBoard(c.board_id) || !CLIP_KINDS.has(c.kind)) continue;
+      db.prepare('INSERT INTO clips (id, board_id, kind, data, created_at) VALUES (?, ?, ?, ?, ?)').run(c.id, c.board_id, c.kind, JSON.stringify(obj(c.data) ? c.data : {}), Number(c.created_at) || now());
+      clips.push(c.id);
+    }
     for (const id of restoredBoards) indexBoard(id);
     for (const id of cards) indexCard(id);
     return {
       boards: restoredBoards,
       cards: cards.map(getCard).map(decorate),
       arrows: arrows.map(getArrow),
+      clips: clips.map(getClip),
     };
   });
 

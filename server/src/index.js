@@ -188,18 +188,21 @@ app.patch('/api/cards', (req, res) => {
 
 app.post('/api/cards/delete', (req, res) => {
   const ids = Array.isArray(req.body) ? req.body : req.body?.ids;
-  const { snapshot, removed, removedArrows } = store.deleteCards(ids);
+  const { snapshot, removed, removedArrows, removedClips } = store.deleteCards(ids);
   const cid = clientId(req);
   for (const [board, items] of groupBy(removed, (c) => c.board_id)) emit(board, 'delete', { ids: items.map((c) => c.id) }, cid);
   for (const [board, items] of groupBy(removedArrows, (a) => a.board_id)) emit(board, 'arrows', { arrows: [], deleted: items.map((a) => a.id) }, cid);
+  // Every board shows every saved item (Home counts them all), so this tab hears it too.
+  if (removedClips.length) emitAll('clips', { clips: [], deleted: removedClips });
   res.json({ snapshot });
 });
 
 app.post('/api/restore', (req, res) => {
-  const { cards, arrows } = store.restore(req.body?.snapshot ?? req.body);
+  const { cards, arrows, clips } = store.restore(req.body?.snapshot ?? req.body);
   const cid = clientId(req);
   for (const [board, items] of groupBy(cards, (c) => c.board_id)) emit(board, 'cards', { cards: items }, cid);
   for (const [board, items] of groupBy(arrows, (a) => a.board_id)) emit(board, 'arrows', { arrows: items, deleted: [] }, cid);
+  if (clips.length) emitAll('clips', { clips, deleted: [] });
   res.json({ cards, arrows });
 });
 

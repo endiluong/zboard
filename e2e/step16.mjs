@@ -22,8 +22,14 @@ const go = async (id) => {
   await sleep(700);
 };
 
+const badge = () => page.locator('.topbar-right .badge').textContent({ timeout: 1000 }).catch(() => null);
 await go('root');
 check((await panel.count()) === 0, 'no panel on a board without saved items');
+check((await badge()) === '1', "Home's badge counts the saved items on every board", await badge());
+await page.click('[aria-label="Saved items"]');
+await page.waitForSelector('.saved-panel');
+check((await page.locator('.saved-panel [role=tab][aria-selected=true]').textContent()).trim() === 'All boards' && (await page.locator('.saved-item').count()) === 1, "Home's panel starts on All boards");
+await page.click('[aria-label="Close saved items"]');
 await go(withId);
 check((await panel.count()) === 1 && (await page.locator('.saved-item').count()) === 1, 'entering a board with saved items opens the panel');
 await go(emptyId);
@@ -50,6 +56,16 @@ await go(emptyId);
 await api('POST', '/api/clips', { board_id: emptyId, kind: 'text', text: 'Arrived live' });
 await page.waitForSelector('.saved-panel', { timeout: 4000 }).catch(() => {});
 check((await panel.count()) === 1, 'a saved item arriving on the board being viewed opens the panel');
+
+// Deleting a board takes its saved items off Home's count at once; undo brings them back.
+await go('root');
+check((await badge()) === '3', 'Home counts 3 saved items', await badge());
+const { snapshot } = await api('POST', '/api/cards/delete', { ids: [made.cards[0].id] });
+await sleep(800);
+check((await badge()) === '1', "deleting a board drops its saved items from Home's badge", await badge());
+await api('POST', '/api/restore', { snapshot });
+await sleep(800);
+check((await badge()) === '3' && (await api('GET', `/api/boards/${withId}/clips`)).clips.length === 2, 'undoing the delete brings its saved items back', await badge());
 check(!errors.length, 'no page errors', errors.join(' | '));
 
 await browser.close();
