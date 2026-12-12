@@ -270,8 +270,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       .catch(() => {});
   }, []);
   useEffect(loadClips, [loadClips]);
-  const clipCount = clips.filter((c) => c.board_id === boardId).length;
-  useEffect(() => onClipCount?.(clipCount), [clipCount, onClipCount]);
+  // The badge counts this board's saved items; on the root board (Home) it counts every saved item,
+  // since that's where the whole inbox is looked at. Opening by itself still goes by this board's own.
+  const ownClipCount = clips.filter((c) => c.board_id === boardId).length;
+  const clipCount = boardId === 'root' ? clips.length : ownClipCount;
+  useEffect(() => onClipCount?.(clipCount, ownClipCount), [clipCount, ownClipCount, onClipCount]);
 
   // A search result on this same board only changes ?focus=.
   useEffect(() => {

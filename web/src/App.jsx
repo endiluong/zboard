@@ -62,9 +62,9 @@ export default function App() {
     setSavedOpen((o) => (o === 'auto' ? false : o));
   }, [route.board]);
   const onClipCount = useCallback(
-    (n) => {
+    (n, own = n) => {
       setClipCount(n);
-      if (n > 0 && autoShown.current !== route.board) {
+      if (own > 0 && autoShown.current !== route.board) {
         autoShown.current = route.board;
         setSavedOpen((o) => o || 'auto');
       }
