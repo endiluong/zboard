@@ -5,8 +5,8 @@ import { stackOrder } from './stack.js';
 // Far out (cards only a few dozen pixels wide) Chrome repaints every image on every pan frame,
 // whatever we do with layers: ~34 ms a frame with 1,500 images. So the board is drawn once into
 // a single canvas and the real cards are made invisible (still there, so clicks and drags work).
-// Panning then moves one picture: ~17 ms a frame. Selected and dragged cards are left out of the
-// picture and shown live. Text is not drawn; it is unreadable at this size anyway.
+// Panning then moves one picture: ~17 ms a frame. Cards being dragged, typed in or resized are left
+// out of the picture and shown live (Board.jsx, liveIds); selected ones stay in it, under their frame. Text is not drawn; it is unreadable at this size anyway.
 
 const CARD_BG = { null: '#ffffff', yellow: '#fff3b8', green: '#d8f2d0', blue: '#d6e6ff', pink: '#ffd9e4', purple: '#e7dcff', grey: '#e6e4df' };
 const HEXC = /^#[0-9a-f]{6}$/i;

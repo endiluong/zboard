@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { api, openEvents, uploadFile, uploadFiles, uploadLimit } from './api.js';
 import { PIECE, cancelUpload, getJobs, onFinished, repickUpload, resumeUploads, retryUpload, startUpload, subscribe } from './uploads.js';
 import { bootDone } from './boot.js';
-import { CardView, youtubeId } from './Cards.jsx';
+import { CardView, SelectionFrame, youtubeId } from './Cards.jsx';
 import ImageViewer from './ImageViewer.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import CoverPicker from './Cover.jsx';
@@ -36,6 +36,10 @@ const MAX_S = 4;
 const GRID = 24;
 const EMPTY = new Set();
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+
+// The card an element belongs to: the card itself, or the selected card whose frame (and handles) it is
+// part of. The frame sits outside the card in the DOM (Cards.jsx, SelectionFrame).
+const cardIdAt = (el) => el?.closest?.('[data-handle-for]')?.dataset.handleFor ?? el?.closest?.('[data-card-id]')?.dataset.cardId;
 
 // Copied cards live in localStorage (shared by every tab) and, as application/x-zboard, on the system clipboard.
 const CLIP_KEY = 'zb:clipboard';
@@ -114,6 +118,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const [box, setBox] = useState(null);
   const [hint, setHint] = useState(null);
   const [dragIds, setDragIds] = useState(EMPTY);
+  const [resizing, setResizing] = useState(null); // card id while its resize handle is pulled
+  const [lift, setLift] = useState(null); // { id, v }: a card held on a touch screen (styles.css, [data-lift])
   const [tempArrow, setTempArrow] = useState(null);
   const [ghost, setGhost] = useState(null);
   const [lightbox, setLightbox] = useState(null);
@@ -1107,25 +1113,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     patchCards(patches, () => patchCards(before));
   }, [patchCards]);
 
-  // A click on a card that another card overlaps from above brings it to the front for good, the way a
-  // drag already does. Selecting draws it on top only while selected, so without this it dropped back
-  // under its neighbour as soon as something else was clicked. Not an undo step: it is part of the click.
-  // A card inside a column brings its column forward.
-  const raiseIfCovered = useCallback((clicked) => {
-    const cs = S.current.cards;
-    const c = cs[clicked]?.column_id ? cs[cs[clicked].column_id] : cs[clicked];
-    if (!c || c.column_id) return;
-    const r = rectOf(c);
-    const covered = Object.values(cs).some((o) => {
-      if (o.id === c.id || o.column_id || stackOrder(o, c) < 0) return false;
-      const q = rectOf(o);
-      return q.x < r.x + r.w && q.x + q.w > r.x && q.y < r.y + r.h && q.y + q.h > r.y;
-    });
-    if (covered) patchCards([{ id: c.id, z: (zHigh.current = topZ() + 1) }]);
-  }, [patchCards]);
-  const raiseRef = useRef(raiseIfCovered);
-  raiseRef.current = raiseIfCovered;
-
   const sendToBack = useCallback((only) => {
     const cs = S.current.cards;
     let z = Math.min(0, ...Object.values(cs).map((c) => c.z || 0));
@@ -1408,10 +1395,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const openMenuRef = useRef(null);
   openMenuRef.current = (cx, cy, target) => {
     const at = toWorld(cx, cy);
-    const cardEl = target?.closest?.('[data-card-id]');
+    const id = cardIdAt(target);
     let ids = null;
-    if (cardEl) {
-      const id = cardEl.dataset.cardId;
+    if (id) {
       ids = S.current.sel.has(id) ? [...S.current.sel] : [id];
       if (!S.current.sel.has(id)) setSel(new Set([id]));
     }
@@ -1511,8 +1497,15 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const onPointerDown = useCallback(
     (e) => {
       if (lightbox) return;
-      const t = e.target;
+      let t = e.target;
       if (t.closest('.ctx-menu')) return;
+      // With Shift or Ctrl a press on a selected card's handle over another card is a press on that card,
+      // so it can be added to the selection. Over its own card or empty board the handle keeps the press.
+      if (e.button === 0 && (e.shiftKey || e.metaKey || (e.ctrlKey && !IS_MAC)) && t.closest('.sel-frame')) {
+        const under = document.elementsFromPoint(e.clientX, e.clientY).find((el) => !el.closest('.sel-frame'));
+        const id = under?.closest('[data-card-id]')?.dataset.cardId;
+        if (id && id !== cardIdAt(t)) t = under;
+      }
       pointer.current = { x: e.clientX, y: e.clientY };
       lastPointerType.current = e.pointerType;
       if (e.pointerType === 'touch' && !t.closest('[data-handle]')) {
@@ -1529,11 +1522,15 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       } else if (e.button !== 0) {
         return;
       } else if (t.closest('[data-handle]')) {
-        const id = t.closest('[data-card-id]').dataset.cardId;
+        const id = cardIdAt(t);
         const c = S.current.cards[id];
+        if (!c) return;
         e.preventDefault();
         const handle = t.closest('[data-handle]').dataset.handle;
-        if (handle === 'resize') g = { type: 'resize', id, sx: e.clientX, w0: c.w || DEFAULT_W[c.type] };
+        if (handle === 'resize') {
+          g = { type: 'resize', id, sx: e.clientX, w0: c.w || DEFAULT_W[c.type] };
+          setResizing(id);
+        }
         else if (handle === 'move') g = { type: 'maybe-drag', ids: S.current.sel.has(id) ? [...S.current.sel] : [id], sx: e.clientX, sy: e.clientY };
         else g = { type: 'arrow', from: id };
       } else if (t.closest('input, textarea, select, button, a, [contenteditable="true"], .float-bar, .format-bar')) {
@@ -1724,6 +1721,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         const g = gesture.current;
         gesture.current = null;
         if (!g) return;
+        if (g.type === 'resize') setResizing(null);
         if (ev.type === 'pointercancel' && g.type === 'tool') {
           setGhost(null);
           setHint(null);
@@ -1735,13 +1733,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           patchCards([{ id: g.id, w: g.w }], () => patchCards([{ id: g.id, w: g.w0 }]));
         } else if (g.type === 'arrow') {
           setTempArrow(null);
-          const target = document.elementsFromPoint(ev.clientX, ev.clientY).map((el) => el.closest('[data-card-id]')).find(Boolean);
-          const to = target?.dataset.cardId;
+          // A handle counts as its own card (it sits in the frame, outside the card), so a click on it is no arrow.
+          const to = document.elementsFromPoint(ev.clientX, ev.clientY).map(cardIdAt).find(Boolean);
           if (to && to !== g.from) createArrow(g.from, to);
         } else if (g.type === 'box') {
           setBox(null);
-        } else if (g.type === 'maybe-drag') {
-          if (g.ids.length === 1) raiseRef.current(g.ids[0]); // a click, not a drag
         } else if (g.type === 'drag') {
           const h = g.hint;
           if (h?.boardId) suckInto(g, h.el);
@@ -1796,6 +1792,14 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const touchG = useRef(null);
   const lastTap = useRef(null);
   const lastPointerType = useRef('mouse');
+  // A held card swells and shakes (styles.css, [data-lift]). Set on the card's element straight away and
+  // in state for its selection frame, which sits outside the card and must swell with it.
+  const liftCard = (el, v) => {
+    if (v) el.dataset.lift = v;
+    else delete el.dataset.lift;
+    setLift(v ? { id: el.dataset.cardId, v } : null);
+  };
+
   const touchDownRef = useRef(null);
   touchDownRef.current = (e) => {
     touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -1803,7 +1807,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     if (touches.current.size >= 2) {
       if (cur?.handedOff || touches.current.size > 2) return;
       clearTimeout(cur?.timer);
-      if (cur?.el) delete cur.el.dataset.lift;
+      if (cur?.el) liftCard(cur.el, null);
       const [a, b] = [...touches.current.values()];
       touchG.current = { type: 'pinch', d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, m0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, v0: S.current.view };
       return;
@@ -1831,11 +1835,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       // Holding: the card swells a little with a growing wobble; when it comes free, a big cartoon
       // shake (styles.css, [data-lift]). Cleared when the finger lifts or the touch turns into a pan.
       const g = { ...base, type: 'hold-card', card: id, el: cardEl };
-      cardEl.dataset.lift = 'hold';
+      liftCard(cardEl, 'hold');
       g.timer = setTimeout(() => {
         if (touchG.current !== g) return;
         g.handedOff = true;
-        cardEl.dataset.lift = 'pop';
+        liftCard(cardEl, 'pop');
         navigator.vibrate?.(15);
         setSel(new Set([id]));
         if (S.current.editing) document.activeElement?.blur?.();
@@ -1879,7 +1883,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         // A quick swipe pans, even when it starts on a card.
         if (!g.fired && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) > 8) {
           clearTimeout(g.timer);
-          if (g.el) delete g.el.dataset.lift;
+          if (g.el) liftCard(g.el, null);
           const v = S.current.view;
           touchG.current = { type: 'pan', id: g.id, sx: g.sx, sy: g.sy, vx: v.x, vy: v.y };
           setView((vv) => ({ ...vv, x: v.x + e.clientX - g.sx, y: v.y + e.clientY - g.sy }));
@@ -1904,7 +1908,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       }
       if (e.pointerId !== g.id) return;
       clearTimeout(g.timer);
-      if (g.el) delete g.el.dataset.lift;
+      if (g.el) liftCard(g.el, null);
       touchG.current = null;
       if (g.handedOff || g.fired || g.type === 'pan' || e.type === 'pointercancel') return;
       if (g.type === 'hold-card') {
@@ -1924,7 +1928,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           panelHoldTimer.current = setTimeout(() => setPanelHold(false), 350);
           setSel(new Set([g.card]));
           setSelArrow(null);
-          raiseRef.current(g.card);
           if (S.current.editing && S.current.editing !== g.card) document.activeElement?.blur?.();
         }
       } else if (g.type === 'hold-empty') {
@@ -1953,9 +1956,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const onDoubleClick = useCallback(
     (e) => {
       if (lastPointerType.current === 'touch') return; // double-tap is handled by the touch code
-      const el = e.target.closest('[data-card-id]');
-      if (el) {
-        const c = S.current.cards[el.dataset.cardId];
+      const id = cardIdAt(e.target); // a handle in the selection layer counts as its card
+      if (id) {
+        const c = S.current.cards[id];
         if (!c || S.current.editing === c.id) return;
         if (e.target.closest('input, textarea, button, a')) return;
         if (c.type === 'board' && e.target.closest('.board-title')) startEdit(c.id); // double-click the name to rename
@@ -2188,7 +2191,10 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const lowResNow = sizeFor(view.s); // for cards that appear mid-zoom: right size straight away
   // Very far out on a big board, the board is shown as one picture (see FarSnapshot.jsx).
   const snap = settledS < 0.2 && topCards.length > CULL_AFTER && !drawing;
-  const snapSkip = useMemo(() => new Set([...sel, ...dragIds, editing].filter(Boolean)), [sel, dragIds, editing]);
+  // Cards shown live, not in the far-out picture: the ones being dragged, typed in or resized. Selected
+  // cards are painted in the picture like the rest (their frame stays live above it), so a covered card
+  // stays covered far out too.
+  const liveIds = useMemo(() => new Set([...dragIds, editing, resizing].filter(Boolean)), [dragIds, editing, resizing]);
 
   // Watch card sizes. Keyed on which cards are rendered, not their positions, so a drag
   // does not re-subscribe every card on every mouse move.
@@ -2209,6 +2215,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
             selected={sel.has(c.id)}
             editing={editing === c.id}
             dragging={dragIds.has(c.id)}
+            live={liveIds.has(c.id)}
             actions={actions}
             kids={kidsOf.get(c.id) || []}
             sel={sel}
@@ -2229,6 +2236,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
             selected={sel.has(c.id)}
             editing={editing === c.id}
             dragging={dragIds.has(c.id)}
+            live={liveIds.has(c.id)}
             cut={cutIds.has(c.id)}
             actions={actions}
             file={files[c.data.fileId]}
@@ -2239,8 +2247,16 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           />
         )
       ),
-    [shown, kidsOf, sel, editing, dragIds, cutIds, actions, files, hint, lowRes, lowResNow, settledS, drawing?.cardId]
+    [shown, kidsOf, sel, editing, dragIds, cutIds, actions, files, hint, lowRes, lowResNow, settledS, drawing?.cardId, liveIds]
   );
+
+  // Outline and handles of the selected cards, above every card (Cards.jsx, SelectionFrame).
+  const selFrames = [...sel].map((id) => {
+    const c = cards[id];
+    const r = rects.current.get(id);
+    if (!c || !r || (c.column_id && cards[c.column_id]) || editing === id || dragIds.has(id) || drawing?.cardId === id) return null;
+    return <SelectionFrame key={id} card={c} file={files[c.data.fileId]} rect={r} settledS={settledS} lift={lift?.id === id ? lift.v : undefined} />;
+  });
 
   const arrowLayer = useMemo(() => {
     const items = [];
@@ -2621,9 +2637,10 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         onDrop={onDrop}
       >
         <div className={snap ? 'world snap' : 'world'} ref={worldRef} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }}>
-          <FarSnapshot active={snap} scale={settledS} worldRef={worldRef} rects={rects} cards={cards} files={files} skip={snapSkip} version={rectsVersion} />
+          <FarSnapshot active={snap} scale={settledS} worldRef={worldRef} rects={rects} cards={cards} files={files} skip={liveIds} version={rectsVersion} />
           {arrowLayer}
           {cardLayer}
+          {selFrames}
           {uploads.map((u) => (
             <UploadCard
               key={u.key}

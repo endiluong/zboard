@@ -110,7 +110,8 @@ const hiddenCard = await page.evaluate(() => {
 });
 await page.mouse.click(hiddenCard.x, hiddenCard.y);
 await sleep(300);
-check(await page.evaluate((id) => { const el = document.querySelector(`[data-card-id="${id}"]`); return el.classList.contains('selected') && getComputedStyle(el).opacity === '1'; }, hiddenCard.id), 'clicking the picture selects the real card, which then shows live');
+// The card stays in the picture (it keeps its place in the stack); its frame shows the selection.
+check(await page.evaluate((id) => document.querySelector(`[data-card-id="${id}"]`).classList.contains('selected') && !!document.querySelector(`.sel-frame[data-handle-for="${id}"]`), hiddenCard.id), 'clicking the picture selects the real card and shows its frame');
 await page.keyboard.press('Escape');
 
 // --- drag still works on the big board ---

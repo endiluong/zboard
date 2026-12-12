@@ -23,7 +23,7 @@ await sleep(500);
 
 const boxes = async () => Object.fromEntries(await Promise.all(ids.map(async (id) => [id, await page.locator(`[data-card-id="${id}"]`).boundingBox()])));
 const select = async (list) => {
-  for (const [i, id] of list.entries()) await page.locator(`[data-card-id="${id}"] .card-title, [data-card-id="${id}"]`).first().click({ modifiers: i ? ['Shift'] : [], position: { x: 6, y: 6 } });
+  for (const [i, id] of list.entries()) await page.locator(`[data-card-id="${id}"] .card-title, [data-card-id="${id}"]`).first().click({ modifiers: i ? ['Shift'] : [], position: { x: 6, y: 6 }, force: true }); // force: a selected board's handle may lie over the spot; Shift-press goes through it
   await sleep(200);
 };
 

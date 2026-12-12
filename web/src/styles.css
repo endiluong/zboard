@@ -348,7 +348,10 @@ input {
   position: relative;
   margin-bottom: 8px;
 }
-.card.selected {
+/* A selected card on the board shows its .sel-frame instead. A card in a column has no frame, and a card
+   being typed in hides it (the card itself comes forward), so those two carry the accent edge. */
+.card.in-column.selected,
+.card.editing {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow);
 }
@@ -369,10 +372,12 @@ input {
 .card[data-lift] {
   box-shadow: var(--shadow-lift);
 }
-.card[data-lift='hold'] {
+.card[data-lift='hold'],
+.sel-frame[data-lift='hold'] {
   animation: card-hold 0.28s ease-in forwards;
 }
-.card[data-lift='pop'] {
+.card[data-lift='pop'],
+.sel-frame[data-lift='pop'] {
   animation: card-pop 0.42s cubic-bezier(0.3, 0.7, 0.4, 1) forwards;
 }
 @keyframes card-hold {
@@ -394,7 +399,8 @@ input {
 }
 @media (prefers-reduced-motion: reduce) {
   .card[data-lift='hold'],
-  .card[data-lift='pop'] {
+  .card[data-lift='pop'],
+  .sel-frame[data-lift] {
     animation: none;
     scale: 1.05;
   }
@@ -406,6 +412,31 @@ input {
 .card.c-purple { background: var(--c-purple); }
 .card.c-grey { background: var(--c-grey); }
 
+/* The selected card's outline and handles sit above every card, so a card under another stays under it.
+   This is a card's only selected look on the board: the accent edge where the card's border is, and a
+   soft ring outside. Boards have no ring, cut-outs and drawings a dashed line (no card frame). */
+.sel-frame {
+  position: absolute;
+  z-index: 2000000;
+  pointer-events: none;
+  border-radius: var(--radius);
+  box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 2px var(--accent-soft);
+}
+.sel-frame.sel-board {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.sel-frame.sel-cutout {
+  box-shadow: none;
+  border: 1px dashed var(--accent);
+}
+.sel-frame.sel-drawing {
+  box-shadow: none;
+  outline: 1.5px dashed var(--accent);
+  outline-offset: 4px;
+}
+.sel-frame .handle {
+  pointer-events: auto;
+}
 .handle {
   position: absolute;
   z-index: 2;
@@ -717,7 +748,8 @@ img[data-img='loading'] {
   box-shadow: none;
   text-align: center;
 }
-.card-board.selected {
+.card-board.in-column.selected,
+.card-board.editing {
   box-shadow: none;
 }
 .board-body {
@@ -2359,11 +2391,6 @@ kbd {
   box-shadow: none;
   border-color: transparent;
 }
-.card-image.cutout.selected {
-  border-color: var(--accent);
-  border-style: dashed;
-  box-shadow: none;
-}
 .card-image.cutout .img-wrap {
   background: transparent;
 }
@@ -2502,11 +2529,6 @@ kbd {
   background: transparent;
   box-shadow: none;
   border: 0;
-}
-.card-drawing.selected {
-  outline: 1.5px dashed var(--accent);
-  outline-offset: 4px;
-  box-shadow: none;
 }
 .drawing-svg {
   display: block;
@@ -3110,7 +3132,7 @@ kbd {
   position: absolute;
   pointer-events: none;
 }
-.world.snap > .card:not(.selected):not(.dragging):not(.editing) {
+.world.snap > .card:not(.live) {
   opacity: 0;
 }
 

@@ -8,7 +8,7 @@ The main surface: an infinite canvas per board holding notes, to-dos, images, li
 - `canvas.move`: drag, resize, multi-select
 - `canvas.arrange`: Arrange menu tidies a selection into a grid; undo restores it
 - `canvas.nav`: open a nested board, browser Back goes up
-- `canvas.stacking`: a click or tap on a covered card brings it to the front for good (`web/src/stack.js`)
+- `canvas.stacking`: a click, tap or selection never changes a card's layer; the selected card's outline and handles are drawn above every card (`SelectionFrame` in `web/src/Cards.jsx`), so a covered card can still be resized and connected. Layers change only with Bring to front, Send to back and drag; equal z stacks newer on top, also far out (`web/src/stack.js`, `web/src/FarSnapshot.jsx`)
 
 ## How to get to it (user POV)
 
@@ -21,16 +21,17 @@ Preconditions: app started with `zv-app.sh`, logged in, `.canvas` visible.
 
 - Add a note: click the Note tool, click the canvas, type → a `.card` with the text exists; `GET /api/boards/root` lists it
 - Nested board: add a Board card, double-click it → URL hash `#/b/<id>`; `page.goBack()` → Home
-- Stacking: `$H/drive-stacking.mjs` (see verify.md Drive)
+- Stacking: `cd e2e && PW=$PWD/node_modules/playwright-core ZB_URL=$URL OUT=$RUN_DIR/stacking node --require $H/zv-pw-wsl.cjs $H/drive-stacking.mjs` (needs the zv-pw-wsl preload, unlike the other drives)
 
 ## Gotchas
 
 - With a card selected the toolbar shows that card's actions; press Esc to get the tools back (`showTools` in `e2e/lib.mjs`).
 - Drags need real mouse steps (`drag` in `e2e/lib.mjs`), not a single move.
+- Handles live in `.sel-frame[data-handle-for=<id>]`, outside the card; `page.mouse.click` ignores `modifiers` (hold Shift with `page.keyboard.down`).
 
 ## Checks
 
 - `cd e2e && PW=$PWD/node_modules/playwright-core ZB_URL=$URL SHOT_DIR=$RUN_DIR/canvas node --require $H/zv-pw-wsl.cjs step2.mjs`
 - same, with `step17.mjs` (arrange)
 - same, with `step19.mjs` (Back through the board tree)
-- same, with `step35-click-to-front.mjs` (stacking)
+- same, with `step35-stacking.mjs` (stacking) and `step28-handles-on-top.mjs` (touch handles)
