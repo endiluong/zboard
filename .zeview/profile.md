@@ -2,7 +2,7 @@
 schema: 1
 zeview_version: 0.1.0
 storage: committed
-updated: 2026-12-11
+updated: 2026-12-13
 ---
 
 # ZBoard Zeview profile
@@ -11,7 +11,7 @@ What Zeview needs to know about this project. `/zeview:setup` wrote it on 2026-1
 
 ## Project
 
-- Repo: endiluong/zboard (private: `gh api repos/endiluong/zboard --jq .private` = true on 2026-12-11), default branch `main`, squash and merge commits both allowed
+- Repo: endiluong/zboard (public: `gh api repos/endiluong/zboard --jq .private` = false on 2026-12-13; it was private until about 2026-12-12), default branch `main`, squash and merge commits both allowed
 - Kind: full-stack (self-hosted web app + browser extension + CLI)
 - Stack: Node 22.13+ (`server/package.json:6`, `start.sh:6`) with Express 5, node:sqlite, sharp, multer (`server/package.json:11-18`); React 18 + Vite 8 web app (`web/package.json`); npm with lockfiles per package (`server/package-lock.json`, `web/package-lock.json`); no root workspace
 - User-facing surfaces: web UI at `/` served by Express from `web/dist` (`README.md:499`); REST API under `/api` (`server/src/index.js`); CLI `zboard` (`cli/package.json` bin); Chrome/Edge extension `extension/` (`extension/manifest.json`); online demo on GitHub Pages (`.github/workflows/pages.yml`)
@@ -79,8 +79,8 @@ Chosen in setup phase 3.
 ## Evidence
 
 - Media: branch (Zeview's `zeview-upload.sh` to the orphan branch `zeview-evidence`; URLs pinned to the evidence commit). Was `command` with a ZBoard upload helper until 2026-12-11; that helper printed raw.githubusercontent.com URLs, which don't render in a PR body once the repo is private.
-- Repo visibility: private. The pack still never embeds real board data or private URLs (Tailscale hostnames).
-- Public media OK: no
+- Repo visibility: public, so the `zeview-evidence` branch and its screenshots are public too. The pack never embeds real board data or private URLs (Tailscale hostnames): screenshots show seeded test content only.
+- Public media OK: yes, seeded test content only. Z wants screenshots as proof in every UI PR (2026-12-12, PR 40, whose CI pack had none while this said `no`).
 
 ## Merge policy
 

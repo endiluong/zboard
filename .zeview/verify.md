@@ -70,6 +70,9 @@ When `CI=true` (GitHub Actions, `.github/workflows/zeview.yml`):
 - `~/zboard` doesn't exist, so `server-api` (`server/test/step1.sh`) and `e2e/step8.sh` are `not run`; say so.
 - `e2e/step4.mjs` and `step7.mjs` need Windows; `not run`.
 - The runner is thrown away after the job. Run records under `~/.zeview/runs/` are uploaded as a workflow artifact named `zeview-runs`.
+- Screenshots are required on CI too. For every user-facing feature the diff touches, drive the UI (a `$H/drive-<feature>.mjs` script, or a short Playwright script of your own with the same launch flags) and screenshot the action and the resulting state, as in "Evidence". A run that only passes e2e scripts with no screenshots is not a complete pack for a UI change.
+- Upload them as the profile's Media line says: the plugin's `scripts/zeview-upload.sh` to the `zeview-evidence` branch (the job has `contents: write`), and embed the pinned URLs in the pack. The runner's local files are gone after the job, so never write "media is local on the runner". If the upload fails, say so at the top of "Needs your attention".
+- The pack replaces only the text between the `zeview:evidence` markers; never edit the PR body outside them (Z or the writer may keep a Screenshots section there). If the pack being replaced has screenshots at the same head commit and this run made none for a feature, carry those images over and say which run they came from.
 
 ## Cleanup
 
