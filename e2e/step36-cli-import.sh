@@ -77,6 +77,107 @@ out=$(Z import "$SRC/$TOP" --into "Into $TOP" --no-previews)
 has "$out" "Importing $SRC/$TOP into /Home/Into $TOP" "--into names the target"
 check "$(cards "$(board_id "Into $TOP")")" "board:$TOP" "--into puts the folder's board there"
 
+# Two posts with the same title stay two boards, also on a re-run.
+mkdir -p "$SRC/Dupes/p1" "$SRC/Dupes/p2" "$SRC/Dupes/alpha" "$SRC/Dupes/Alpha"
+echo '{"title":"WIP","date":"2024-01-01","description":"first"}' > "$SRC/Dupes/p1/post.json"
+echo '{"title":"WIP","date":"2024-01-02","description":"second"}' > "$SRC/Dupes/p2/post.json"
+echo a > "$SRC/Dupes/alpha/a.txt"; echo b > "$SRC/Dupes/Alpha/b.txt"
+DUP="Dupes $TOP"; Z "new board $DUP" >/dev/null; DUPID=$(board_id "$DUP")
+Z import "$SRC/Dupes" --into "$DUP" --no-previews >/dev/null
+DID=$(board_id Dupes "$DUPID")
+check "$(cards "$DID")" "board:Alpha
+board:WIP
+board:WIP
+board:alpha" "same titles: one board per folder"
+both=$(for id in $(api /api/boards | node -e "const p=process.argv[1];for(const b of JSON.parse(require('fs').readFileSync(0)).boards)if(b.parent_id===p)console.log(b.id)" "$DID"); do cards "$id"; done | LC_ALL=C sort | tr '\n' '|')
+check "$both" "note:WIP 2024-01-01 first|note:WIP 2024-01-02 second|note:a|note:b|" "same titles: each board has its own post"
+has "$(Z import "$SRC/Dupes" --into "$DUP" --no-previews)" "Added 0 boards, 0 cards" "same titles: re-run adds nothing"
+
+# A bad link in post.json is left out with a warning; the import goes on.
+mkdir -p "$SRC/Bad/p"; echo '{"title":"Bad link","url":"https://exa mple.com/x","links":["javascript:alert(1)","https://ok.example.com/y"]}' > "$SRC/Bad/p/post.json"
+out=$(Z import "$SRC/Bad" --into "$DUP" --no-previews 2>&1); code=$?
+check "$code" "0" "bad link: import still succeeds"
+has "$out" "is not an http(s) link, left out" "bad link: warned"
+check "$(cards "$(board_id "Bad link" "$(board_id Bad "$DUPID")")")" "link:https://ok.example.com/y" "bad link: the good link still added"
+
+# Paths with quotes, semicolons, backslashes and double spaces, given as one shell argument.
+ODD="$SRC/it's;a  b\\c"; mkdir -p "$ODD/inner"; echo x > "$ODD/inner/n.txt"
+has "$(Z import "$ODD" --into "$DUP" --no-previews 2>&1)" "Added 2 boards, 1 card" "odd characters in the folder path"
+
+# A very long title doesn't make a new board on every run.
+LONG=$(printf 'L%.0s' $(seq 1 600)); mkdir -p "$SRC/Long/p"; echo "{\"title\":\"$LONG\"}" > "$SRC/Long/p/post.json"
+Z import "$SRC/Long" --into "$DUP" --no-previews >/dev/null
+has "$(Z import "$SRC/Long" --into "$DUP" --no-previews)" "Added 0 boards, 0 cards" "long title: re-run adds nothing"
+
+# Ctrl-C during an upload leaves nothing half-sent on the server.
+mkdir -p "$SRC/Stop/p"; head -c $((40*1024*1024)) /dev/urandom > "$SRC/Stop/p/huge.zip"
+node cli/zboard.js import "$SRC/Stop" --into "$DUP" --no-previews >/dev/null 2>&1 & pid=$!
+for i in $(seq 1 50); do [ "$(api /api/uploads | node -e "console.log(JSON.parse(require('fs').readFileSync(0)).uploads.length)")" != 0 ] && break; sleep 0.1; done
+kill -INT $pid; wait $pid; code=$?
+check "$code" "130" "Ctrl-C stops the import"
+check "$(api /api/uploads | node -e "console.log(JSON.parse(require('fs').readFileSync(0)).uploads.length)")" "0" "Ctrl-C: no unfinished upload left behind"
+
+# Ctrl-C inside the interactive zboard shell stops the import and leaves the shell running.
+mkdir -p "$SRC/Stop2/p"; head -c $((40*1024*1024)) /dev/urandom > "$SRC/Stop2/p/huge2.zip"
+cat > "$SRC/ctrlc_shell.py" <<'PY'
+import os, pty, sys, time, json, urllib.request
+url, token, cmd = sys.argv[1], sys.argv[2], sys.argv[3]
+def uploads():
+    r = urllib.request.Request(url + '/api/uploads', headers={'Authorization': 'Bearer ' + token})
+    return len(json.load(urllib.request.urlopen(r))['uploads'])
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp('node', ['node', 'cli/zboard.js'])
+out = b''
+def read(t):
+    global out
+    end = time.time() + t
+    while time.time() < end:
+        import select
+        r, _, _ = select.select([fd], [], [], 0.1)
+        if r:
+            try: out += os.read(fd, 65536)
+            except OSError: return
+time.sleep(1); read(1)
+os.write(fd, (cmd + '\r').encode())
+for _ in range(100):
+    read(0.1)
+    if uploads(): break
+os.write(fd, b'\x03')
+read(4)
+os.write(fd, b'pwd\r'); read(2)
+print('UPLOADS', uploads())
+print(out.decode(errors='replace').replace('\r', ''))
+os.write(fd, b'\x04'); read(1)
+PY
+out=$(python3 -I "$SRC/ctrlc_shell.py" "$ZBOARD_URL" "$ZBOARD_TOKEN" "import '$SRC/Stop2' --into '$DUP' --no-previews")
+has "$out" "Stopped." "Ctrl-C in the shell stops the import"
+has "$out" "UPLOADS 0" "Ctrl-C in the shell: no unfinished upload left behind"
+check "$(printf '%s\n' "$out" | sed -n '/Stopped/,$p' | grep -cx '/Home')" "1" "the shell keeps running after Ctrl-C (pwd answers /Home)"
+
+# Over the upload limit: left out, said so (dry run and real run); empty files are mentioned.
+mkdir -p "$SRC/Limits/p"; : > "$SRC/Limits/p/empty.png"
+has "$(Z import "$SRC/Limits" --into "$DUP" -n)" "empty file, left out" "empty files are mentioned"
+LIMIT=$(api /api/me | node -e "console.log(JSON.parse(require('fs').readFileSync(0)).max_upload_mb||0)")
+if [ "$LIMIT" -gt 0 ] && [ "$LIMIT" -le 200 ]; then
+  head -c $((LIMIT*1024*1024+1)) /dev/zero > "$SRC/Limits/p/over.zip"
+  out=$(Z import "$SRC/Limits" --into "$DUP" -n)
+  has "$out" "over.zip" "over the limit: named in the dry run"
+  has "$out" "larger than the server's upload limit" "over the limit: said so"
+  has "$out" "Would add 2 boards, 0 cards. Nothing was changed." "-n after --into is the dry run (nothing would be added for the too-big file)"
+  Z import "$SRC/Limits" --into "$DUP" --no-previews >/dev/null 2>&1
+  check "$(cards "$(board_id p "$(board_id Limits "$DUPID")")")" "" "over the limit: not uploaded"
+  rm "$SRC/Limits/p/over.zip"
+else
+  echo "SKIP upload limit checks (server limit ${LIMIT} MB)"
+fi
+before=$(api /api/boards | node -e "console.log(JSON.parse(require('fs').readFileSync(0)).boards.length)")
+Z import "$SRC/Limits" --into "$DUP" -n >/dev/null
+mkdir -p "$SRC/Semi/x"; echo s > "$SRC/Semi/x/s.txt"
+out=$(Z import "$SRC/Semi" --into "$DUP" --no-previews \; pwd)
+has "$out" "Added 2 boards, 1 card" "a bare ; ends the import command (import ran)"
+check "$(printf '%s' "$out" | tail -1)" "/Home" "a bare ; ends the import command (pwd ran after it)"
+
 out=$(Z import "$SRC/nope" 2>&1); code=$?
 check "$code" "1" "missing folder fails"
 has "$out" "No such folder" "missing folder says so"
