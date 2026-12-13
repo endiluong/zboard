@@ -1,9 +1,9 @@
-import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_W, cardFileId, hostOf, sanitize, uid } from './util.js';
 import { Icon } from './icons.jsx';
 import { CoverTile } from './Cover.jsx';
 import { strokePath } from './ink.js';
-import { LabelChips } from './Labels.jsx';
+import { LabelChips, fitLabels } from './Labels.jsx';
 import { rotatedImgStyle } from './ImageEditor.jsx';
 import { inkFor } from './Cover.jsx';
 import { colorName } from './colorNames.js';
@@ -211,7 +211,7 @@ function TodoBody({ card, editing, actions }) {
   );
 }
 
-function ImageBody({ card, editing, selected, inColumn, file, actions, lowRes }) {
+function ImageBody({ card, editing, selected, inColumn, file, actions, lowRes, labelFit }) {
   const d = card.data;
   const fileId = d.fileId;
   useEffect(() => {
@@ -249,7 +249,7 @@ function ImageBody({ card, editing, selected, inColumn, file, actions, lowRes })
         ) : (
           img
         )}
-        <LabelChips labels={d.labels} />
+        <LabelChips labels={d.labels} fit={labelFit} />
         {d.ink?.strokes?.length > 0 && (
           <svg className="img-ink" viewBox={`0 0 ${d.ink.vw || 1000} ${d.ink.vh || 1000}`} preserveAspectRatio="none">
             {d.ink.strokes.map((st, i) => (
@@ -305,7 +305,7 @@ function Caption({ card, editing, selected, inColumn, actions }) {
 // a long scroll) shows its top, so one file can't stretch down the whole board.
 const MAX_TALL = { pdf: 1.5, video: 1.8 };
 
-function FileBody({ card, editing, selected, inColumn, file, actions, lowRes }) {
+function FileBody({ card, editing, selected, inColumn, file, actions, lowRes, labelFit }) {
   const d = card.data;
   const fileId = d.fileId;
   const pdf = isPdf(file);
@@ -335,12 +335,12 @@ function FileBody({ card, editing, selected, inColumn, file, actions, lowRes }) 
               {file.duration > 0 && <span className="file-duration">{formatDuration(file.duration)}</span>}
             </>
           )}
-          <LabelChips labels={d.labels} />
+          <LabelChips labels={d.labels} fit={labelFit} />
         </div>
       ) : (
         <div className={'file-tile' + kind}>
           <span className="file-ext">{ext}</span>
-          <LabelChips labels={d.labels} />
+          <LabelChips labels={d.labels} fit={labelFit} />
         </div>
       )}
       <div className="file-meta">
@@ -651,7 +651,12 @@ export const CardView = memo(function CardView(props) {
   const bg = isHex(card.color) && card.type !== 'board' ? { background: card.color, color: inkFor(card.color) === '#ffffff' ? '#f5f5f4' : undefined } : null;
   // Selecting never changes the stack: a card under another stays under it (its frame and handles are
   // drawn above everything by SelectionFrame). Only a card being typed in comes forward while it lasts.
-  const style = inColumn ? bg || undefined : { left: card.x, top: card.y, width: card.w || DEFAULT_W[card.type], zIndex: editing ? 1e6 + (card.z || 0) : card.z, ...bg };
+  // A card with many labels shows wider (up to LABEL_MAX) so its chips take at most two rows. Only the
+  // shown width changes: card.w is kept, so the card shrinks back when labels are taken off.
+  const w = card.w || DEFAULT_W[card.type];
+  const labels = card.data?.labels;
+  const labelFit = useMemo(() => (inColumn || card.type === 'column' ? null : fitLabels(labels, w, Math.max(w, LABEL_MAX[card.type] ?? 360), labelPad(card))), [labels, w, inColumn, card.type, card.child?.cover?.kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  const style = inColumn ? bg || undefined : { left: card.x, top: card.y, width: labelFit?.w ?? w, zIndex: editing ? 1e6 + (card.z || 0) : card.z, ...bg };
   const cutout = isCutout(card, props.file);
   const cls = ['card', `card-${card.type}`, cutout && 'cutout', selected && 'selected', editing && 'editing', dragging && 'dragging', live && 'live', cut && 'cut', hidden && (card.type === 'image' ? 'ink-hide' : 'ink-editing'), card.color && !isHex(card.color) && `c-${card.color}`, isHex(card.color) && 'has-bg', inColumn && 'in-column']
     .filter(Boolean)
@@ -661,7 +666,7 @@ export const CardView = memo(function CardView(props) {
     <div className={cls} style={style} data-card-id={card.id} data-drop-board={card.type === 'board' ? card.data.boardId : undefined}>
       {card.data?.strip && card.type !== 'board' && <div className="card-strip" style={{ background: card.data.strip }} />}
       {Body ? (
-        <Body {...props} lowRes={lowRes} />
+        <Body {...props} lowRes={lowRes} labelFit={labelFit} />
       ) : (
         // A kind of card made by a newer ZBoard than this one (a phone still running an old copy).
         <div className="card-unknown">
@@ -669,10 +674,16 @@ export const CardView = memo(function CardView(props) {
           <span>Reload ZBoard to see this card</span>
         </div>
       )}
-      {card.type !== 'image' && card.type !== 'file' && card.type !== 'column' && <LabelChips labels={card.data.labels} />}
+      {card.type !== 'image' && card.type !== 'file' && card.type !== 'column' && <LabelChips labels={card.data.labels} fit={labelFit} />}
     </div>
   );
 });
+
+// The widest a card grows for its label chips (a picture or file card never grows: its picture would grow
+// with it and cover its neighbours), and the space left and right of the chips (styles.css, .card-labels):
+// a plain board's and a drawing's chips run edge to edge, others sit 10-12 px in.
+const LABEL_MAX = { board: 320, image: 0, file: 0 };
+const labelPad = (card) => (card.type === 'drawing' || (card.type === 'board' && card.child?.cover?.kind !== 'image') ? 0 : 24);
 
 // A see-through PNG: drawn without a card frame.
 const isCutout = (card, file) => card.type === 'image' && file?.alpha === 1;
