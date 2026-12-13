@@ -3056,6 +3056,12 @@ kbd {
   flex-wrap: wrap;
   gap: 4px;
   padding: 0 12px 10px;
+  min-width: 0;
+}
+/* The "+N" chip for labels that don't fit in two rows. */
+.label-chip.label-more {
+  background: var(--ink-2);
+  flex: none;
 }
 .card-labels .label-chip {
   cursor: pointer;
@@ -3073,7 +3079,7 @@ kbd {
 }
 .card-board .card-labels {
   justify-content: center;
-  padding: 2px 0 0;
+  padding: 4px 0 8px;
 }
 .card-drawing .card-labels {
   padding: 4px 0 0;

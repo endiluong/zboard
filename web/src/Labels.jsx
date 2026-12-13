@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
 import { Icon } from './icons.jsx';
 
@@ -13,15 +13,46 @@ export function labelColor(name) {
 export const labelTag = (label) => String(label).trim().toLowerCase().replace(/\s+/g, '-');
 
 // Chips on a card. They are tag chips, so clicking one searches for it.
+// At most two rows show: the rest fold into a "+N" chip (its tooltip lists them), so a narrow card with
+// many labels never turns into a tall column of one chip per row.
+const MAX_ROWS = 2;
 export function LabelChips({ labels }) {
+  const ref = useRef(null);
+  const [shown, setShown] = useState(labels?.length || 0);
+  const [width, setWidth] = useState(0);
+  const key = (labels || []).join('\u0000');
+  // New labels or a new width: start from all of them and fold again.
+  useLayoutEffect(() => setShown(labels?.length || 0), [key, width]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(([e]) => setWidth(Math.round(e.contentRect.width)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !labels?.length) return;
+    const chips = [...el.children];
+    if (!chips.length) return;
+    const tops = [...new Set(chips.map((c) => c.offsetTop))].sort((a, b) => a - b);
+    // Fold one more each pass until every chip (and the "+N") sits in the first two rows.
+    if (tops.length > MAX_ROWS && shown > 0) setShown(shown - 1);
+  });
   if (!labels?.length) return null;
+  const rest = labels.slice(shown);
   return (
-    <div className="card-labels">
-      {labels.map((l) => (
+    <div className="card-labels" ref={ref}>
+      {labels.slice(0, shown).map((l) => (
         <span key={l} className="label-chip tag-chip" data-tag={labelTag(l)} style={{ background: labelColor(l) }} title={`Find cards labelled “${l}”`}>
           {l}
         </span>
       ))}
+      {rest.length > 0 && (
+        <span className="label-chip label-more" title={rest.join(', ')}>
+          +{rest.length}
+        </span>
+      )}
     </div>
   );
 }
