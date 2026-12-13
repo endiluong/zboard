@@ -422,9 +422,12 @@ up in resumable pieces, so big videos work up to `MAX_UPLOAD_MB`. A folder may h
 ```
 
 which adds a note (title, date, description) and link cards for `url` and `links`. Running the same import
-again only adds what's missing: boards are matched by title, files by name and size. `--dry-run` shows what
+again only adds what's missing: a board remembers the folder it came from (so two posts with the same title
+stay two boards), and files are matched by name and size. Links in `post.json` that aren't http(s) are left
+out with a warning. `--dry-run` shows what
 would be added without changing anything. From WSL, point it at the Windows folder through `/mnt/c`:
-`zboard import /mnt/c/Users/<you>/Downloads/Chewie`.
+`zboard import /mnt/c/Users/<you>/Downloads/Chewie` (quote paths with spaces). Ctrl-C stops it cleanly; run it
+again to finish.
 
 ## Google Drive backup (one-time setup)
 
