@@ -153,13 +153,30 @@ PY
 out=$(python3 -I "$SRC/ctrlc_shell.py" "$ZBOARD_URL" "$ZBOARD_TOKEN" "import '$SRC/Stop2' --into '$DUP' --no-previews")
 has "$out" "Stopped." "Ctrl-C in the shell stops the import"
 has "$out" "UPLOADS 0" "Ctrl-C in the shell: no unfinished upload left behind"
-has "$out" "/Home" "the shell keeps running after Ctrl-C"
+check "$(printf '%s\n' "$out" | sed -n '/Stopped/,$p' | grep -cx '/Home')" "1" "the shell keeps running after Ctrl-C (pwd answers /Home)"
 
 # Over the upload limit: left out, said so (dry run and real run); empty files are mentioned.
 mkdir -p "$SRC/Limits/p"; : > "$SRC/Limits/p/empty.png"
 has "$(Z import "$SRC/Limits" --into "$DUP" -n)" "empty file, left out" "empty files are mentioned"
-has "$(Z import "$SRC/Limits" --into "$DUP" --dry-run)" "Would add 2 boards, 0 cards" "-n after --into is the dry run"
-has "$(Z import "$SRC/Dupes" --into "$DUP" --no-previews \; pwd)" "/Home" "a bare ; ends the import command"
+LIMIT=$(api /api/me | node -e "console.log(JSON.parse(require('fs').readFileSync(0)).max_upload_mb||0)")
+if [ "$LIMIT" -gt 0 ] && [ "$LIMIT" -le 200 ]; then
+  head -c $((LIMIT*1024*1024+1)) /dev/zero > "$SRC/Limits/p/over.zip"
+  out=$(Z import "$SRC/Limits" --into "$DUP" -n)
+  has "$out" "over.zip" "over the limit: named in the dry run"
+  has "$out" "larger than the server's upload limit" "over the limit: said so"
+  has "$out" "Would add 2 boards, 0 cards. Nothing was changed." "-n after --into is the dry run (nothing would be added for the too-big file)"
+  Z import "$SRC/Limits" --into "$DUP" --no-previews >/dev/null 2>&1
+  check "$(cards "$(board_id p "$(board_id Limits "$DUPID")")")" "" "over the limit: not uploaded"
+  rm "$SRC/Limits/p/over.zip"
+else
+  echo "SKIP upload limit checks (server limit ${LIMIT} MB)"
+fi
+before=$(api /api/boards | node -e "console.log(JSON.parse(require('fs').readFileSync(0)).boards.length)")
+Z import "$SRC/Limits" --into "$DUP" -n >/dev/null
+mkdir -p "$SRC/Semi/x"; echo s > "$SRC/Semi/x/s.txt"
+out=$(Z import "$SRC/Semi" --into "$DUP" --no-previews \; pwd)
+has "$out" "Added 2 boards, 1 card" "a bare ; ends the import command (import ran)"
+check "$(printf '%s' "$out" | tail -1)" "/Home" "a bare ; ends the import command (pwd ran after it)"
 
 out=$(Z import "$SRC/nope" 2>&1); code=$?
 check "$code" "1" "missing folder fails"

@@ -292,17 +292,10 @@ module.exports = function registerImport(z) {
     // One word per argument from the shell keeps the path as typed; unquoted words in the zboard shell are joined back.
     const dir = localPath(words.join(' '));
     if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new ZError(`No such folder: ${dir}`);
-    const warnings = [];
-    const tree = scan(path.resolve(dir), warnings);
-    for (const w of warnings) say(yellow('! ') + w);
-    const parent = into ? await resolveBoard(into) : state.board;
-    const out = { boards: 0, cards: 0, skipped: 0, bytes: 0, failed: [], tooBig: [] };
-    opts.maxBytes = ((await api('GET', '/api/me').catch(() => ({}))).max_upload_mb || 0) * 1024 * 1024;
-    say(`${opts.dryRun ? 'Would import' : 'Importing'} ${tree.dir} into ${await pathOf(parent)}`);
-
     // Ctrl-C: from bash, remove the upload on its way and exit; in the zboard shell, stop after the
     // current piece and go back to the prompt. The shell's readline is paused (raw mode) while a command
     // runs, so the terminal is switched back to cooked mode to turn Ctrl-C into a signal again.
+    const out = { boards: 0, cards: 0, skipped: 0, bytes: 0, failed: [], tooBig: [] };
     stopped = false;
     const stop = () => {
       if (state.interactive) {
@@ -316,6 +309,14 @@ module.exports = function registerImport(z) {
     if (raw) process.stdin.setRawMode(false);
     process.on('SIGINT', stop);
     try {
+      const warnings = [];
+      const tree = scan(path.resolve(dir), warnings);
+      for (const w of warnings) say(yellow('! ') + w);
+      const parent = into ? await resolveBoard(into) : state.board;
+      opts.maxBytes = ((await api('GET', '/api/me').catch(() => ({}))).max_upload_mb || 0) * 1024 * 1024;
+      say(`${opts.dryRun ? 'Would import' : 'Importing'} ${tree.dir} into ${await pathOf(parent)}`);
+      await new Promise((r) => setImmediate(r)); // a Ctrl-C pressed while the folder was read
+      if (stopped) throw new ZError('Stopped. Nothing was changed.');
       // The folder itself is a board on the target board.
       const list = await listing(parent);
       const create = async (c) => (opts.dryRun ? { ...c, data: { ...c.data } } : (await api('POST', `/api/boards/${encodeURIComponent(parent)}/cards`, { ...c, ...(await placeNew(list)) })).card);
