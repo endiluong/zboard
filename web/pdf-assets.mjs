@@ -6,9 +6,10 @@
 //   anchored (^…$) so it only catches the bare name, never a path like the worker's.
 // - Guards the build (fails it) if pdf.js ships as the modern build, if the worker isn't the legacy
 //   file, or if pdf.js ends up in what the app downloads to start (it must load only with a PDF).
-// - Copies the character maps and standard fonts into <outDir>/pdfjs/, where src/pdf.js tells pdf.js
-//   to find them. Some PDFs (Asian scripts, files that don't embed the basic fonts) can't be drawn
-//   without them. They are fetched only by PDFs that need them.
+// - Copies the character maps, standard fonts, image decoders (wasm/) and colour profiles (iccs/) into
+//   <outDir>/pdfjs/, where src/pdf.js tells pdf.js to find them. Some PDFs (Asian scripts, files that
+//   don't embed the basic fonts, JPEG 2000 pictures) can't be drawn without them. They are fetched
+//   only by PDFs that need them.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -52,7 +53,7 @@ export function pdfAssets() {
     },
     writeBundle() {
       if (!outDir) return;
-      for (const dir of ['cmaps', 'standard_fonts']) fs.cpSync(path.join(pdfjsDir(), dir), path.join(outDir, 'pdfjs', dir), { recursive: true });
+      for (const dir of ['cmaps', 'standard_fonts', 'wasm', 'iccs']) fs.cpSync(path.join(pdfjsDir(), dir), path.join(outDir, 'pdfjs', dir), { recursive: true });
     },
   };
 }

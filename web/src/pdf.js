@@ -8,13 +8,18 @@ import { api } from './api.js';
 import { openCache } from './pdfCache.js';
 
 const BASE = import.meta.env.BASE_URL;
-// Fonts and character maps some PDFs need (copied next to the app by pdfAssets() in vite.config.js).
+// Fonts and character maps some PDFs need, the image decoders for JPEG 2000 pictures (wasm/: openjpeg)
+// and the colour profiles (iccs/), all copied next to the app by pdfAssets() in vite.config.js. Without
+// wasmUrl pdf.js can't decode JPEG 2000 and draws those pictures as empty grey boxes (exports from
+// Photoshop/InDesign often use it).
 // disableAutoFetch + disableStream: read only the parts of the file that the pages being shown
 // need (HTTP range requests), never the rest of a big file in the background.
 export const PDF_OPTIONS = {
   cMapUrl: BASE + 'pdfjs/cmaps/',
   cMapPacked: true,
   standardFontDataUrl: BASE + 'pdfjs/standard_fonts/',
+  wasmUrl: BASE + 'pdfjs/wasm/',
+  iccUrl: BASE + 'pdfjs/iccs/',
   disableAutoFetch: true,
   disableStream: true,
 };
