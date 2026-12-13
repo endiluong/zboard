@@ -73,7 +73,8 @@ module.exports = function registerImport(z) {
       const stat = fs.statSync(p, { throwIfNoEntry: false });
       if (!stat) continue;
       if (stat.isDirectory()) node.boards.push(scan(p, warnings));
-      else if (!stat.isFile() || !stat.size) continue;
+      else if (!stat.isFile()) continue;
+      else if (!stat.size) warnings.push(`${p}: empty file, left out`);
       else if (NOTE_FILE.test(e.name)) node.notes.push(p);
       else node.files.push({ path: p, name: e.name, size: stat.size });
     }
@@ -84,6 +85,7 @@ module.exports = function registerImport(z) {
 
   // ---- uploading ----
   let sending = null; // the upload on its way, removed again if the import is stopped (Ctrl-C)
+  let stopped = false; // Ctrl-C in the zboard shell: finish the current piece, then stop
   async function dropSending() {
     const id = sending;
     sending = null;
@@ -98,6 +100,7 @@ module.exports = function registerImport(z) {
     try {
       const buf = Buffer.alloc(upload.piece_size);
       for (let n = 0; n < upload.pieces; n++) {
+        if (stopped) throw new ZError('Stopped.');
         const len = fs.readSync(fd, buf, 0, upload.piece_size, n * upload.piece_size);
         const piece = buf.subarray(0, len);
         const sha = crypto.createHash('sha256').update(piece).digest('hex');
@@ -182,7 +185,14 @@ module.exports = function registerImport(z) {
 
     // The post: link cards, then its note, down the left; files in a grid to the right.
     const notes = cards.filter((c) => c.type === 'note').map((c) => c.data?.html || '');
-    const urls = new Set(cards.filter((c) => c.type === 'link').map((c) => c.data?.url));
+    const href = (u) => {
+      try {
+        return new URL(u).href;
+      } catch {
+        return u;
+      }
+    };
+    const urls = new Set(cards.filter((c) => c.type === 'link').map((c) => href(c.data?.url)));
     const textCards = [];
     const links = [...(node.post?.url ? [{ url: node.post.url, title: node.title }] : []), ...(node.post?.links || [])];
     for (const l of links) {
@@ -200,14 +210,17 @@ module.exports = function registerImport(z) {
     const have = new Set(
       cards.filter((c) => (c.type === 'image' || c.type === 'file') && files[c.data?.fileId]).map((c) => fileKey(files[c.data.fileId].name, files[c.data.fileId].size))
     );
-    const todo = node.files.filter((f) => !have.has(fileKey(f.name, f.size)));
-    out.skipped += node.files.length - todo.length;
+    const tooBig = node.files.filter((f) => !have.has(fileKey(f.name, f.size)) && opts.maxBytes && f.size > opts.maxBytes);
+    const todo = node.files.filter((f) => !have.has(fileKey(f.name, f.size)) && !tooBig.includes(f));
+    out.skipped += node.files.length - todo.length - tooBig.length;
+    out.tooBig.push(...tooBig);
 
     const what = [];
     if (fresh) what.push(plural(fresh, 'board'));
     if (textCards.length) what.push(plural(textCards.length, 'note/link card'));
     if (todo.length) what.push(`${plural(todo.length, 'file')} (${size(todo.reduce((s, f) => s + f.size, 0))})`);
-    if (node.files.length > todo.length) what.push(dim(`${node.files.length - todo.length} already here`));
+    if (node.files.length > todo.length + tooBig.length) what.push(dim(`${node.files.length - todo.length - tooBig.length} already here`));
+    if (tooBig.length) what.push(red(`${tooBig.length} over the upload limit`));
     say(`${pad}${bold(node.title)}${boardId ? '' : dim(' (new)')}${what.length ? ': ' + what.join(', ') : dim(': nothing new')}`);
 
     let y = floor;
@@ -224,7 +237,9 @@ module.exports = function registerImport(z) {
     }
     const left = textCards.length ? 40 + 320 + 40 : 40;
     const colY = Array(MEDIA_COLS).fill(floor);
+    for (const f of tooBig) say(`${pad}  ${red('✗')} ${f.name} ${dim(size(f.size))}: larger than the server's upload limit (MAX_UPLOAD_MB)`);
     for (const f of todo) {
+      if (stopped) break;
       if (dry) {
         say(`${pad}  ${dim('+')} ${f.name} ${dim(size(f.size))}`);
         out.cards++;
@@ -235,6 +250,7 @@ module.exports = function registerImport(z) {
       try {
         file = await uploadFile(f, boardId, tty ? (p) => process.stderr.write(`\r${pad}  ${short(f.name, 50)} ${Math.round(p * 100)}%  `) : null);
       } catch (e) {
+        if (stopped) break;
         say(`${tty ? '\r\x1b[K' : ''}${pad}  ${red('✗')} ${f.name}: ${e.message}`);
         out.failed.push(f.path);
         continue;
@@ -249,7 +265,7 @@ module.exports = function registerImport(z) {
       say(`${tty ? '\r\x1b[K' : ''}${pad}  ${green('✓')} ${f.name} ${dim(size(f.size))}`);
     }
 
-    for (const s of subs) await importInto(s.node, s.card.data?.boardId || null, opts, out, depth + 1);
+    for (const s of subs) if (!stopped) await importInto(s.node, s.card.data?.boardId || null, opts, out, depth + 1);
   }
 
   function localPath(p) {
@@ -268,7 +284,7 @@ module.exports = function registerImport(z) {
       else if (args[i] === '--no-previews') opts.previews = false;
       else if (args[i] === '--into') {
         const rest = [];
-        while (i + 1 < args.length && !args[i + 1].startsWith('--')) rest.push(args[++i]);
+        while (i + 1 < args.length && !args[i + 1].startsWith('--') && args[i + 1] !== '-n') rest.push(args[++i]);
         into = rest.join(' ');
       } else words.push(args[i]);
     }
@@ -280,15 +296,25 @@ module.exports = function registerImport(z) {
     const tree = scan(path.resolve(dir), warnings);
     for (const w of warnings) say(yellow('! ') + w);
     const parent = into ? await resolveBoard(into) : state.board;
-    const out = { boards: 0, cards: 0, skipped: 0, bytes: 0, failed: [] };
+    const out = { boards: 0, cards: 0, skipped: 0, bytes: 0, failed: [], tooBig: [] };
+    opts.maxBytes = ((await api('GET', '/api/me').catch(() => ({}))).max_upload_mb || 0) * 1024 * 1024;
     say(`${opts.dryRun ? 'Would import' : 'Importing'} ${tree.dir} into ${await pathOf(parent)}`);
 
+    // Ctrl-C: from bash, remove the upload on its way and exit; in the zboard shell, stop after the
+    // current piece and go back to the prompt. The shell's readline is paused (raw mode) while a command
+    // runs, so the terminal is switched back to cooked mode to turn Ctrl-C into a signal again.
+    stopped = false;
     const stop = () => {
+      if (state.interactive) {
+        stopped = true;
+        return;
+      }
       process.stderr.write('\nStopped.\n');
       dropSending().finally(() => process.exit(130));
     };
-    process.once('SIGINT', stop);
-    state.rl?.once('SIGINT', stop);
+    const raw = process.stdin.isTTY && process.stdin.isRaw;
+    if (raw) process.stdin.setRawMode(false);
+    process.on('SIGINT', stop);
     try {
       // The folder itself is a board on the target board.
       const list = await listing(parent);
@@ -298,7 +324,7 @@ module.exports = function registerImport(z) {
       await importInto(tree, card.data?.boardId || null, opts, out, 0);
     } finally {
       process.removeListener('SIGINT', stop);
-      state.rl?.removeListener('SIGINT', stop);
+      if (raw) process.stdin.setRawMode(true);
       state.boards = null;
     }
     const sum = `${plural(out.boards, 'board')}, ${plural(out.cards, 'card')}`;
@@ -307,6 +333,8 @@ module.exports = function registerImport(z) {
         ? `Would add ${sum}. Nothing was changed.`
         : `Added ${sum}${out.bytes ? ` (${size(out.bytes)} uploaded)` : ''}${out.skipped ? `, ${plural(out.skipped, 'file')} already there` : ''}.`
     );
+    if (stopped) throw new ZError(`Stopped. ${dim('Run the same import again to finish.')}`);
+    if (out.tooBig.length) say(yellow('! ') + `${plural(out.tooBig.length, 'file')} over the upload limit left out; raise MAX_UPLOAD_MB in the server's .env to add them.`);
     if (out.failed.length) throw new ZError(`${plural(out.failed.length, 'file')} failed; run the same import again to retry them.`);
   });
 };

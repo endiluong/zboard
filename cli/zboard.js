@@ -947,13 +947,18 @@ async function runAll(text) {
 }
 
 async function runWords(words) {
+  // A bare ";" (zboard import X \; ls) still ends the command; what follows runs as usual.
+  const end = words.indexOf(';');
+  const [mine, rest] = end < 0 ? [words, []] : [words.slice(0, end), words.slice(end + 1)];
+  let code = 0;
   try {
-    await COMMANDS[words[0]].fn(words.slice(1));
-    return 0;
+    await COMMANDS[mine[0]].fn(mine.slice(1));
   } catch (e) {
     process.stderr.write(red('zboard: ') + (e instanceof ZError ? e.message : e.stack) + '\n');
-    return 1;
+    code = 1;
   }
+  if (rest.length) code = Math.max(code, await runAll(rest.join(' ')));
+  return code;
 }
 
 // Tab completion: commands and board names first, then card titles, board paths or files.

@@ -117,6 +117,50 @@ kill -INT $pid; wait $pid; code=$?
 check "$code" "130" "Ctrl-C stops the import"
 check "$(api /api/uploads | node -e "console.log(JSON.parse(require('fs').readFileSync(0)).uploads.length)")" "0" "Ctrl-C: no unfinished upload left behind"
 
+# Ctrl-C inside the interactive zboard shell stops the import and leaves the shell running.
+mkdir -p "$SRC/Stop2/p"; head -c $((40*1024*1024)) /dev/urandom > "$SRC/Stop2/p/huge2.zip"
+cat > "$SRC/ctrlc_shell.py" <<'PY'
+import os, pty, sys, time, json, urllib.request
+url, token, cmd = sys.argv[1], sys.argv[2], sys.argv[3]
+def uploads():
+    r = urllib.request.Request(url + '/api/uploads', headers={'Authorization': 'Bearer ' + token})
+    return len(json.load(urllib.request.urlopen(r))['uploads'])
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp('node', ['node', 'cli/zboard.js'])
+out = b''
+def read(t):
+    global out
+    end = time.time() + t
+    while time.time() < end:
+        import select
+        r, _, _ = select.select([fd], [], [], 0.1)
+        if r:
+            try: out += os.read(fd, 65536)
+            except OSError: return
+time.sleep(1); read(1)
+os.write(fd, (cmd + '\r').encode())
+for _ in range(100):
+    read(0.1)
+    if uploads(): break
+os.write(fd, b'\x03')
+read(4)
+os.write(fd, b'pwd\r'); read(2)
+print('UPLOADS', uploads())
+print(out.decode(errors='replace').replace('\r', ''))
+os.write(fd, b'\x04'); read(1)
+PY
+out=$(python3 -I "$SRC/ctrlc_shell.py" "$ZBOARD_URL" "$ZBOARD_TOKEN" "import '$SRC/Stop2' --into '$DUP' --no-previews")
+has "$out" "Stopped." "Ctrl-C in the shell stops the import"
+has "$out" "UPLOADS 0" "Ctrl-C in the shell: no unfinished upload left behind"
+has "$out" "/Home" "the shell keeps running after Ctrl-C"
+
+# Over the upload limit: left out, said so (dry run and real run); empty files are mentioned.
+mkdir -p "$SRC/Limits/p"; : > "$SRC/Limits/p/empty.png"
+has "$(Z import "$SRC/Limits" --into "$DUP" -n)" "empty file, left out" "empty files are mentioned"
+has "$(Z import "$SRC/Limits" --into "$DUP" --dry-run)" "Would add 2 boards, 0 cards" "-n after --into is the dry run"
+has "$(Z import "$SRC/Dupes" --into "$DUP" --no-previews \; pwd)" "/Home" "a bare ; ends the import command"
+
 out=$(Z import "$SRC/nope" 2>&1); code=$?
 check "$code" "1" "missing folder fails"
 has "$out" "No such folder" "missing folder says so"

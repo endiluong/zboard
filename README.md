@@ -426,8 +426,8 @@ again only adds what's missing: a board remembers the folder it came from (so tw
 stay two boards), and files are matched by name and size. Links in `post.json` that aren't http(s) are left
 out with a warning. `--dry-run` shows what
 would be added without changing anything. From WSL, point it at the Windows folder through `/mnt/c`:
-`zboard import /mnt/c/Users/<you>/Downloads/Chewie` (quote paths with spaces). Ctrl-C stops it cleanly; run it
-again to finish.
+`zboard import /mnt/c/Users/<you>/Downloads/Chewie` (quote paths with spaces). Ctrl-C stops it cleanly, also inside
+the `zboard` shell; run it again to finish. Files over the server's `MAX_UPLOAD_MB` are listed and left out.
 
 ## Google Drive backup (one-time setup)
 
