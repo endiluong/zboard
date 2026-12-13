@@ -1,5 +1,5 @@
 import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { DEFAULT_W, hostOf, sanitize, uid } from './util.js';
+import { DEFAULT_W, cardFileId, hostOf, sanitize, uid } from './util.js';
 import { Icon } from './icons.jsx';
 import { CoverTile } from './Cover.jsx';
 import { strokePath } from './ink.js';
@@ -457,11 +457,36 @@ function VideoBody({ card, video, lowRes }) {
   );
 }
 
-function BoardBody({ card, editing, actions }) {
+// The board's picture cover, drawn like a picture card, with the number of cards inside in the corner.
+function BoardPicture({ card, file, actions, lowRes }) {
   const child = card.child;
+  const fileId = child.cover.fileId;
+  useEffect(() => {
+    if (fileId && !file) actions.ensureFile(fileId);
+  }, [fileId, file, actions]);
+  const ratio = file?.width && file?.height ? `${file.width} / ${file.height}` : '4 / 3';
   return (
-    <div className="board-body">
-      <CoverTile cover={child?.cover?.bg || !isHex(card.color) ? child?.cover : { ...(child?.cover || {}), bg: card.color }} fallback={<Icon name="board" size={28} />} />
+    <div className="img-wrap board-picture" style={{ aspectRatio: ratio, backgroundColor: !file?.alpha && file?.color ? file.color : undefined }}>
+      <SafeImg src={`/files/${fileId}/${sizeName(lowRes)}`} alt="" draggable={false} loading="lazy" decoding="async" />
+      <div className="board-badge" aria-label={`${child.count} card${child.count === 1 ? '' : 's'}`}>
+        <Icon name="files" size={13} />
+        <span>{child.count}</span>
+      </div>
+    </div>
+  );
+}
+
+function BoardBody({ card, editing, actions, file, lowRes, inColumn }) {
+  const child = card.child;
+  // A picture cover fills the card on the board; in a column it is the small tile, like any cover.
+  const picture = !inColumn && child?.cover?.kind === 'image' && !!child.cover.fileId;
+  return (
+    <div className={picture ? 'board-body has-picture' : 'board-body'}>
+      {picture ? (
+        <BoardPicture card={card} file={file} actions={actions} lowRes={lowRes} />
+      ) : (
+        <CoverTile cover={child?.cover?.bg || !isHex(card.color) ? child?.cover : { ...(child?.cover || {}), bg: card.color }} fallback={<Icon name="board" size={28} />} />
+      )}
       {editing ? (
         <input
           className="board-title-input"
@@ -477,7 +502,7 @@ function BoardBody({ card, editing, actions }) {
       ) : (
         <div className="board-title">{child?.title || 'Untitled'}</div>
       )}
-      <div className="board-count">{child ? `${child.count} card${child.count === 1 ? '' : 's'}` : ''}</div>
+      {!picture && <div className="board-count">{child ? `${child.count} card${child.count === 1 ? '' : 's'}` : ''}</div>}
     </div>
   );
 }
@@ -512,7 +537,7 @@ function ColumnBody({ card, editing, kids, sel, editingId, files, actions, dropI
               inColumn
               selected={sel.has(k.id)}
               editing={editingId === k.id}
-              file={files[k.data.fileId]}
+              file={files[cardFileId(k)]}
               actions={actions}
               dragging={dragIds.has(k.id)}
               cut={cutIds?.has(k.id)}

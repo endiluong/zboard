@@ -8,6 +8,7 @@ const PATHS = {
   link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
   image: 'M3 5h18v14H3z M3 16l5-5 4 4 3-3 6 6 M15.5 9.5a1.5 1.5 0 1 0 0-.01',
   board: 'M3 4h18v16H3z M3 9h18 M9 9v11',
+  files: 'M8 3h7l4 4v11H8z M15 3v4h4 M5 7v14h11',
   column: 'M4 3h7v18H4z M13 3h7v11h-7z',
   trash: 'M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v6 M14 11v6',
   copy: 'M8 8h12v12H8z M16 8V4H4v12h4',

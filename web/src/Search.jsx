@@ -27,7 +27,10 @@ function Status({ answer, onRetry }) {
   return answer.error ? <li className="sr-empty">Searching…</li> : null;
 }
 
-export default function Search({ initial, onClose }) {
+// Search looks top-down from the board you are on: it and every board under it. From Home, everything.
+export default function Search({ initial, boardId, boardTitle, onClose }) {
+  const within = boardId && boardId !== 'root' ? boardId : null;
+  const inParam = within ? `&in=${encodeURIComponent(within)}` : '';
   const [q, setQ] = useState(initial?.tag ? '#' + initial.tag : initial?.q || '');
   const [tags, setTags] = useState([]);
   const [active, setActive] = useState(0);
@@ -42,10 +45,10 @@ export default function Search({ initial, onClose }) {
   const results = answer.results;
 
   useEffect(() => {
-    api('GET', '/api/tags')
+    api('GET', `/api/tags${within ? `?in=${encodeURIComponent(within)}` : ''}`)
       .then((r) => setTags(r.tags))
       .catch(() => {});
-  }, []);
+  }, [within]);
 
   const tagOnly = /^#[\p{L}\p{N}_-]+$/u.test(q.trim()) ? q.trim().slice(1) : null;
   useEffect(() => {
@@ -59,7 +62,7 @@ export default function Search({ initial, onClose }) {
     retrying.current = false;
     const t = setTimeout(async () => {
       setAnswer((a) => ({ ...a, query, status: 'loading', error: a.query === query ? a.error : null }));
-      const url = tagOnly ? `/api/search?tag=${encodeURIComponent(tagOnly)}` : `/api/search?q=${encodeURIComponent(query)}`;
+      const url = (tagOnly ? `/api/search?tag=${encodeURIComponent(tagOnly)}` : `/api/search?q=${encodeURIComponent(query)}`) + inParam;
       const started = Date.now();
       let results, error;
       try {
@@ -83,7 +86,7 @@ export default function Search({ initial, onClose }) {
       alive = false;
       clearTimeout(t);
     };
-  }, [q, tagOnly, attempt]);
+  }, [q, tagOnly, attempt, inParam]);
 
   useEffect(() => {
     listRef.current?.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
@@ -125,12 +128,20 @@ export default function Search({ initial, onClose }) {
       <div className="search-panel" role="dialog" aria-label="Search">
         <div className="search-input-row">
           <Icon name="search" size={18} />
-          <input ref={inputRef} autoFocus placeholder="Search cards and boards, or #tag" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} aria-label="Search" />
+          <input ref={inputRef} autoFocus placeholder={within ? `Search in ${boardTitle || 'this board'}, or #tag` : 'Search cards and boards, or #tag'} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} aria-label="Search" />
           <kbd>Esc</kbd>
           <button className="search-cancel" onClick={onClose}>
             Cancel
           </button>
         </div>
+        {within && (
+          <div className="search-scope">
+            <Icon name="board" size={14} />
+            <span>
+              In <b>{boardTitle || 'this board'}</b> and the boards inside it. Search from Home to look everywhere.
+            </span>
+          </div>
+        )}
         {q.trim() ? (
           <ul className="search-results scrolls" ref={listRef}>
             {results.map((r, i) => (

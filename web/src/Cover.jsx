@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { api } from './api.js';
 
-// Board covers: an emoji or a few letters on a colour, or a two-colour pair (background + text).
+// Board covers: an emoji or a few letters on a colour, or a two-colour pair (background + text), or
+// one of the board's own pictures (kind 'image', drawn like a picture card: Cards.jsx, BoardPicture).
 export const COVER_ICONS = [
   '🎨', '🖌️', '🖍️', '✏️', '📐', '🧪', '🔥', '💧', '⚡', '🌿', '🍄', '🌋',
   '👹', '👺', '🧌', '🐉', '🐲', '💀', '🧟', '🧛', '🧙', '🧝', '🛡️', '⚔️',
@@ -44,6 +46,12 @@ export function initials(title) {
 export function CoverTile({ cover, fallback }) {
   const style = cover?.bg ? { background: cover.bg, color: cover.fg || inkFor(cover.bg) } : undefined;
   let inner = fallback;
+  if (cover?.kind === 'image' && cover.fileId)
+    return (
+      <div className="board-icon has-cover has-picture">
+        <img src={`/files/${cover.fileId}/micro`} alt="" draggable={false} />
+      </div>
+    );
   if (cover?.kind === 'icon' && cover.value) inner = <span className="cover-emoji">{cover.value}</span>;
   else if (cover?.kind === 'text' && cover.value) inner = <span className={`cover-text len-${Math.min(4, [...cover.value].length)}`}>{cover.value}</span>;
   return (
@@ -53,10 +61,41 @@ export function CoverTile({ cover, fallback }) {
   );
 }
 
-export default function CoverPicker({ cover, title, onChange, onClose }) {
-  const [tab, setTab] = useState(cover?.kind === 'text' ? 'text' : 'icon');
+// The pictures on a board (its picture cards, top to bottom), for the Picture tab.
+function usePictures(boardId, on) {
+  const [pics, setPics] = useState(null);
+  useEffect(() => {
+    if (!on || !boardId) return;
+    let live = true;
+    api('GET', `/api/boards/${encodeURIComponent(boardId)}?files=1`)
+      .then((r) => {
+        const files = r.files || {};
+        const seen = new Set();
+        const list = [];
+        for (const c of [...r.cards].sort((a, b) => a.y - b.y || a.x - b.x)) {
+          const f = c.type === 'image' && files[c.data?.fileId];
+          if (f && /^image\//.test(f.mime || '') && !seen.has(f.id)) seen.add(f.id) && list.push(f);
+        }
+        if (live) setPics(list);
+      })
+      .catch(() => live && setPics([]));
+    return () => {
+      live = false;
+    };
+  }, [boardId, on]);
+  return pics;
+}
+
+export default function CoverPicker({ boardId, cover, title, onChange, onClose }) {
+  const [tab, setTab] = useState(cover?.kind === 'text' ? 'text' : cover?.kind === 'image' ? 'image' : 'icon');
   const current = cover || { kind: null, value: '', bg: null, fg: null };
-  const set = (patch) => onChange({ ...current, ...patch });
+  // An icon, text or colour (set) replaces a picture cover; a picture is chosen whole (Picture tab).
+  const set = (patch) => {
+    const { fileId, ...next } = { ...current, ...patch };
+    if (next.kind === 'image') next.kind = null;
+    onChange(next);
+  };
+  const pics = usePictures(boardId, tab === 'image');
   const ini = initials(title);
   const suggestions = [...new Set([ini, ini.slice(0, 2), [...ini][0], String(title || '').trim().slice(0, 3).toUpperCase()].filter(Boolean))];
 
@@ -71,13 +110,36 @@ export default function CoverPicker({ cover, title, onChange, onClose }) {
           <button className={tab === 'text' ? 'on' : ''} onClick={() => setTab('text')}>
             Text
           </button>
+          <button className={tab === 'image' ? 'on' : ''} onClick={() => setTab('image')}>
+            Picture
+          </button>
         </div>
         <button className="cover-close" onClick={onClose} aria-label="Close">
           ×
         </button>
       </div>
 
-      {tab === 'icon' ? (
+      {tab === 'image' ? (
+        <div className="cover-pics">
+          {pics === null ? (
+            <div className="cover-note">Loading pictures…</div>
+          ) : pics.length ? (
+            pics.map((f) => (
+              <button
+                key={f.id}
+                className={current.kind === 'image' && current.fileId === f.id ? 'on' : ''}
+                onClick={() => onChange({ kind: 'image', value: '', fileId: f.id, bg: null, fg: null })}
+                aria-label={'Picture ' + (f.name || '')}
+                data-tip={f.name || undefined}
+              >
+                <img src={`/files/${f.id}/micro`} alt="" draggable={false} loading="lazy" />
+              </button>
+            ))
+          ) : (
+            <div className="cover-note">This board has no pictures yet. Add one inside it, then pick it here.</div>
+          )}
+        </div>
+      ) : tab === 'icon' ? (
         <>
           <div className="cover-icons">
             {COVER_ICONS.map((ic) => (
@@ -113,33 +175,37 @@ export default function CoverPicker({ cover, title, onChange, onClose }) {
         </>
       )}
 
-      <div className="cover-label">Colour</div>
-      <div className="cover-swatches">
-        {SOLIDS.map((bg) => (
-          <button key={bg} className={current.bg === bg && !current.fg ? 'swatch on' : 'swatch'} style={{ background: bg }} onClick={() => set({ bg, fg: null })} aria-label={'Colour ' + bg} />
-        ))}
-      </div>
-      <div className="cover-label">Colour pairs</div>
-      <div className="cover-swatches">
-        {PAIRS.map(([bg, fg]) => (
-          <button
-            key={bg + fg}
-            className={current.bg === bg && current.fg === fg ? 'swatch pair on' : 'swatch pair'}
-            onClick={() => set({ bg, fg })}
-            aria-label={`Colour pair ${bg} ${fg}`}
-          >
-            {/* Two triangles as vector shapes: one clean anti-aliased diagonal, where a hard-stop
-                angled gradient renders a stair-stepped edge. */}
-            <svg viewBox="0 0 2 2" preserveAspectRatio="none" aria-hidden="true">
-              <rect width="2" height="2" fill={bg} />
-              <polygon points="2,0 2,2 0,2" fill={fg} />
-            </svg>
-          </button>
-        ))}
-        <label className="swatch custom" data-tip="Custom colour" aria-label="Custom colour">
-          <input type="color" value={current.bg || '#4f7cf7'} onChange={(e) => set({ bg: e.target.value, fg: null })} />
-        </label>
-      </div>
+      {tab !== 'image' && (
+        <>
+          <div className="cover-label">Colour</div>
+          <div className="cover-swatches">
+            {SOLIDS.map((bg) => (
+              <button key={bg} className={current.bg === bg && !current.fg ? 'swatch on' : 'swatch'} style={{ background: bg }} onClick={() => set({ bg, fg: null })} aria-label={'Colour ' + bg} />
+            ))}
+          </div>
+          <div className="cover-label">Colour pairs</div>
+          <div className="cover-swatches">
+            {PAIRS.map(([bg, fg]) => (
+              <button
+                key={bg + fg}
+                className={current.bg === bg && current.fg === fg ? 'swatch pair on' : 'swatch pair'}
+                onClick={() => set({ bg, fg })}
+                aria-label={`Colour pair ${bg} ${fg}`}
+              >
+                {/* Two triangles as vector shapes: one clean anti-aliased diagonal, where a hard-stop
+                    angled gradient renders a stair-stepped edge. */}
+                <svg viewBox="0 0 2 2" preserveAspectRatio="none" aria-hidden="true">
+                  <rect width="2" height="2" fill={bg} />
+                  <polygon points="2,0 2,2 0,2" fill={fg} />
+                </svg>
+              </button>
+            ))}
+            <label className="swatch custom" data-tip="Custom colour" aria-label="Custom colour">
+              <input type="color" value={current.bg || '#4f7cf7'} onChange={(e) => set({ bg: e.target.value, fg: null })} />
+            </label>
+          </div>
+        </>
+      )}
       <button className="cover-reset" onClick={() => onChange(null)}>
         Reset to plain board
       </button>

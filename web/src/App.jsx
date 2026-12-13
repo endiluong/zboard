@@ -217,7 +217,7 @@ export default function App() {
         onCloseSaved={() => setSavedOpen(false)}
         onClipCount={onClipCount}
       />
-      {search && <Search initial={search} onClose={() => setSearch(null)} />}
+      {search && <Search initial={search} boardId={route.board} boardTitle={info.board?.title} onClose={() => setSearch(null)} />}
       {menu && <Menu boardId={route.board} boardTitle={info.board?.title} onClose={() => setMenu(false)} onLogout={logout} />}
     </div>
   );

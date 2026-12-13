@@ -29,7 +29,7 @@ const PREVIEW_FROM_MEMORY = 20 * 1024 * 1024;
 
 // The PDF reader and pdf.js load only when a PDF is opened.
 const PdfReader = lazy(() => import('./PdfReader.jsx'));
-import { COLORS, DEFAULT_W, byId, clamp, htmlText, isImageFile, isUrl, sortBetween, textToHtml, uid } from './util.js';
+import { COLORS, DEFAULT_W, byId, cardFileId, clamp, htmlText, isImageFile, isUrl, sortBetween, textToHtml, uid } from './util.js';
 
 const MIN_S = 0.1;
 const MAX_S = 4;
@@ -935,14 +935,24 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         for (const c of Object.values(p)) if (c.child?.id === childId) n[c.id] = { ...c, child: { ...c.child, cover } };
         return n;
       });
-      if (record) pushUndo(() => setCover(cardId, before, { record: false }));
+      // A picture cover needs room: a board card still at its small default size grows to a picture
+      // card's width (undo puts it back).
+      const card = S.current.cards[cardId];
+      const w = card.w || DEFAULT_W.board;
+      const grow = cover?.kind === 'image' && before?.kind !== 'image' && !card.column_id && w <= DEFAULT_W.board;
+      if (grow) patchCards([{ id: cardId, w: DEFAULT_W.image }]);
+      if (record)
+        pushUndo(() => {
+          setCover(cardId, before, { record: false });
+          if (grow && S.current.cards[cardId]) patchCards([{ id: cardId, w }]);
+        });
       try {
         await api('PATCH', `/api/boards/${childId}`, { data: { cover } });
       } catch (e) {
         notify(e);
       }
     },
-    [pushUndo, notify]
+    [pushUndo, notify, patchCards]
   );
 
   const actions = useMemo(
@@ -2243,7 +2253,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
             live={liveIds.has(c.id)}
             cut={cutIds.has(c.id)}
             actions={actions}
-            file={files[c.data.fileId]}
+            file={files[cardFileId(c)]}
             lowRes={lowRes}
             lowResNow={lowResNow}
             settledS={settledS}
@@ -2702,7 +2712,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
 
         {coverCard && (
           <div className="cover-anchor" style={{ left: coverAt.x, top: coverAt.y }}>
-            <CoverPicker key={coverCard.id} cover={coverCard.child?.cover} title={coverCard.child?.title} onChange={(cv) => setCover(coverCard.id, cv)} onClose={() => setCoverFor(null)} />
+            <CoverPicker key={coverCard.id} boardId={coverCard.child.id} cover={coverCard.child?.cover} title={coverCard.child?.title} onChange={(cv) => setCover(coverCard.id, cv)} onClose={() => setCoverFor(null)} />
           </div>
         )}
 

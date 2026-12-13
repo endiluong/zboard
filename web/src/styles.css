@@ -1507,6 +1507,19 @@ kbd {
     padding-bottom: env(safe-area-inset-bottom);
   }
 }
+.search-scope {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  font-size: 12px;
+  color: var(--ink-2);
+  border-bottom: 1px solid var(--line);
+}
+.search-scope b {
+  color: var(--ink);
+  font-weight: 600;
+}
 .search-input-row {
   display: flex;
   align-items: center;
@@ -2220,6 +2233,89 @@ kbd {
 .cover-text.len-4 { font-size: 0.5em; }
 .board-title {
   cursor: text;
+}
+/* A picture cover: the board card looks like a picture card, its title under the picture and the
+   number of cards inside in a badge on the picture's bottom-left corner (Cards.jsx, BoardPicture). */
+.card-board:has(> .board-body.has-picture) {
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  text-align: left;
+}
+.board-body.has-picture {
+  padding: 0;
+}
+.board-picture {
+  position: relative;
+}
+.board-body.has-picture .board-title,
+.board-body.has-picture .board-title-input {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.board-body.has-picture .board-title-input {
+  width: calc(100% - 12px);
+  margin: 4px 6px;
+  padding: 4px 6px;
+  text-align: left;
+}
+.board-badge {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: rgba(17, 24, 39, 0.68);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  pointer-events: none;
+}
+[data-drop-board].card[data-drop-into] .board-picture {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+.board-icon.has-picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.cover-pics {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  max-height: 200px;
+  overflow-y: auto;
+  margin-bottom: 8px;
+}
+.cover-pics button {
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  aspect-ratio: 1;
+  overflow: hidden;
+  background: var(--c-grey);
+  cursor: pointer;
+}
+.cover-pics button.on {
+  border-color: var(--accent);
+}
+.cover-pics img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.cover-note {
+  grid-column: 1 / -1;
+  color: var(--ink-2);
+  font-size: 13px;
+  padding: 8px 0;
 }
 .cover-anchor {
   position: absolute;

@@ -6,6 +6,8 @@
 // Running it again adds only what's missing. A board made by an import remembers the folder it came from
 // (importKey on its card), so two folders with the same title (two posts called "WIP") stay two boards.
 // Files are matched by name and size. --dry-run walks the same code without writing anything.
+// A board that has pictures and has never had a cover gets one: its cover.* picture, else its first one
+// (--no-cover leaves covers alone). A cover chosen or reset in the app is never changed.
 'use strict';
 
 const fs = require('fs');
@@ -155,6 +157,19 @@ module.exports = function registerImport(z) {
     return { card: await create({ type: 'board', title: node.title, data: { importKey: node.key } }), isNew: true };
   }
 
+  // The picture a folder's board shows as its cover: cover.jpg/png/... else the first picture, by name.
+  // Returns { name, file } (file: its picture card's file on the board; none yet in a dry run), or null.
+  function coverPick(node, cards, files) {
+    const onBoard = new Map();
+    for (const c of cards) {
+      const f = c.type === 'image' && files[c.data?.fileId];
+      if (f && /^image\//.test(f.mime || '') && !onBoard.has(fileKey(f.name, f.size))) onBoard.set(fileKey(f.name, f.size), f);
+    }
+    const pics = node.files.filter((f) => /^image\//.test(mimeOf(f.name)) && (!cards.length || onBoard.has(fileKey(f.name, f.size))));
+    const pick = pics.find((f) => /^cover\.[^.]+$/i.test(f.name)) || pics[0];
+    return pick ? { name: pick.name, file: onBoard.get(fileKey(pick.name, pick.size)) || null } : null;
+  }
+
   // Adds what's missing from one folder to one board (boardId null: a board a dry run would have made).
   async function importInto(node, boardId, opts, out, depth) {
     const pad = '  '.repeat(depth + 1);
@@ -265,6 +280,20 @@ module.exports = function registerImport(z) {
       say(`${tty ? '\r\x1b[K' : ''}${pad}  ${green('✓')} ${f.name} ${dim(size(f.size))}`);
     }
 
+    if (opts.covers && !stopped && !(list.board?.data && 'cover' in list.board.data)) {
+      const pic = coverPick(node, dry ? [] : cards, files);
+      if (pic && dry) say(`${pad}  ${dim('cover:')} ${pic.name}`);
+      else if (pic?.file) {
+        try {
+          await api('PATCH', `/api/boards/${encodeURIComponent(boardId)}`, { data: { cover: { kind: 'image', fileId: pic.file.id } } });
+          out.covers++;
+          say(`${pad}  ${green('✓')} cover: ${pic.name}`);
+        } catch (e) {
+          say(`${pad}  ${red('✗')} cover ${pic.name}: ${e.message}`);
+        }
+      }
+    }
+
     for (const s of subs) if (!stopped) await importInto(s.node, s.card.data?.boardId || null, opts, out, depth + 1);
   }
 
@@ -274,14 +303,15 @@ module.exports = function registerImport(z) {
     return p;
   }
 
-  const USAGE = 'import <folder> [--into <board>] [--dry-run] [--no-previews]';
+  const USAGE = 'import <folder> [--into <board>] [--dry-run] [--no-previews] [--no-cover]';
   command('import', `${USAGE}   folder tree → boards and cards`, async (args) => {
-    const opts = { dryRun: false, previews: true };
+    const opts = { dryRun: false, previews: true, covers: true };
     let into = null;
     const words = [];
     for (let i = 0; i < args.length; i++) {
       if (args[i] === '--dry-run' || args[i] === '-n') opts.dryRun = true;
       else if (args[i] === '--no-previews') opts.previews = false;
+      else if (args[i] === '--no-cover') opts.covers = false;
       else if (args[i] === '--into') {
         const rest = [];
         while (i + 1 < args.length && !args[i + 1].startsWith('--') && args[i + 1] !== '-n') rest.push(args[++i]);
@@ -295,7 +325,7 @@ module.exports = function registerImport(z) {
     // Ctrl-C: from bash, remove the upload on its way and exit; in the zboard shell, stop after the
     // current piece and go back to the prompt. The shell's readline is paused (raw mode) while a command
     // runs, so the terminal is switched back to cooked mode to turn Ctrl-C into a signal again.
-    const out = { boards: 0, cards: 0, skipped: 0, bytes: 0, failed: [], tooBig: [] };
+    const out = { boards: 0, cards: 0, covers: 0, skipped: 0, bytes: 0, failed: [], tooBig: [] };
     stopped = false;
     const stop = () => {
       if (state.interactive) {
@@ -332,7 +362,7 @@ module.exports = function registerImport(z) {
     say(
       opts.dryRun
         ? `Would add ${sum}. Nothing was changed.`
-        : `Added ${sum}${out.bytes ? ` (${size(out.bytes)} uploaded)` : ''}${out.skipped ? `, ${plural(out.skipped, 'file')} already there` : ''}.`
+        : `Added ${sum}${out.bytes ? ` (${size(out.bytes)} uploaded)` : ''}${out.covers ? `, ${plural(out.covers, 'cover')}` : ''}${out.skipped ? `, ${plural(out.skipped, 'file')} already there` : ''}.`
     );
     if (stopped) throw new ZError(`Stopped. ${dim('Run the same import again to finish.')}`);
     if (out.tooBig.length) say(yellow('! ') + `${plural(out.tooBig.length, 'file')} over the upload limit left out; raise MAX_UPLOAD_MB in the server's .env to add them.`);

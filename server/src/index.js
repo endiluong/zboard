@@ -667,10 +667,12 @@ app.get('/api/extension.zip', (req, res) => {
 
 // ---- search and tags ----
 app.get('/api/search', (req, res) => {
-  if (req.query.tag) return res.json({ results: store.byTag(String(req.query.tag)) });
-  res.json({ results: store.search(String(req.query.q || '')) });
+  // in: the board searched from (it and every board under it); left out, everything.
+  const within = typeof req.query.in === 'string' ? req.query.in : null;
+  if (req.query.tag) return res.json({ results: store.byTag(String(req.query.tag), within) });
+  res.json({ results: store.search(String(req.query.q || ''), within) });
 });
-app.get('/api/tags', (req, res) => res.json({ tags: store.listTags() }));
+app.get('/api/tags', (req, res) => res.json({ tags: store.listTags(typeof req.query.in === 'string' ? req.query.in : null) }));
 app.get('/api/labels', (req, res) => res.json({ labels: store.listLabels() }));
 
 // ---- stats, backups, export ----

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { strokePath } from './ink.js';
 import { stackOrder } from './stack.js';
+import { cardFileId } from './util.js';
 
 // Far out (cards only a few dozen pixels wide) Chrome repaints every image on every pan frame,
 // whatever we do with layers: ~34 ms a frame with 1,500 images. So the board is drawn once into
@@ -61,7 +62,7 @@ export default function FarSnapshot({ active, scale, worldRef, rects, cards, fil
       const g = cv.getContext('2d');
       g.setTransform(k, 0, 0, k, -x1 * k, -y1 * k);
       for (const { el, r, c } of items) {
-        const file = files[c.data?.fileId];
+        const file = files[cardFileId(c)];
         if (c.type === 'drawing') {
           const s = r.w / (c.data.vw || 1);
           g.save();
@@ -74,7 +75,9 @@ export default function FarSnapshot({ active, scale, worldRef, rects, cards, fil
           g.restore();
           continue;
         }
-        if (c.type === 'board') {
+        // A board with a picture cover is painted like a picture card (below).
+        const boardPicture = c.type === 'board' && el.querySelector('.board-picture img');
+        if (c.type === 'board' && !boardPicture) {
           const tile = el.querySelector('.board-icon');
           const tr = tile && { x: r.x + tile.offsetLeft, y: r.y + tile.offsetTop, w: tile.offsetWidth, h: tile.offsetHeight };
           g.fillStyle = c.child?.cover?.bg || (HEXC.test(c.color || '') ? c.color : CARD_BG[c.color ?? 'null']) || '#ffffff';
@@ -97,7 +100,7 @@ export default function FarSnapshot({ active, scale, worldRef, rects, cards, fil
           g.fillRect(r.x, r.y, r.w, sw ? sw.offsetHeight : r.h * 0.7);
           continue;
         }
-        const img = el.querySelector(c.type === 'image' || c.type === 'file' ? '.img-wrap img' : '.link-img, .video-frame img');
+        const img = el.querySelector(c.type === 'image' || c.type === 'file' || boardPicture ? '.img-wrap img' : '.link-img, .video-frame img');
         const wrap = img?.closest('.img-wrap, .video-frame') || img;
         if (!img || !wrap) continue;
         const wx = r.x + (wrap.offsetParent === el ? wrap.offsetLeft : 0);
