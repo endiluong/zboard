@@ -6,6 +6,7 @@ Each board has a Saved items panel: pictures, links and text clipped from the we
 
 - `saved.panel`: panel opens, shows items as tiles
 - `saved.autoopen`: opens by itself once per visit when the board has items
+- `saved.badge`: the top-bar badge counts this board's items; on Home (root) it counts every saved item and the panel starts on All boards (PR #40). Deleting a board removes its items from the count live; undo brings them back.
 - `saved.drag`: drag (or, on a phone, hold and drag) an item onto the board
 
 ## How to get to it (user POV)

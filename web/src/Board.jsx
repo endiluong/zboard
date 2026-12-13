@@ -270,8 +270,12 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       .catch(() => {});
   }, []);
   useEffect(loadClips, [loadClips]);
-  const clipCount = clips.filter((c) => c.board_id === boardId).length;
-  useEffect(() => onClipCount?.(clipCount), [clipCount, onClipCount]);
+  // Home looks at the whole inbox: its badge counts every saved item and its panel starts on All boards.
+  // Other boards count their own. Opening by itself always goes by this board's own items.
+  const savedScope = boardId === 'root' ? 'all' : 'board';
+  const ownClipCount = clips.filter((c) => c.board_id === boardId).length;
+  const clipCount = savedScope === 'all' ? clips.length : ownClipCount;
+  useEffect(() => onClipCount?.(clipCount, ownClipCount), [clipCount, ownClipCount, onClipCount]);
 
   // A search result on this same board only changes ?focus=.
   useEffect(() => {
@@ -2733,6 +2737,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         <SavedPanel
           clips={clips}
           boardId={boardId}
+          initialScope={savedScope}
           boardTitles={Object.fromEntries(boardList.map((b) => [b.id, b.title]))}
           onPlace={(id) => {
             const c = centerWorld();
