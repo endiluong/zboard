@@ -98,7 +98,7 @@ jobs:
           ZEVIEW_WORK: ${{ runner.temp }}/zeview-work
         run: |
           if [ -n "$OAUTH" ]; then export CLAUDE_CODE_OAUTH_TOKEN="$OAUTH"; else export ANTHROPIC_API_KEY="$API_KEY"; fi
-          note="You are running unattended in GitHub Actions on a throwaway runner (CI=true). Nobody can answer questions: where a skill says to ask the user, take the safe choice, skip that step and say so in the evidence pack. Everything the run needs is installed; never use sudo or install system packages. Follow the On CI section of .zeview/verify.md. Never approve or merge."
+          note="You are running unattended in GitHub Actions on a throwaway runner (CI=true). Nobody can answer questions: where a skill says to ask the user, take the safe choice, skip that step and say so in the evidence pack. Everything the run needs is installed; never use sudo or install system packages. Follow the On CI section of .zeview/verify.md: for a UI change, take screenshots and upload them to the zeview-evidence branch as .zeview/profile.md says, and never edit the PR body outside the zeview:evidence markers. Never approve or merge."
           claude -p "/zeview:review $PR" \
             --plugin-dir "$GITHUB_WORKSPACE/zeview-plugin" \
             --permission-mode bypassPermissions \
