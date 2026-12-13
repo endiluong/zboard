@@ -62,3 +62,6 @@ export function sortBetween(a, b) {
 }
 
 export const isImageFile = (f) => f.type?.startsWith('image/') || /\.(heic|heif|avif)$/i.test(f.name || '');
+
+// The file a card shows: a picture or file card's own, or the picture a board card uses as its cover.
+export const cardFileId = (c) => c.data?.fileId || (c.type === 'board' && c.child?.cover?.kind === 'image' ? c.child.cover.fileId : undefined);

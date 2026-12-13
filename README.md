@@ -57,7 +57,9 @@
 ## 👀 A quick tour
 
 ### Your boards, at a glance
-Each board gets an icon or emoji cover and shows how many cards it holds. Click one to go inside.
+Each board gets an icon, text or picture cover and shows how many cards it holds. A picture cover (one of the
+board's own pictures, from Cover → Picture) makes the board card look like a picture card, with the card count
+in its corner. Click one to go inside.
 
 <img src="docs/screenshots/desktop-home.jpg" alt="The Home board with board covers: Watercolours, Q3 launch, Garden studio build, Courtyard house, Travel sketchbook, Hiring plan, Kitchen refit and Texture library" width="100%">
 
@@ -218,7 +220,7 @@ flowchart TB
 
 ## 🧰 Everything it can do
 
-- **Canvas**: notes, to-dos, images, links (YouTube plays in place), boards with icon covers, columns,
+- **Canvas**: notes, to-dos, images, links (YouTube plays in place), boards with icon or picture covers, columns,
   drawings, styled arrows, colours, undo, live sync between devices.
 - **Actions**: selecting a card flips the left toolbar (the bottom bar on a phone) to that card's actions;
   click empty board or Done to flip back. Images: Draw on, Edit (crop and rotate, kept on the card,
@@ -399,7 +401,7 @@ With no setup it connects through the token file the server writes. Order:
 | Move around | `ls [-l]`, `cd <name\|number\|..\|/\|-\|/Home/a/b>`, `tree`, `pwd`, or just type a board name |
 | Read | `cat`/`view <card>`, `info`, `get` (downloads the original), `open`, `search <words\|#tag>`, `tags`, `saved` |
 | Write | `new note\|todo\|link\|board\|column [text] [--in <column>]`, `edit` (in `$EDITOR`), `rename`, `check`/`uncheck`, `upload`, `rm`, `mv`, `cp` |
-| Import | `import <folder> [--into <board>] [--dry-run] [--no-previews]` (see below) |
+| Import | `import <folder> [--into <board>] [--dry-run] [--no-previews] [--no-cover]` (see below) |
 | Account | `login`, `logout`, `whoami` |
 
 Cards are referred to by their number in `ls` or by the start of their title; names with spaces work without
@@ -424,7 +426,8 @@ up in resumable pieces, so big videos work up to `MAX_UPLOAD_MB`. A folder may h
 which adds a note (title, date, description) and link cards for `url` and `links`. Running the same import
 again only adds what's missing: a board remembers the folder it came from (so two posts with the same title
 stay two boards), and files are matched by name and size. Links in `post.json` that aren't http(s) are left
-out with a warning. `--dry-run` shows what
+out with a warning. A board with pictures that has never had a cover gets one: its `cover.*` picture, else
+its first picture by name (`--no-cover` skips this; a cover chosen or reset in the app is kept). `--dry-run` shows what
 would be added without changing anything. From WSL, point it at the Windows folder through `/mnt/c`:
 `zboard import /mnt/c/Users/<you>/Downloads/Chewie` (quote paths with spaces). Ctrl-C stops it cleanly, also inside
 the `zboard` shell; run it again to finish. Files over the server's `MAX_UPLOAD_MB` are listed and left out.

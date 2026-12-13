@@ -224,10 +224,15 @@ function cleanData(type, data) {
   return data;
 }
 
-// Board cover: an icon (emoji) or a few letters, on a background colour with a text colour.
+// Board cover: an icon (emoji) or a few letters, on a background colour with a text colour, or a
+// picture (kind 'image', fileId of an image file; `isImage` says whether the id is one).
 const HEX = /^#[0-9a-f]{6}$/i;
-function cleanCover(c) {
+function cleanCover(c, isImage = () => false) {
   if (!obj(c)) return null;
+  if (c.kind === 'image') {
+    if (!isId(c.fileId) || !isImage(c.fileId)) throw new HttpError(400, 'Cover picture not found');
+    return { kind: 'image', value: '', fileId: c.fileId, bg: null, fg: null };
+  }
   const kind = c.kind === 'text' ? 'text' : c.kind === 'icon' ? 'icon' : null;
   const value = typeof c.value === 'string' ? [...c.value.trim()].slice(0, kind === 'text' ? 4 : 8).join('') : '';
   return {
@@ -266,6 +271,9 @@ export function createStore(file) {
   const getCard = (id) => parse(db.prepare('SELECT * FROM cards WHERE id = ?').get(id));
   const getArrow = (id) => parse(db.prepare('SELECT * FROM arrows WHERE id = ?').get(id));
   const countCards = (boardId) => db.prepare('SELECT COUNT(*) AS n FROM cards WHERE board_id = ?').get(boardId).n;
+  const isImageFile = (id) => /^image\//.test(db.prepare('SELECT mime FROM files WHERE id = ?').get(id)?.mime || '');
+  // The picture a board uses as its cover, if any (a board's data.cover of kind 'image').
+  const coverFileOf = (board) => (board?.data?.cover?.kind === 'image' ? board.data.cover.fileId : null);
 
   // Board cards carry their child board's title and size for display.
   function decorate(card) {
@@ -313,7 +321,7 @@ export function createStore(file) {
     if (!board) throw new HttpError(404, 'Board not found');
     const cards = cardsOf(id).map(decorate);
     const out = { board, cards, arrows: arrowsOf(id), breadcrumbs: breadcrumbs(id) };
-    if (withFiles) out.files = filesByIds(cards.map((c) => c.data.fileId));
+    if (withFiles) out.files = filesByIds(cards.flatMap((c) => [c.data.fileId, c.type === 'board' && c.child?.cover?.kind === 'image' ? c.child.cover.fileId : null]));
     return out;
   }
 
@@ -430,7 +438,7 @@ export function createStore(file) {
     const next = {};
     if ('title' in p) next.title = str(p.title, 500) ?? '';
     if ('color' in p) next.color = str(p.color, 50);
-    if (obj(p.data)) next.data = JSON.stringify({ ...board.data, ...p.data, ...('cover' in p.data ? { cover: cleanCover(p.data.cover) } : {}) });
+    if (obj(p.data)) next.data = JSON.stringify({ ...board.data, ...p.data, ...('cover' in p.data ? { cover: cleanCover(p.data.cover, isImageFile) } : {}) });
     if (!Object.keys(next).length) return board;
     next.updated_at = now();
     const sets = Object.keys(next).map((k) => `${k} = :${k}`).join(', ');
@@ -753,8 +761,9 @@ export function createStore(file) {
     if (!getBoard(boardId)) throw new HttpError(404, 'Board not found');
     const ids = subtreeIds(boardId);
     const cards = ids.flatMap(cardsOf);
-    const fileIds = cards.flatMap((c) => [c.data.fileId, c.data.image]).filter(Boolean);
-    return { boards: ids.map(getBoard), cards, arrows: ids.flatMap(arrowsOf), files: Object.values(filesByIds(fileIds)) };
+    const boards = ids.map(getBoard);
+    const fileIds = [...cards.flatMap((c) => [c.data.fileId, c.data.image]), ...boards.map(coverFileOf)].filter(Boolean);
+    return { boards, cards, arrows: ids.flatMap(arrowsOf), files: Object.values(filesByIds(fileIds)) };
   }
 
   // ---- files ----

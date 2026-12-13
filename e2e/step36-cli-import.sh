@@ -21,6 +21,15 @@ cards() { api "/api/boards/$1?files=1" | node -e "
 const d=JSON.parse(require('fs').readFileSync(0));
 console.log(d.cards.map(c=>c.type+':'+(c.type==='board'?c.child.title:c.type==='link'?c.data.url:c.type==='note'?c.data.html.replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim().slice(0,40):(d.files[c.data.fileId]||{}).name+'/'+(d.files[c.data.fileId]||{}).size)).sort().join('\n'))"; }
 
+# cover <board id>: "kind:file name" of the board's cover ("unset" when it never had one, "none" when reset)
+cover() { api "/api/boards/$1" | node -e "
+const d=JSON.parse(require('fs').readFileSync(0));const c=d.board.data.cover;
+if(c===undefined)console.log('unset');else if(!c||!c.kind)console.log('none');
+else if(c.kind!=='image')console.log(c.kind);
+else{const f=d.cards.map(x=>x.data&&x.data.fileId).includes(c.fileId);console.log('image:'+c.fileId+(f?'':' (not on board)'))}"; }
+# name_of <file id>
+name_of() { api "/api/files/$1/info" | node -e "console.log(JSON.parse(require('fs').readFileSync(0)).file.name)"; }
+
 TOP="Import test $(date +%s)"
 SRC=$(mktemp -d)
 trap 'rm -rf "$SRC"' EXIT
@@ -64,12 +73,40 @@ note:Some notes" "txt becomes a note; nested folder becomes a board"
 check "$(cards "$D" | sed 's#/.*##')" "image:pic2.png" "deeper folder gets its image"
 check "$(api /api/uploads | node -e "console.log(JSON.parse(require('fs').readFileSync(0)).uploads.length)")" "0" "no unfinished uploads left behind"
 
+# Covers: a board with pictures gets its first one as its cover; a board without pictures gets none.
+has "$out" "2 covers" "import reports the covers it set"
+has "$out" "cover: pic.png" "import names the cover picture"
+check "$(name_of "$(cover "$A" | sed 's/^image://')")" "pic.png" "post board's cover is its picture"
+check "$(name_of "$(cover "$D" | sed 's/^image://')")" "pic2.png" "deeper board's cover is its picture"
+check "$(cover "$TOPID")" "unset" "a board with no pictures gets no cover"
+check "$(cover "$P")" "unset" "a board with only a note gets no cover"
+
 out=$(Z import "$SRC/$TOP" --no-previews)
 has "$out" "Added 0 boards, 0 cards, 5 files already there." "second run adds nothing"
 cp "$SRC/$TOP/post-a/pic.png" "$SRC/$TOP/post-a/pic-new.png"
 out=$(Z import "$SRC/$TOP" --no-previews)
 has "$out" "Added 0 boards, 1 card" "a new file is the only thing added"
 has "$(cards "$A")" "image:pic-new.png" "new file is on the post board"
+
+# A cover reset in the app (null) is kept on a re-run; a new picture never replaces a cover.
+curl -s -X PATCH -H "Authorization: Bearer $ZBOARD_TOKEN" -H 'content-type: application/json' -d '{"data":{"cover":null}}' "$ZBOARD_URL/api/boards/$D" >/dev/null
+Acover=$(cover "$A")
+Z import "$SRC/$TOP" --no-previews >/dev/null
+check "$(cover "$D")" "none" "a cover reset in the app stays reset on a re-run"
+check "$(cover "$A")" "$Acover" "a re-run keeps the cover a board already has"
+
+# cover.* wins over the first picture by name; --no-cover sets none; the dry run names the cover.
+mkdir -p "$SRC/Covers/p" "$SRC/Covers/q"
+for n in a.png b.png Cover.png; do cp "$SRC/$TOP/post-a/pic.png" "$SRC/Covers/p/$n"; done
+cp "$SRC/$TOP/post-a/pic.png" "$SRC/Covers/q/a.png"
+CV="Covers $TOP"; Z "new board $CV" >/dev/null; CVID=$(board_id "$CV")
+has "$(Z import "$SRC/Covers" --into "$CV" -n)" "cover: Cover.png" "dry run names the cover it would set"
+Z import "$SRC/Covers" --into "$CV" --no-previews --no-cover >/dev/null
+CP=$(board_id p "$(board_id Covers "$CVID")"); CQ=$(board_id q "$(board_id Covers "$CVID")")
+check "$(cover "$CP")" "unset" "--no-cover sets no cover"
+Z import "$SRC/Covers" --into "$CV" --no-previews >/dev/null
+check "$(name_of "$(cover "$CP" | sed 's/^image://')")" "Cover.png" "a cover.* picture is the cover"
+check "$(name_of "$(cover "$CQ" | sed 's/^image://')")" "a.png" "else the first picture is"
 
 # --into: same tree under another board
 Z "new board Into $TOP" >/dev/null
