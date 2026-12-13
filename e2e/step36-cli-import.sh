@@ -77,6 +77,46 @@ out=$(Z import "$SRC/$TOP" --into "Into $TOP" --no-previews)
 has "$out" "Importing $SRC/$TOP into /Home/Into $TOP" "--into names the target"
 check "$(cards "$(board_id "Into $TOP")")" "board:$TOP" "--into puts the folder's board there"
 
+# Two posts with the same title stay two boards, also on a re-run.
+mkdir -p "$SRC/Dupes/p1" "$SRC/Dupes/p2" "$SRC/Dupes/alpha" "$SRC/Dupes/Alpha"
+echo '{"title":"WIP","date":"2024-01-01","description":"first"}' > "$SRC/Dupes/p1/post.json"
+echo '{"title":"WIP","date":"2024-01-02","description":"second"}' > "$SRC/Dupes/p2/post.json"
+echo a > "$SRC/Dupes/alpha/a.txt"; echo b > "$SRC/Dupes/Alpha/b.txt"
+DUP="Dupes $TOP"; Z "new board $DUP" >/dev/null; DUPID=$(board_id "$DUP")
+Z import "$SRC/Dupes" --into "$DUP" --no-previews >/dev/null
+DID=$(board_id Dupes "$DUPID")
+check "$(cards "$DID")" "board:Alpha
+board:WIP
+board:WIP
+board:alpha" "same titles: one board per folder"
+both=$(for id in $(api /api/boards | node -e "const p=process.argv[1];for(const b of JSON.parse(require('fs').readFileSync(0)).boards)if(b.parent_id===p)console.log(b.id)" "$DID"); do cards "$id"; done | LC_ALL=C sort | tr '\n' '|')
+check "$both" "note:WIP 2024-01-01 first|note:WIP 2024-01-02 second|note:a|note:b|" "same titles: each board has its own post"
+has "$(Z import "$SRC/Dupes" --into "$DUP" --no-previews)" "Added 0 boards, 0 cards" "same titles: re-run adds nothing"
+
+# A bad link in post.json is left out with a warning; the import goes on.
+mkdir -p "$SRC/Bad/p"; echo '{"title":"Bad link","url":"https://exa mple.com/x","links":["javascript:alert(1)","https://ok.example.com/y"]}' > "$SRC/Bad/p/post.json"
+out=$(Z import "$SRC/Bad" --into "$DUP" --no-previews 2>&1); code=$?
+check "$code" "0" "bad link: import still succeeds"
+has "$out" "is not an http(s) link, left out" "bad link: warned"
+check "$(cards "$(board_id "Bad link" "$(board_id Bad "$DUPID")")")" "link:https://ok.example.com/y" "bad link: the good link still added"
+
+# Paths with quotes, semicolons, backslashes and double spaces, given as one shell argument.
+ODD="$SRC/it's;a  b\\c"; mkdir -p "$ODD/inner"; echo x > "$ODD/inner/n.txt"
+has "$(Z import "$ODD" --into "$DUP" --no-previews 2>&1)" "Added 2 boards, 1 card" "odd characters in the folder path"
+
+# A very long title doesn't make a new board on every run.
+LONG=$(printf 'L%.0s' $(seq 1 600)); mkdir -p "$SRC/Long/p"; echo "{\"title\":\"$LONG\"}" > "$SRC/Long/p/post.json"
+Z import "$SRC/Long" --into "$DUP" --no-previews >/dev/null
+has "$(Z import "$SRC/Long" --into "$DUP" --no-previews)" "Added 0 boards, 0 cards" "long title: re-run adds nothing"
+
+# Ctrl-C during an upload leaves nothing half-sent on the server.
+mkdir -p "$SRC/Stop/p"; head -c $((40*1024*1024)) /dev/urandom > "$SRC/Stop/p/huge.zip"
+node cli/zboard.js import "$SRC/Stop" --into "$DUP" --no-previews >/dev/null 2>&1 & pid=$!
+for i in $(seq 1 50); do [ "$(api /api/uploads | node -e "console.log(JSON.parse(require('fs').readFileSync(0)).uploads.length)")" != 0 ] && break; sleep 0.1; done
+kill -INT $pid; wait $pid; code=$?
+check "$code" "130" "Ctrl-C stops the import"
+check "$(api /api/uploads | node -e "console.log(JSON.parse(require('fs').readFileSync(0)).uploads.length)")" "0" "Ctrl-C: no unfinished upload left behind"
+
 out=$(Z import "$SRC/nope" 2>&1); code=$?
 check "$code" "1" "missing folder fails"
 has "$out" "No such folder" "missing folder says so"

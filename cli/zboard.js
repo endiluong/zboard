@@ -831,274 +831,16 @@ command('upload', 'upload <file>... [--in <column>]   add images', async (args) 
   say(`Uploaded ${uploaded.length} image${uploaded.length === 1 ? '' : 's'}.`);
 });
 
-// ---------- import a folder tree ----------
-// zboard import <folder>: the folder becomes a board on this one, each folder inside it a board inside
-// that, and so on. Pictures become image cards; PDFs, videos and other files become file cards; .txt and
-// .md files become notes. A post.json in a folder adds a note with its title, date and description and
-// link cards for its url and links (see docs/import.md). Running it again adds only what is missing.
-const MIME = {
-  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.avif': 'image/avif',
-  '.heic': 'image/heic', '.heif': 'image/heif', '.pdf': 'application/pdf', '.mp4': 'video/mp4', '.m4v': 'video/x-m4v',
-  '.mov': 'video/quicktime', '.webm': 'video/webm', '.ogv': 'video/ogg', '.zip': 'application/zip',
-};
-const mimeOf = (name) => MIME[path.extname(name).toLowerCase()] || 'application/octet-stream';
-// Hidden files, Windows' folder files, the post description and downloads Chrome hasn't finished.
-const IMPORT_SKIP = /^\.|^(desktop\.ini|thumbs\.db|post\.json)$|\.(crdownload|part|partial|tmp)$/i;
-const NOTE_FILE = /\.(txt|md)$/i;
-const IMAGE_FILE = /\.(jpe?g|png|webp|gif|avif|heic|heif)$/i;
-const naturalCmp = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
-const fileKey = (name, size) => `${name.toLowerCase()}\u0000${size}`;
-const mb = (n) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : n >= 1024 ** 2 ? `${(n / 1024 ** 2).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
-
-function readPost(dir) {
-  const p = path.join(dir, 'post.json');
-  if (!fs.existsSync(p)) return null;
-  let post;
-  try {
-    post = JSON.parse(fs.readFileSync(p, 'utf8'));
-  } catch (e) {
-    throw new ZError(`Can't read ${p}: ${e.message}`);
-  }
-  if (!post || typeof post !== 'object' || Array.isArray(post)) throw new ZError(`${p} must hold a JSON object.`);
-  const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
-  const url = (v) => (str(v) && /^https?:\/\//i.test(v.trim()) ? v.trim() : null);
-  const links = (Array.isArray(post.links) ? post.links : [])
-    .map((l) => (typeof l === 'string' ? { url: url(l), title: null } : { url: url(l?.url), title: str(l?.title) }))
-    .filter((l) => l.url);
-  return { title: str(post.title), date: str(post.date), url: url(post.url), description: str(post.description), links };
-}
-
-// The folder as a tree: { name, dir, post, boards: [...], notes: [paths], files: [{ path, name, size, image }] }.
-function scanFolder(dir) {
-  const node = { name: path.basename(dir), dir, post: readPost(dir), boards: [], notes: [], files: [] };
-  const entries = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => !IMPORT_SKIP.test(e.name));
-  for (const e of entries.sort((a, b) => naturalCmp(a.name, b.name))) {
-    const p = path.join(dir, e.name);
-    const stat = fs.statSync(p, { throwIfNoEntry: false });
-    if (!stat) continue;
-    if (stat.isDirectory()) node.boards.push(scanFolder(p));
-    else if (!stat.isFile() || !stat.size) continue;
-    else if (NOTE_FILE.test(e.name)) node.notes.push(p);
-    else node.files.push({ path: p, name: e.name, size: stat.size, image: IMAGE_FILE.test(e.name) });
-  }
-  // Posts in date order when they have dates (undated ones first, by name).
-  node.boards.sort((a, b) => (a.post?.date || '').localeCompare(b.post?.date || '') || naturalCmp(a.name, b.name));
-  node.title = node.post?.title || node.name;
-  return node;
-}
-
-function postHtml(post) {
-  const parts = [`<h3>${esc(post.title)}</h3>`];
-  if (post.date) parts.push(`<div><i>${esc(post.date)}</i></div>`);
-  if (post.description) parts.push('<div><br></div>', mdToHtml(post.description));
-  return parts.join('');
-}
-
-// One file through the resumable upload (any size up to the server's limit), piece by piece from disk.
-async function uploadFile(f, boardId, progress) {
-  const { upload } = await api('POST', '/api/uploads', { name: f.name, mime: mimeOf(f.name), size: f.size, board_id: boardId });
-  const fd = fs.openSync(f.path, 'r');
-  try {
-    const buf = Buffer.alloc(upload.piece_size);
-    for (let n = 0; n < upload.pieces; n++) {
-      const len = fs.readSync(fd, buf, 0, upload.piece_size, n * upload.piece_size);
-      const piece = buf.subarray(0, len);
-      const sha = require('crypto').createHash('sha256').update(piece).digest('hex');
-      await api('PUT', `/api/uploads/${upload.id}/pieces/${n}`, piece, { headers: { 'x-piece-sha256': sha } });
-      progress?.((n + 1) / upload.pieces);
-    }
-    return (await api('POST', `/api/uploads/${upload.id}/finish`)).file;
-  } catch (e) {
-    // Leave nothing half-sent behind (the app would offer to resume it, but has no copy to resume from).
-    await api('DELETE', `/api/uploads/${upload.id}`).catch(() => {});
-    throw e;
-  } finally {
-    fs.closeSync(fd);
-  }
-}
-
-const GAP = 24;
-const MEDIA_COLS = 4;
-// Where a card's bottom edge is, roughly (the board doesn't store heights; these err on the tall side).
-function bottomOf(c, files) {
-  const w = c.w || 240;
-  const f = files[c.data?.fileId];
-  if (c.type === 'image') return c.y + (f?.width ? Math.round((w * f.height) / f.width) : w) + 40;
-  if (c.type === 'file') return c.y + (/\.pdf$/i.test(f?.name || '') ? Math.round(w * 1.42) + 70 : /\.(mp4|m4v|mov|webm|ogv)$/i.test(f?.name || '') ? Math.round((w * 9) / 16) + 80 : 120);
-  if (c.type === 'link') return c.y + (c.data?.image ? 260 : 80);
-  if (c.type === 'note') {
-    const lines = htmlText(c.data?.html).split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / 34)), 0);
-    return c.y + 40 + lines * 26;
-  }
-  return c.y + (c.type === 'board' ? 160 : 200);
-}
-
-// Adds what's missing from one folder to one board. Returns counts.
-async function importInto(node, boardId, opts, out, depth = 0) {
-  const pad = '  '.repeat(depth + 1);
-  const list = await listing(boardId);
-  const files = { ...list.files };
-  const cards = list.cards.filter((c) => !c.column_id);
-  let floor = cards.reduce((y, c) => Math.max(y, bottomOf(c, files)), 0) + 40;
-  const create = async (c) => {
-    if (opts.dryRun) return { ...c, id: 'dry', child: { id: null } };
-    const { card } = await api('POST', `/api/boards/${encodeURIComponent(boardId)}/cards`, c);
-    cards.push(card);
-    return card;
-  };
-
-  // Sub-folders: a row of board cards (an existing board with the same title is reused).
-  const boardCards = new Map(list.cards.filter((c) => c.type === 'board').map((c) => [titleOf(c).toLowerCase(), c]));
-  const newBoards = node.boards.filter((b) => !boardCards.has(b.title.toLowerCase()));
-  for (const [i, b] of newBoards.entries()) {
-    const card = await create({ type: 'board', title: b.title, x: 40 + (i % 8) * 180, y: floor + Math.floor(i / 8) * 180 });
-    boardCards.set(b.title.toLowerCase(), card);
-    out.boards++;
-  }
-  if (newBoards.length) floor += Math.ceil(newBoards.length / 8) * 180;
-
-  // The post: its note, then link cards, down the left; files in a grid to the right.
-  const textCards = [];
-  const linkCards = [];
-  const notes = list.cards.filter((c) => c.type === 'note').map((c) => c.data?.html || '');
-  const urls = new Set(list.cards.filter((c) => c.type === 'link').map((c) => c.data?.url));
-  if (node.post && (node.post.date || node.post.description)) {
-    const html = postHtml({ ...node.post, title: node.title });
-    if (!notes.some((h) => h.startsWith(`<h3>${esc(node.title)}</h3>`))) textCards.push({ type: 'note', w: 320, data: { html } });
-  }
-  for (const p of node.notes) {
-    const html = mdToHtml(fs.readFileSync(p, 'utf8'));
-    if (html && !notes.includes(html)) textCards.push({ type: 'note', w: 320, data: { html } });
-  }
-  const links = [...(node.post?.url ? [{ url: node.post.url, title: node.title }] : []), ...(node.post?.links || [])];
-  for (const l of links) {
-    if (urls.has(l.url)) continue;
-    urls.add(l.url);
-    linkCards.push({ type: 'link', w: 260, data: { url: l.url, title: l.title || l.url, site: new URL(l.url).hostname.replace(/^www\./, '') } });
-  }
-  textCards.unshift(...linkCards); // links have a known height, so they go above the notes
-  const have = new Set(list.cards.filter((c) => (c.type === 'image' || c.type === 'file') && files[c.data?.fileId]).map((c) => fileKey(files[c.data.fileId].name, files[c.data.fileId].size)));
-  const todo = node.files.filter((f) => !have.has(fileKey(f.name, f.size)));
-  out.skipped += node.files.length - todo.length;
-
-  const bytes = todo.reduce((s, f) => s + f.size, 0);
-  const what = [];
-  if (newBoards.length) what.push(`${newBoards.length} board${newBoards.length > 1 ? 's' : ''}`);
-  if (textCards.length) what.push(`${textCards.length} note/link card${textCards.length > 1 ? 's' : ''}`);
-  if (todo.length) what.push(`${todo.length} file${todo.length > 1 ? 's' : ''} (${mb(bytes)})`);
-  if (node.files.length > todo.length) what.push(dim(`${node.files.length - todo.length} already here`));
-  say(`${pad}${bold(node.title)}${what.length ? ': ' + what.join(', ') : dim(': nothing new')}`);
-
-  let y = floor;
-  for (const c of textCards) {
-    if (c.type === 'link' && !opts.dryRun && opts.previews) {
-      try {
-        const p = await api('GET', `/api/link-preview?url=${encodeURIComponent(c.data.url)}`);
-        c.data = { url: c.data.url, title: c.data.title !== c.data.url ? c.data.title : p.title, description: p.description, site: p.site, image: p.image };
-      } catch {}
-    }
-    const made = await create({ ...c, x: 40, y });
-    y = opts.dryRun ? y + 200 : bottomOf(made, files) + GAP;
-    out.cards++;
-  }
-  const left = textCards.length ? 40 + 320 + 40 : 40;
-  const colY = Array(MEDIA_COLS).fill(floor);
-  for (const f of todo) {
-    if (opts.dryRun) {
-      say(`${pad}  ${dim('+')} ${f.name} ${dim(mb(f.size))}`);
-      out.cards++;
-      continue;
-    }
-    const tty = process.stderr.isTTY;
-    let file;
-    try {
-      file = await uploadFile(f, boardId, tty ? (p) => process.stderr.write(`\r${pad}  ${short(f.name, 50)} ${Math.round(p * 100)}%  `) : null);
-      if (tty) process.stderr.write('\r\x1b[K');
-    } catch (e) {
-      if (tty) process.stderr.write('\r\x1b[K');
-      say(`${pad}  ${red('✗')} ${f.name}: ${e.message}`);
-      out.failed.push(f.path);
-      continue;
-    }
-    files[file.id] = file;
-    out.bytes += f.size;
-    const col = colY.indexOf(Math.min(...colY));
-    const type = file.width && !/\.pdf$/i.test(f.name) ? 'image' : 'file';
-    const made = await create({ type, x: left + col * (240 + GAP), y: colY[col], w: type === 'image' ? 240 : 220, data: { fileId: file.id, caption: '' } });
-    colY[col] = bottomOf(made, files) + GAP;
-    out.cards++;
-    say(`${pad}  ${green('✓')} ${f.name} ${dim(mb(f.size))}`);
-  }
-
-  for (const b of node.boards) {
-    const card = boardCards.get(b.title.toLowerCase());
-    if (opts.dryRun && !card.data?.boardId) await dryRunNew(b, opts, out, depth + 1);
-    else await importInto(b, card.data.boardId, opts, out, depth + 1);
-  }
-}
-
-// A board that doesn't exist yet: say what would go in it.
-async function dryRunNew(node, opts, out, depth) {
-  const pad = '  '.repeat(depth + 1);
-  const bytes = node.files.reduce((s, f) => s + f.size, 0);
-  const text = (node.post && (node.post.date || node.post.description) ? 1 : 0) + node.notes.length + (node.post?.url ? 1 : 0) + (node.post?.links.length || 0);
-  const what = [];
-  if (node.boards.length) what.push(`${node.boards.length} board${node.boards.length > 1 ? 's' : ''}`);
-  if (text) what.push(`${text} note/link card${text > 1 ? 's' : ''}`);
-  if (node.files.length) what.push(`${node.files.length} file${node.files.length > 1 ? 's' : ''} (${mb(bytes)})`);
-  say(`${pad}${bold(node.title)} ${dim('(new)')}${what.length ? ': ' + what.join(', ') : ''}`);
-  out.boards += node.boards.length;
-  out.cards += text + node.files.length;
-  for (const f of node.files) say(`${pad}  ${dim('+')} ${f.name} ${dim(mb(f.size))}`);
-  for (const b of node.boards) await dryRunNew(b, opts, out, depth + 1);
-}
-
-function localPath(p) {
-  // A Windows path (C:\Users\...) typed in WSL.
-  if (IS_WSL && /^[a-z]:[\\/]/i.test(p)) return spawnSync('wslpath', ['-u', p], { encoding: 'utf8' }).stdout.trim() || p;
-  return p;
-}
-
+// zboard import <folder>: in import.js, loaded on first use so zboard.js still works as a lone copy.
 command('import', 'import <folder> [--into <board>] [--dry-run] [--no-previews]   folder tree → boards and cards', async (args) => {
-  const opts = { dryRun: false, previews: true };
-  let into = null;
-  const words = [];
-  for (let i = 0; i < args.length; i++) {
-    if (args[i] === '--dry-run' || args[i] === '-n') opts.dryRun = true;
-    else if (args[i] === '--no-previews') opts.previews = false;
-    else if (args[i] === '--into') {
-      const rest = [];
-      while (i + 1 < args.length && !args[i + 1].startsWith('--')) rest.push(args[++i]);
-      into = rest.join(' ');
-    } else words.push(args[i]);
+  let register;
+  try {
+    register = require('./import.js');
+  } catch (e) {
+    throw new ZError(`"import" needs import.js next to zboard.js (${e.code || e.message}).`);
   }
-  // Unquoted paths with spaces: the words joined back.
-  const dir = localPath(words.join(' '));
-  if (!dir) throw new ZError('Usage: import <folder> [--into <board>] [--dry-run] [--no-previews]');
-  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new ZError(`No such folder: ${dir}`);
-  const tree = scanFolder(path.resolve(dir));
-  const parent = into ? await resolveBoard(into) : state.board;
-  const out = { boards: 0, cards: 0, skipped: 0, bytes: 0, failed: [] };
-  say(`${opts.dryRun ? 'Would import' : 'Importing'} ${tree.dir} into ${await pathOf(parent)}`);
-
-  // The folder itself is a board on the target board (reused when one has its title).
-  const list = await listing(parent);
-  let top = list.cards.find((c) => c.type === 'board' && titleOf(c).toLowerCase() === tree.title.toLowerCase());
-  if (!top && opts.dryRun) {
-    out.boards++;
-    await dryRunNew(tree, opts, out, 0);
-  }
-  else {
-    if (!top) {
-      top = (await api('POST', `/api/boards/${encodeURIComponent(parent)}/cards`, { type: 'board', title: tree.title, ...(await placeNew(list)) })).card;
-      out.boards++;
-    }
-    await importInto(tree, top.data.boardId, opts, out, 0);
-  }
-  state.boards = null;
-  const sum = `${out.boards} board${out.boards === 1 ? '' : 's'}, ${out.cards} card${out.cards === 1 ? '' : 's'}`;
-  say(opts.dryRun ? `Would add ${sum}. Nothing was changed.` : `Added ${sum}${out.bytes ? ` (${mb(out.bytes)} uploaded)` : ''}${out.skipped ? `, ${out.skipped} file${out.skipped === 1 ? '' : 's'} already there` : ''}.`);
-  if (out.failed.length) throw new ZError(`${out.failed.length} file${out.failed.length === 1 ? '' : 's'} failed; run the same import again to retry them.`);
+  register({ command, api, listing, resolveBoard, pathOf, placeNew, titleOf, say, dim, bold, green, red, yellow, short, esc, mdToHtml, htmlText, ZError, state, IS_WSL });
+  return COMMANDS.import.fn(args); // replaced by the real one
 });
 
 command('rm', 'rm <card>...         delete cards (asks first in the shell)', async (args) => {
@@ -1204,6 +946,16 @@ async function runAll(text) {
   return failed ? 1 : 0;
 }
 
+async function runWords(words) {
+  try {
+    await COMMANDS[words[0]].fn(words.slice(1));
+    return 0;
+  } catch (e) {
+    process.stderr.write(red('zboard: ') + (e instanceof ZError ? e.message : e.stack) + '\n');
+    return 1;
+  }
+}
+
 // Tab completion: commands and board names first, then card titles, board paths or files.
 async function complete(line) {
   const endsWithSpace = /\s$/.test(line);
@@ -1286,6 +1038,8 @@ async function shell() {
 async function main() {
   const argv = process.argv.slice(2);
   if (argv[0] === '--help' || argv[0] === '-h') return COMMANDS.help.fn([]);
+  // import takes its folder as the shell passed it (quotes, backslashes and all), not re-split.
+  if (argv[0] === 'import') process.exit(await runWords(argv));
   if (argv.length) process.exit(await runAll(argv.join(' ')));
   if (!process.stdin.isTTY) {
     const chunks = [];
