@@ -3073,7 +3073,18 @@ kbd {
 }
 .card-board .card-labels {
   justify-content: center;
-  padding: 2px 0 0;
+  padding: 2px 0 6px;
+}
+/* A picture board looks like a picture card: chips start at the left under its title, inset like the
+   title, with room below them. */
+.board-body.has-picture ~ .card-labels {
+  justify-content: flex-start;
+  padding: 0 12px 10px;
+}
+/* "+3": the labels that didn't fit in two rows (hover lists them). */
+.label-more {
+  background: var(--ink-2);
+  cursor: default;
 }
 .card-drawing .card-labels {
   padding: 4px 0 0;
