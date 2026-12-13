@@ -78,9 +78,9 @@ Chosen in setup phase 3.
 
 ## Evidence
 
-- Media: branch (Zeview's `zeview-upload.sh` to the orphan branch `zeview-evidence`; URLs pinned to the evidence commit). Was `command` with a ZBoard upload helper until 2026-12-11; that helper printed raw.githubusercontent.com URLs, which don't render in a PR body once the repo is private.
+- Media: branch (Zeview's `zeview-upload.sh` to the orphan branch `zeview-evidence`; URLs pinned to the evidence commit). Uploads go public (`--allow-public`) because of the line below. Was `command` with a ZBoard upload helper until 2026-12-11.
 - Repo visibility: public, so the `zeview-evidence` branch and its screenshots are public too. The pack never embeds real board data or private URLs (Tailscale hostnames): screenshots show seeded test content only.
-- Public media OK: yes, seeded test content only. Z wants screenshots as proof in every UI PR (2026-12-12, PR 40, whose CI pack had none while this said `no`).
+- Public media OK: yes, seeded test content only. Z wants screenshots as proof in every UI PR (2026-12-12, PR 40, whose CI pack had none while this said `no`). Only Z changes this line: a PR that flips it is a finding for the reviewer.
 
 ## Merge policy
 
