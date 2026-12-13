@@ -362,15 +362,25 @@ export function createStore(file) {
     return { kind: 'card', id: c.id, type: c.type, board_id: c.board_id, board_title: boardTitle(c.board_id), snippet: snippet ?? cardText(c).slice(0, 160) };
   }
 
+  // Search and tags look top-down from a board: in it and every board under it (`within`; Home or none
+  // is everything). The scope is applied in the query, before ranking and the limit, so matches
+  // elsewhere never push out the ones in scope. Boards found are the ones under it, not itself.
+  const SCOPE = 'WITH RECURSIVE scope(id) AS (SELECT ? UNION SELECT b.id FROM boards b JOIN scope ON b.parent_id = scope.id) ';
+  const scoped = (within) => (within && within !== 'root' && getBoard(within) ? within : null);
+
   // Snippets mark matches with \u0001 … \u0002 so the client can highlight without HTML.
-  function search(q) {
+  function search(q, within) {
     const match = ftsQuery(q);
     if (!match) return [];
-    const rows = db
-      .prepare(
-        "SELECT ref, board_id, kind, snippet(search_fts, 3, char(1), char(2), '…', 14) AS snippet FROM search_fts WHERE search_fts MATCH ? ORDER BY bm25(search_fts) LIMIT 60"
-      )
-      .all(match);
+    const top = scoped(within);
+    const cols = "ref, board_id, kind, snippet(search_fts, 3, char(1), char(2), '…', 14) AS snippet";
+    const rows = top
+      ? db
+          .prepare(
+            `${SCOPE}SELECT ${cols} FROM search_fts WHERE search_fts MATCH ? AND board_id IN (SELECT id FROM scope) AND NOT (kind = 'board' AND ref = ?) ORDER BY bm25(search_fts) LIMIT 60`
+          )
+          .all(top, match, top)
+      : db.prepare(`SELECT ${cols} FROM search_fts WHERE search_fts MATCH ? ORDER BY bm25(search_fts) LIMIT 60`).all(match);
     return rows
       .map((r) => {
         if (r.kind === 'card') return cardHit(r.ref, r.snippet);
@@ -380,17 +390,27 @@ export function createStore(file) {
       .filter(Boolean);
   }
 
-  const byTag = (tag) =>
-    db
-      .prepare('SELECT card_id FROM card_tags WHERE tag = ? ORDER BY rowid DESC LIMIT 200')
-      .all(String(tag).replace(/^#/, '').toLowerCase())
+  const byTag = (tag, within) => {
+    const t = String(tag).replace(/^#/, '').toLowerCase();
+    const top = scoped(within);
+    return (
+      top
+        ? db.prepare(`${SCOPE}SELECT card_id FROM card_tags WHERE tag = ? AND board_id IN (SELECT id FROM scope) ORDER BY rowid DESC LIMIT 200`).all(top, t)
+        : db.prepare('SELECT card_id FROM card_tags WHERE tag = ? ORDER BY rowid DESC LIMIT 200').all(t)
+    )
       .map((r) => cardHit(r.card_id))
       .filter(Boolean);
+  };
 
   // Labels in use anywhere, most used first (for the label picker).
   const listLabels = () =>
     db.prepare("SELECT j.value AS label, COUNT(*) AS count FROM cards, json_each(cards.data, '$.labels') AS j GROUP BY j.value ORDER BY count DESC, j.value COLLATE NOCASE LIMIT 300").all();
-  const listTags = () => db.prepare('SELECT tag, COUNT(*) AS count FROM card_tags GROUP BY tag ORDER BY count DESC, tag LIMIT 300').all();
+  const listTags = (within) => {
+    const top = scoped(within);
+    return top
+      ? db.prepare(`${SCOPE}SELECT tag, COUNT(*) AS count FROM card_tags WHERE board_id IN (SELECT id FROM scope) GROUP BY tag ORDER BY count DESC, tag LIMIT 300`).all(top)
+      : db.prepare('SELECT tag, COUNT(*) AS count FROM card_tags GROUP BY tag ORDER BY count DESC, tag LIMIT 300').all();
+  };
 
   // ---- unused files (cleanup.js) ----
   // A file is in use while any card, saved item or board mentions its id anywhere in its data

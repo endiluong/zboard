@@ -1507,6 +1507,19 @@ kbd {
     padding-bottom: env(safe-area-inset-bottom);
   }
 }
+.search-scope {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  font-size: 12px;
+  color: var(--ink-2);
+  border-bottom: 1px solid var(--line);
+}
+.search-scope b {
+  color: var(--ink);
+  font-weight: 600;
+}
 .search-input-row {
   display: flex;
   align-items: center;
