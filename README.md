@@ -399,6 +399,7 @@ With no setup it connects through the token file the server writes. Order:
 | Move around | `ls [-l]`, `cd <name\|number\|..\|/\|-\|/Home/a/b>`, `tree`, `pwd`, or just type a board name |
 | Read | `cat`/`view <card>`, `info`, `get` (downloads the original), `open`, `search <words\|#tag>`, `tags`, `saved` |
 | Write | `new note\|todo\|link\|board\|column [text] [--in <column>]`, `edit` (in `$EDITOR`), `rename`, `check`/`uncheck`, `upload`, `rm`, `mv`, `cp` |
+| Import | `import <folder> [--into <board>] [--dry-run] [--no-previews]` (see below) |
 | Account | `login`, `logout`, `whoami` |
 
 Cards are referred to by their number in `ls` or by the start of their title; names with spaces work without
@@ -407,6 +408,23 @@ quotes (`mv Paint list /Paint ideas`). Notes are edited as markdown-ish text (`*
 (Windows: Notepad, then `code --wait`). Images open in the desktop viewer (`wslview` in WSL) or, over SSH,
 draw inline: iTerm2/WezTerm and kitty/Ghostty natively, other terminals (and anything inside tmux or Windows
 Terminal) as truecolor half-blocks.
+
+**Importing a folder tree.** `zboard import <folder>` turns a folder into a board on the current board (or
+`--into <board>`), and every folder inside it into a board inside that one, as deep as it goes. Pictures
+become image cards; PDFs, videos and any other file become file cards; `.txt`/`.md` files become notes.
+Unfinished Chrome downloads (`.crdownload`), hidden files and `desktop.ini`/`Thumbs.db` are skipped. Files go
+up in resumable pieces, so big videos work up to `MAX_UPLOAD_MB`. A folder may hold a `post.json`:
+
+```json
+{ "title": "Board title (instead of the folder name)", "date": "2024-03-02",
+  "url": "https://example.com/the/post", "description": "Markdown-ish text",
+  "links": [{ "url": "https://vimeo.com/123", "title": "Streamed video" }] }
+```
+
+which adds a note (title, date, description) and link cards for `url` and `links`. Running the same import
+again only adds what's missing: boards are matched by title, files by name and size. `--dry-run` shows what
+would be added without changing anything. From WSL, point it at the Windows folder through `/mnt/c`:
+`zboard import /mnt/c/Users/<you>/Downloads/Chewie`.
 
 ## Google Drive backup (one-time setup)
 
