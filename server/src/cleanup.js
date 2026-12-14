@@ -135,7 +135,7 @@ export function createCleanup({ getStore, afterDays, localSnapshots, localDir, t
     if (drive.connected()) {
       for (const snap of await drive.keptSnapshots()) {
         const tmp = path.join(tmpDir, `cleanup-check-${snap.id}.db`);
-        fs.writeFileSync(tmp, await drive.readSnapshot(snap.id));
+        await drive.readSnapshotTo(snap.id, tmp);
         try {
           for (const id of mentionedIn(tmp, ids)) inBackups.add(id);
         } finally {

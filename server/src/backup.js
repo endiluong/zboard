@@ -86,6 +86,11 @@ export function createLocalBackups({ getStore, dataDir, backupDir, keep, log }) 
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const FOLDER = 'application/vnd.google-apps.folder';
 const MAGIC = Buffer.from('ZBE1');
+const MAGIC2 = Buffer.from('ZBE2');
+const HEAD = 32; // magic + salt + iv
+const TAG = 16;
+const CHUNK = 8 * 1024 * 1024; // Drive wants pieces in multiples of 256 KB
+const RETRIES = [1000, 3000, 10000, 30000];
 const qstr = (s) => `'${String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
 
 export function createDrive({ getStore, dataDir, clientId, clientSecret, passphrase, debounceMs = 90_000, keep = 30, log, onRestore, paused = () => false }) {
@@ -240,47 +245,156 @@ export function createDrive({ getStore, dataDir, clientId, clientSecret, passphr
     return f;
   }
 
-  async function upload(name, parent, buf) {
+  // Every file goes up through Drive's resumable upload, CHUNK bytes per request, read from disk and
+  // (with a passphrase) encrypted on the way: memory use stays at about one chunk whatever the file's
+  // size, and a dropped request is sent again from where Drive says it got to. On Drive it is one file.
+  async function uploadFile(name, parent, file, onBytes = () => {}) {
+    const plain = (await fs.promises.stat(file)).size;
+    const total = plain + (passphrase ? HEAD + TAG : 0);
     const init = await api('POST', '/upload/drive/v3/files', {
       query: { uploadType: 'resumable', fields: 'id' },
       json: { name, parents: [parent] },
-      headers: { 'x-upload-content-type': 'application/octet-stream', 'x-upload-content-length': String(buf.length) },
+      headers: { 'x-upload-content-type': 'application/octet-stream', 'x-upload-content-length': String(total) },
       raw: true,
     });
-    const res = await fetch(init.headers.get('location'), { method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: buf });
-    if (!res.ok) throw new Error(`Drive upload of ${name} failed: ${res.status}`);
-    return (await res.json()).id;
+    const session = init.headers.get('location');
+    let sent = 0;
+    let done = null;
+    // Drive answers 308 with "Range: bytes=0-N" while bytes are still due, and 200/201 with the file once
+    // the last one is in. After a failed request, Drive is asked how far it got and the rest is sent.
+    const send = (body, range) =>
+      fetch(session, { method: 'PUT', headers: { 'content-type': 'application/octet-stream', ...(range ? { 'content-range': range } : {}) }, body }).catch((e) => ({
+        ok: false,
+        status: 0,
+        text: async () => e.message,
+      }));
+    const keptBy = (res) => Number((res.headers.get('range') || '').split('-')[1] ?? -1) + 1;
+    const put = async (chunk) => {
+      for (let tries = 0; ; tries++) {
+        const res = await send(chunk, total ? `bytes ${sent}-${sent + chunk.length - 1}/${total}` : null);
+        if (res.ok) return (done = (await res.json()).id);
+        if (res.status === 308 && keptBy(res) === sent + chunk.length) return (sent += chunk.length);
+        if (res.status && res.status !== 308 && res.status < 500 && res.status !== 429) {
+          throw new Error(`Drive upload of ${name} failed: ${res.status} ${(await res.text()).slice(0, 200)}`);
+        }
+        if (tries >= RETRIES.length) throw new Error(`Drive upload of ${name} failed: ${res.status || (await res.text())}`);
+        await sleep(RETRIES[tries]);
+        const now = await send(Buffer.alloc(0), `bytes */${total}`);
+        if (now.ok) return (done = (await now.json()).id);
+        if (now.status === 308) {
+          const kept = keptBy(now);
+          if (kept < sent || kept > sent + chunk.length) throw new Error(`Drive upload of ${name} lost its place (Drive has ${kept} bytes, ${sent} were sent)`);
+          chunk = chunk.subarray(kept - sent);
+          sent = kept;
+          if (!chunk.length) return sent;
+        }
+      }
+    };
+    let buf = [];
+    let size = 0;
+    const add = async (b, flush = false) => {
+      if (b.length) {
+        buf.push(b);
+        size += b.length;
+      }
+      while (size >= CHUNK || (flush && (size > 0 || (total === 0 && done === null)))) {
+        const all = Buffer.concat(buf, size);
+        const n = flush ? all.length : CHUNK;
+        await put(all.subarray(0, n));
+        onBytes(Math.min(plain, Math.max(0, sent - (passphrase ? HEAD : 0))));
+        buf = n < all.length ? [all.subarray(n)] : [];
+        size = all.length - n;
+        if (flush && !size) break;
+      }
+    };
+    let cipher = null;
+    if (passphrase) {
+      const s = salt();
+      const iv = crypto.randomBytes(12);
+      cipher = crypto.createCipheriv('aes-256-gcm', keyFor(s), iv);
+      await add(Buffer.concat([MAGIC2, s, iv]));
+    }
+    for await (const b of fs.createReadStream(file, { highWaterMark: 1024 * 1024 })) await add(cipher ? cipher.update(b) : b);
+    if (cipher) await add(Buffer.concat([cipher.final(), cipher.getAuthTag()]));
+    await add(Buffer.alloc(0), true);
+    return done;
   }
 
-  const download = async (id) => Buffer.from(await (await api('GET', `/drive/v3/files/${id}`, { query: { alt: 'media' }, raw: true })).arrayBuffer());
+  // Download a Drive file into `dest`, decrypting on the way. Written to dest.part and renamed only once
+  // the whole file has arrived (and its check code matched), so a failed download leaves nothing behind.
+  async function downloadTo(id, dest) {
+    const res = await api('GET', `/drive/v3/files/${id}`, { query: { alt: 'media' }, raw: true });
+    const part = dest + '.part';
+    const out = fs.createWriteStream(part);
+    const write = (b) => (b.length && !out.write(b) ? new Promise((r) => out.once('drain', r)) : null);
+    let head = Buffer.alloc(0);
+    let mode = null; // 'plain' | 'ZBE1' | 'ZBE2'
+    let d = null;
+    let held = Buffer.alloc(0); // ZBE2: the last TAG bytes seen, which may be the check code
+    const wrong = () => new HttpError(400, 'Wrong backup passphrase.');
+    try {
+      for await (const raw of res.body) {
+        let b = Buffer.from(raw);
+        if (!mode) {
+          head = Buffer.concat([head, b]);
+          const magic = head.subarray(0, 4);
+          if (head.length < 4) continue;
+          if (!magic.equals(MAGIC) && !magic.equals(MAGIC2)) mode = 'plain';
+          else {
+            if (!passphrase) throw new HttpError(400, 'This backup is encrypted: set GOOGLE_BACKUP_PASSPHRASE in .env and restart.');
+            const need = magic.equals(MAGIC) ? HEAD + TAG : HEAD;
+            if (head.length < need) continue;
+            mode = magic.toString('latin1');
+            d = crypto.createDecipheriv('aes-256-gcm', keyFor(head.subarray(4, 20)), head.subarray(20, 32));
+            if (mode === 'ZBE1') d.setAuthTag(head.subarray(32, 48));
+            head = head.subarray(need);
+          }
+          b = head;
+        }
+        if (mode === 'plain') await write(b);
+        else if (mode === 'ZBE1') await write(d.update(b));
+        else {
+          held = Buffer.concat([held, b]);
+          if (held.length > TAG) {
+            await write(d.update(held.subarray(0, held.length - TAG)));
+            held = Buffer.from(held.subarray(held.length - TAG));
+          }
+        }
+      }
+      if (!mode) mode = 'plain', await write(head); // shorter than 4 bytes
+      if (d) {
+        if (mode === 'ZBE2') {
+          if (held.length < TAG) throw wrong();
+          d.setAuthTag(held);
+        }
+        try {
+          await write(d.final());
+        } catch {
+          throw wrong();
+        }
+      }
+      await new Promise((resolve, reject) => out.end((e) => (e ? reject(e) : resolve())));
+      fs.renameSync(part, dest);
+    } catch (e) {
+      out.destroy();
+      fs.rmSync(part, { force: true });
+      throw e;
+    }
+  }
 
-  // ---- optional passphrase encryption: "ZBE1" | salt(16) | iv(12) | tag(16) | ciphertext ----
+  // ---- optional passphrase encryption ----
+  // "ZBE2" | salt(16) | iv(12) | ciphertext | tag(16): written by every backup since streaming uploads.
+  // "ZBE1" | salt(16) | iv(12) | tag(16) | ciphertext: older backups, still read on restore.
   const keys = new Map();
   const keyFor = (salt) => {
     const k = salt.toString('hex');
     if (!keys.has(k)) keys.set(k, crypto.scryptSync(passphrase, salt, 32));
     return keys.get(k);
   };
-  function encrypt(buf) {
-    if (!passphrase) return buf;
-    let salt = getMeta('drive_salt');
-    if (!salt) setMeta('drive_salt', (salt = crypto.randomBytes(16).toString('hex')));
-    const s = Buffer.from(salt, 'hex');
-    const iv = crypto.randomBytes(12);
-    const c = crypto.createCipheriv('aes-256-gcm', keyFor(s), iv);
-    const body = Buffer.concat([c.update(buf), c.final()]);
-    return Buffer.concat([MAGIC, s, iv, c.getAuthTag(), body]);
-  }
-  function decrypt(buf) {
-    if (!buf.subarray(0, 4).equals(MAGIC)) return buf;
-    if (!passphrase) throw new HttpError(400, 'This backup is encrypted: set GOOGLE_BACKUP_PASSPHRASE in .env and restart.');
-    const d = crypto.createDecipheriv('aes-256-gcm', keyFor(buf.subarray(4, 20)), buf.subarray(20, 32));
-    d.setAuthTag(buf.subarray(32, 48));
-    try {
-      return Buffer.concat([d.update(buf.subarray(48)), d.final()]);
-    } catch {
-      throw new HttpError(400, 'Wrong backup passphrase.');
-    }
+  function salt() {
+    let s = getMeta('drive_salt');
+    if (!s) setMeta('drive_salt', (s = crypto.randomBytes(16).toString('hex')));
+    return Buffer.from(s, 'hex');
   }
 
   // snapshotFile: upload this database snapshot (the one the scheduled backup just saved locally, so
@@ -316,10 +430,13 @@ export function createDrive({ getStore, dataDir, clientId, clientSecret, passphr
           .map((file) => ({ file, p: path.join(dataDir, 'files', file.id + file.ext) }))
           .filter(({ p }) => fs.existsSync(p));
         progress = { phase: 'files', done: 0, total: todo.length, bytes: 0, total_bytes: todo.reduce((n, { file }) => n + (file.size || 0), 0) };
+        let base = 0;
         for (const { file, p } of todo) {
-          getStore().markOnDrive(file.id, await upload(file.id + file.ext + suffix, f.files, encrypt(await fs.promises.readFile(p))));
+          const id = await uploadFile(file.id + file.ext + suffix, f.files, p, (n) => (progress = { ...progress, bytes: base + Math.min(n, file.size || 0) }));
+          getStore().markOnDrive(file.id, id);
           copied++;
-          progress = { ...progress, done: copied, bytes: progress.bytes + (file.size || 0) };
+          base += file.size || 0;
+          progress = { ...progress, done: copied, bytes: base };
         }
         progress = { ...progress, phase: 'snapshot' };
         const own = !snapshotFile;
@@ -327,7 +444,7 @@ export function createDrive({ getStore, dataDir, clientId, clientSecret, passphr
         if (own) snapshotTo(getStore(), tmp);
         const name = (own ? `zboard-${stamp()}.db` : path.basename(snapshotFile)) + suffix;
         try {
-          await upload(name, f.snapshots, encrypt(await fs.promises.readFile(tmp)));
+          await uploadFile(name, f.snapshots, tmp);
         } finally {
           if (own) fs.rmSync(tmp, { force: true });
         }
@@ -393,7 +510,7 @@ export function createDrive({ getStore, dataDir, clientId, clientSecret, passphr
     if (!snaps.length) throw new HttpError(404, 'No ZBoard snapshots found in Google Drive.');
     const latest = snaps[0];
     const tmp = path.join(dataDir, 'tmp', `restore-${Date.now()}.db`);
-    fs.writeFileSync(tmp, decrypt(await download(latest.id)));
+    await downloadTo(latest.id, tmp);
     const snap = new DatabaseSync(tmp, { readOnly: true });
     const rows = snap.prepare('SELECT f.id, f.ext, d.drive_id FROM files f LEFT JOIN drive_files d ON d.local_id = f.id').all();
     snap.close();
@@ -406,7 +523,7 @@ export function createDrive({ getStore, dataDir, clientId, clientSecret, passphr
         missing++;
         continue;
       }
-      fs.writeFileSync(p, decrypt(await download(r.drive_id)));
+      await downloadTo(r.drive_id, p);
       fetched++;
     }
     await onRestore(tmp);
@@ -415,12 +532,12 @@ export function createDrive({ getStore, dataDir, clientId, clientSecret, passphr
   }
 
   // For the unused-file cleanup: the snapshots kept in Drive (oldest first), one of them decrypted
-  // (a SQLite database), and removing one picture's copy (already gone counts as removed).
+  // into a file (a SQLite database), and removing one picture's copy (already gone counts as removed).
   async function keptSnapshots() {
     const f = await folders();
     return listAll(`${qstr(f.snapshots)} in parents and trashed = false`, 'createdTime');
   }
-  const readSnapshot = async (id) => decrypt(await download(id));
+  const readSnapshotTo = (id, file) => downloadTo(id, file);
   async function oldestSnapshotAt() {
     const [first] = await keptSnapshots();
     return first ? Date.parse(first.createdTime) : null;
@@ -436,5 +553,5 @@ export function createDrive({ getStore, dataDir, clientId, clientSecret, passphr
   // Resolves once a backup already uploading has finished (the cleanup waits for it before starting).
   const idle = () => (running ? running.then(() => {}, () => {}) : Promise.resolve());
 
-  return { status, connect, disconnect, sync, markDirty, restore, connected, idle, oldestSnapshotAt, keptSnapshots, readSnapshot, removeFile };
+  return { status, connect, disconnect, sync, markDirty, restore, connected, idle, oldestSnapshotAt, keptSnapshots, readSnapshotTo, removeFile };
 }
