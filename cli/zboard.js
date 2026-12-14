@@ -12,6 +12,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
 const readline = require('readline');
 const { spawn, spawnSync } = require('child_process');
 
@@ -803,6 +804,32 @@ async function setChecked(args, done) {
 command('check', 'check <todo> <item>  tick an item (number or text)', (args) => setChecked(args, true));
 command('uncheck', 'uncheck <todo> <item>', (args) => setChecked(args, false));
 
+// One file through the server's resumable upload, 5 MB pieces read from disk: any size up to the
+// server's limit (reading the whole file at once stops at 2 GB), and memory stays at one piece.
+async function uploadFile(p) {
+  const size = fs.statSync(p).size;
+  const name = path.basename(p);
+  const ext = path.extname(name).toLowerCase();
+  const mime = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp', '.avif': 'image/avif', '.heic': 'image/heic', '.heif': 'image/heif', '.pdf': 'application/pdf', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime' }[ext] || 'application/octet-stream';
+  const { upload } = await api('POST', '/api/uploads', { name, mime, size, board_id: state.board });
+  const fd = fs.openSync(p, 'r');
+  try {
+    const buf = Buffer.alloc(upload.piece_size);
+    for (let n = 0; n < upload.pieces; n++) {
+      const piece = buf.subarray(0, fs.readSync(fd, buf, 0, upload.piece_size, n * upload.piece_size));
+      await api('PUT', `/api/uploads/${upload.id}/pieces/${n}`, piece, { headers: { 'x-piece-sha256': crypto.createHash('sha256').update(piece).digest('hex') } });
+      if (upload.pieces > 4 && process.stderr.isTTY) process.stderr.write(`\r${name}: ${Math.round(((n + 1) / upload.pieces) * 100)}%`);
+    }
+    if (upload.pieces > 4 && process.stderr.isTTY) process.stderr.write('\n');
+    return (await api('POST', `/api/uploads/${upload.id}/finish`)).file;
+  } catch (e) {
+    await api('DELETE', `/api/uploads/${upload.id}`).catch(() => {});
+    throw e;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 command('upload', 'upload <file>... [--in <column>]   add images', async (args) => {
   let files = args;
   let column = null;
@@ -822,9 +849,8 @@ command('upload', 'upload <file>... [--in <column>]   add images', async (args) 
     i = j;
   }
   if (!paths.length) throw new ZError('Usage: upload <file>...');
-  const form = new FormData();
-  for (const p of paths) form.append('file', new Blob([fs.readFileSync(p)]), path.basename(p));
-  const { files: uploaded } = await api('POST', '/api/upload', form);
+  const uploaded = [];
+  for (const p of paths) uploaded.push(await uploadFile(p));
   const at = await placeNew(list);
   const cards = uploaded.map((f, i) => ({ type: 'image', ...(column ? { column_id: column.id } : { x: at.x + i * 260, y: at.y }), w: 240, data: { fileId: f.id, caption: '' } }));
   await api('POST', `/api/boards/${encodeURIComponent(state.board)}/cards`, { cards });

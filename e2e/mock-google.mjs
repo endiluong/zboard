@@ -59,7 +59,8 @@ http
         const inFolder = (name) => all.filter((f) => folder(name) && f.parents.includes(folder(name).id));
         return json(res, 200, {
           folders: all.filter((f) => f.mimeType.endsWith('folder')).map((f) => f.name),
-          files: inFolder('files').map((f) => ({ name: f.name, size: f.data.length })),
+          files: inFolder('files').map((f) => ({ name: f.name, size: f.data.length, head: f.data.subarray(0, 4).toString('latin1') })),
+          sessions: [...sessions.values()].map((s) => ({ name: s.name, pieces: s.pieces || 0, puts: s.puts || 0 })),
           snapshots: inFolder('snapshots').map((f) => ({ name: f.name, size: f.data.length, head: f.data.subarray(0, 4).toString('latin1') })),
           polls,
           tokens,
@@ -68,6 +69,14 @@ http
       if (p === '/__fail') {
         failUploads = url.searchParams.get('uploads') === '1';
         return json(res, 200, { failUploads });
+      }
+      if (p === '/__file') {
+        // GET: a stored file's bytes by name; POST: replace them (to plant an older backup format).
+        const f = [...files.values()].find((x) => x.name === url.searchParams.get('name'));
+        if (!f) return json(res, 404, { error: 'no such file' });
+        if (req.method === 'POST') f.data = body;
+        res.writeHead(200, { 'content-type': 'application/octet-stream' });
+        return res.end(req.method === 'POST' ? '' : f.data);
       }
       if (p === '/__reset') {
         files = new Map();
@@ -92,7 +101,35 @@ http
         if (failUploads) return json(res, 503, { error: 'backendError' });
         // MOCK_UPLOAD_MS slows each upload down like a real connection (progress checks need it).
         if (process.env.MOCK_UPLOAD_MS) await new Promise((r) => setTimeout(r, Number(process.env.MOCK_UPLOAD_MS)));
-        return json(res, 200, { id: create(meta, body).id });
+        // Pieces ("Content-Range: bytes a-b/total", or "bytes */total" to ask how far it got), like Drive:
+        // 308 with "Range: bytes=0-N" until the last byte is in, then 200 with the file.
+        const range = req.headers['content-range'];
+        if (!range) return json(res, 200, { id: create(meta, body).id });
+        meta.got ??= [];
+        meta.len ??= 0;
+        meta.puts = (meta.puts || 0) + 1;
+        const m = range.match(/^bytes (?:(\d+)-(\d+)|\*)\/(\d+)$/);
+        if (!m) return json(res, 400, { error: 'bad content-range ' + range });
+        const total = Number(m[3]);
+        if (m[1] !== undefined) {
+          const from = Number(m[1]);
+          if (from !== meta.len || Number(m[2]) - from + 1 !== body.length) return json(res, 400, { error: `bad piece ${range} (have ${meta.len})` });
+          // MOCK_FLAKY: the 2nd piece of every upload is lost, the 3rd arrives only half, both answer 503.
+          if (process.env.MOCK_FLAKY && meta.puts === 2) return json(res, 503, { error: 'backendError' });
+          const keep = process.env.MOCK_FLAKY && meta.puts === 4 ? body.subarray(0, Math.floor(body.length / 2)) : body;
+          meta.got.push(keep);
+          meta.len += keep.length;
+          if (keep !== body) return json(res, 503, { error: 'backendError' });
+          meta.pieces = (meta.pieces || 0) + 1;
+        }
+        if (meta.len === total && meta.done) return json(res, 200, { id: meta.done });
+        if (meta.len === total) {
+          meta.done = create(meta, Buffer.concat(meta.got, meta.len)).id;
+          meta.got = null;
+          return json(res, 200, { id: meta.done });
+        }
+        res.writeHead(308, meta.len ? { range: `bytes=0-${meta.len - 1}` } : {});
+        return res.end();
       }
       if (!/^Bearer at-/.test(req.headers.authorization || '')) return json(res, 401, { error: 'unauthenticated' });
       if (p === '/upload/drive/v3/files' && url.searchParams.get('uploadType') === 'resumable') {
