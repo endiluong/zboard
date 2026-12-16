@@ -2205,6 +2205,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const lowResNow = sizeFor(view.s); // for cards that appear mid-zoom: right size straight away
   // Very far out on a big board, the board is shown as one picture (see FarSnapshot.jsx).
   const snap = settledS < 0.2 && topCards.length > CULL_AFTER && !drawing;
+  const [snapReady, setSnapReady] = useState(false); // painted: the real cards can be hidden now
   // Cards shown live, not in the far-out picture: the ones being dragged, typed in or resized. Selected
   // cards are painted in the picture like the rest (their frame stays live above it), so a covered card
   // stays covered far out too.
@@ -2576,7 +2577,18 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     );
   }
 
-  const gridSize = GRID * view.s;
+  // The dots are their own GPU layer: panning slides it by less than one gap, so nothing is repainted. As a
+  // background of .canvas they were redrawn over the whole screen on every frame, which was nearly all the
+  // drawing work of a pan (~11 ms a frame without a GPU, on a 1366x1024 screen at 2x). Far out the gap doubles
+  // (24, 48, 96... world px), so it stays 17-34 px on screen instead of running together into plain grey.
+  const gap = GRID * 2 ** Math.max(0, Math.round(-Math.log2(view.s)));
+  const dotScale = (gap * view.s) / GRID;
+  const gapPx = gap * view.s;
+  // Size of the layer and of a dot, in steps, so a zoom redraws it only when it passes a doubling. The layer
+  // covers the screen at the smallest scale of each step; zoomed in, the dots are drawn smaller to look the same.
+  const dotStep = dotScale < 1 ? 0.7 : 2 ** Math.floor(Math.log2(dotScale));
+  const dotSize = Math.max(1, 2 ** Math.round(Math.log2(dotScale)));
+  const mod = (v) => ((v % gapPx) + gapPx) % gapPx;
   return (
     <div className="board-wrap" ref={wrapRef}>
       <aside className={actionsOn ? 'toolbar show-actions' : 'toolbar'}>
@@ -2642,7 +2654,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       <div
         className={dragIds.size ? 'canvas moving' : 'canvas'}
         ref={canvasRef}
-        style={{ backgroundSize: `${gridSize}px ${gridSize}px`, backgroundPosition: `${view.x}px ${view.y}px` }}
         onPointerDown={onPointerDown}
         onPointerMove={(e) => (pointer.current = { x: e.clientX, y: e.clientY })}
         onDoubleClick={onDoubleClick}
@@ -2650,8 +2661,12 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         onDragOver={onDragOver}
         onDrop={onDrop}
       >
-        <div className={snap ? 'world snap' : 'world'} ref={worldRef} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }}>
-          <FarSnapshot active={snap} scale={settledS} worldRef={worldRef} rects={rects} cards={cards} files={files} skip={liveIds} version={rectsVersion} />
+        <div
+          className="dots"
+          style={{ width: Math.ceil(canvasSize.w / dotStep) + 2 * GRID, height: Math.ceil(canvasSize.h / dotStep) + 2 * GRID, backgroundSize: `${GRID}px ${GRID}px`, '--dot-r': `${1.2 / dotSize}px`, transform: `translate(${mod(view.x) - gapPx}px, ${mod(view.y) - gapPx}px) scale(${dotScale})` }}
+        />
+        <div className={snap && snapReady ? 'world snap' : 'world'} ref={worldRef} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }}>
+          <FarSnapshot active={snap} scale={settledS} worldRef={worldRef} rects={rects} cards={cards} files={files} skip={liveIds} version={rectsVersion} onDrawn={setSnapReady} />
           {arrowLayer}
           {cardLayer}
           {selFrames}
