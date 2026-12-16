@@ -301,15 +301,12 @@ ZBoard runs inside WSL2 (Ubuntu) and is opened from Windows at <http://localhost
 from sleeping while plugged in: `powercfg /change standby-timeout-ac 0`. (On native Windows, wrap
 `start.ps1` with [NSSM](https://nssm.cc) as a service instead.)
 
-**Update by itself after every merge to `main`** (WSL with systemd, or a Linux box): in WSL run
-`cd ~/zboard && git pull && scripts/home-server/setup.sh`. It runs ZBoard as a systemd user service,
-makes `~/.local/bin/zb-start` rebuild and restart that service, and installs a GitHub Actions runner
-(label `zboard-home`) that only takes the "Deploy to home server" workflow on `main`
-(`.github/workflows/deploy-home.yml`). That workflow fast-forwards `~/zboard`, installs, builds and
-restarts; if the new version fails to build or to start, it goes back to the previous commit.
-It needs a runner registration token from Settings → Actions → Runners → New self-hosted runner. The
-"ZBoard" boot task keeps working: its `start.sh` sees the service, starts it, and stays up so WSL stays awake.
-Undo with `scripts/home-server/setup.sh --uninstall`.
+**Run it as a service** (WSL with systemd, or a Linux box without Docker): in WSL run
+`cd ~/zboard && git pull && scripts/home-server/setup.sh`. It runs ZBoard as a systemd user service and
+makes `~/.local/bin/zb-start` rebuild and restart that service. The "ZBoard" boot task keeps working: its
+`start.sh` sees the service, starts it, and stays up so WSL stays awake.
+Undo with `scripts/home-server/setup.sh --uninstall`. To update by itself after every merge, run ZBoard in
+[Docker](#docker).
 
 **Linux or macOS**: install Node 22.13+, clone, `./start.sh`.
 
@@ -496,10 +493,19 @@ Data and backups are in named volumes (`zboard-data`, `zboard-backup`). On Docke
 bind-mounting a `C:\` folder is slow and breaks SQLite locking. On Linux, set `DATA_PATH` and `BACKUP_PATH`
 in `.env` to real disk folders (owned by uid 1000, the container's `node` user).
 
+**Update by itself after every merge to `main`** (Linux with systemd): run `scripts/docker-server/setup.sh`
+from the checkout. GitHub Actions (`.github/workflows/image.yml`) builds each merge, checks that it starts and
+saves it as `ghcr.io/endiluong/zboard:sha-<commit>`. A timer on the server looks at `main` every minute and
+pulls the new image once it is there. If the build failed there is no image, so nothing changes; if the new
+version doesn't answer, the previous image is started again and that commit is skipped until `main` moves on,
+or until you run `zboard-deploy --force`. The server only pulls, so it needs no runner, token or open port.
+Pushing a tag such as `v1.3.0` also saves that commit as `ghcr.io/endiluong/zboard:1.3.0`.
+Logs: `journalctl -u zboard-deploy`. Undo with `scripts/docker-server/setup.sh --uninstall`.
+
 ## Moving to the Linux mini PC
 
 1. Mount the data and backup disks; set `DATA_PATH` and `BACKUP_PATH` in `.env`.
-2. `docker compose up -d --build`
+2. `docker compose up -d --build`, then `scripts/docker-server/setup.sh` for automatic updates
 3. `tailscale serve --bg 3000` and `sudo tailscale up --ssh`
 4. Install the PWA on the phone from the new ts.net address; update the extension's server address
    (the token moves with the data).
