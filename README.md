@@ -495,7 +495,8 @@ in `.env` to real disk folders (owned by uid 1000, the container's `node` user).
 
 **Update by itself after every merge to `main`** (Linux with systemd): run `scripts/docker-server/setup.sh`
 from the checkout. GitHub Actions (`.github/workflows/image.yml`) builds each merge, checks that it starts and
-saves it as `ghcr.io/endiluong/zboard:sha-<commit>`. A timer on the server looks at `main` every minute and
+waits for your approval (repo **Settings → Environments → production**), then releases it as
+`ghcr.io/endiluong/zboard:sha-<commit>`. A timer on the server looks at `main` every minute and
 pulls the new image once it is there. If the build failed there is no image, so nothing changes; if the new
 version doesn't answer, the previous image is started again and that commit is skipped until `main` moves on,
 or until you run `zboard-deploy --force`. The server only pulls, so it needs no runner, token or open port.

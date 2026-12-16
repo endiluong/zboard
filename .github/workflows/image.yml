@@ -1,9 +1,12 @@
-# Builds the ZBoard Docker image on GitHub, checks that it starts, and saves it to ghcr.io.
+# Builds the ZBoard Docker image on GitHub, checks that it starts, and releases it on ghcr.io.
 # The home server pulls it from there (scripts/docker-server/deploy.sh); nothing here can reach the server.
 #
 #   pull request   build and check only, nothing is saved
-#   main           save as :sha-<commit> and :main; the server deploys :sha-<commit> within about a minute
-#   tag v1.2.3     save as :1.2.3 too, as a named version to go back to
+#   main           build and check, then wait for the owner's approval (environment "production").
+#                  Approved: released as :sha-<commit> and :main, and the server deploys it within about a minute
+#   tag v1.2.3     the same, and released as :1.2.3 too, as a named version to go back to
+#
+# The server only looks for :sha-<commit>, so :build-<commit> (built, not approved) never goes live.
 name: Docker image
 
 on:
@@ -16,14 +19,12 @@ on:
 permissions:
   contents: read
 
-# One build at a time per branch, so an older commit can't overwrite :main after a newer one.
-concurrency:
-  group: image-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
   image:
     runs-on: ubuntu-latest
+    concurrency:
+      group: image-build-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -52,8 +53,32 @@ jobs:
           [ "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/)" = 200 ] || { echo "::error::The web app doesn't load."; ok=0; }
           [ "$ok" = 1 ] || { docker logs candidate; exit 1; }
 
-      - name: Save to ghcr.io
+      - name: Save as not yet approved
         if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag candidate "$IMAGE:build-$GITHUB_SHA"
+          docker push --quiet "$IMAGE:build-$GITHUB_SHA"
+
+  # Waits for the owner's approval, then releases exactly the image that was checked above.
+  release:
+    needs: image
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    # A newer merge replaces an older release that still waits for approval, so :main can't go backwards.
+    concurrency:
+      group: image-release-${{ github.ref }}
+      cancel-in-progress: true
+    permissions:
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+    steps:
+      - name: Release the approved image
         env:
           TOKEN: ${{ github.token }}
         run: |
@@ -64,7 +89,6 @@ jobs:
             refs/tags/v*) tags="$tags ${GITHUB_REF_NAME#v}" ;;
           esac
           for t in $tags; do
-            docker tag candidate "$IMAGE:$t"
-            docker push --quiet "$IMAGE:$t"
+            docker buildx imagetools create -t "$IMAGE:$t" "$IMAGE:build-$GITHUB_SHA"
             echo "- \`$IMAGE:$t\`" >> "$GITHUB_STEP_SUMMARY"
           done
