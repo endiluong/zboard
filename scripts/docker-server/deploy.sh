@@ -2,18 +2,20 @@
 # Update the Docker ZBoard to the newest commit on main. zboard-deploy.timer runs it every minute.
 #
 #   zboard-deploy            deploy if main has a new commit; skip a commit that already failed here
-#   zboard-deploy --force    try again after a failure, and rebuild even when already up to date
+#   zboard-deploy --force    try again after a failure, or redeploy the current commit
 #
-# The server pulls from GitHub; GitHub can't reach the server. So no runner, token or open port is
-# needed, and nothing from a pull request runs here before it is merged.
+# GitHub Actions builds and checks the image (.github/workflows/image.yml); this only pulls it. Until the
+# image for the new commit is there, or if its build failed, the running ZBoard stays as it is.
+# The server pulls from GitHub; GitHub can't reach the server. So no runner, token or open port is needed.
 #
-# If the build fails, the running ZBoard is left alone. If the new version builds but doesn't answer,
-# the previous image is started again. Never touches .env, the data or the backups.
+# If the new version doesn't answer, the previous image is started again. Never touches .env, the data
+# or the backups.
 #
 # setup.sh installs a copy as /usr/local/bin/zboard-deploy, so an update can't change it mid-run.
 set -euo pipefail
 dir=${ZB_DIR:-/opt/stacks/zboard}
-image=${ZB_IMAGE:-zboard}
+registry=${ZB_REGISTRY:-ghcr.io/endiluong/zboard}
+image=${ZB_IMAGE:-zboard}   # the name docker-compose.yml uses
 wait_s=${ZB_WAIT:-90}
 force=
 [ "${1:-}" = --force ] && force=1
@@ -53,11 +55,17 @@ answers() {
   return 1
 }
 
-# Remember the commit, so the timer doesn't rebuild a broken version every minute.
+# Remember the commit, so the timer doesn't restart into a broken version every minute.
 give_up() {
   echo "$new" > "$failed_file"
   git reset --hard --quiet "$old"
 }
+
+pulled=$registry:sha-$new
+if ! out=$(docker pull --quiet "$pulled" 2>&1); then
+  echo "No image for $(name "$new") yet: $(printf '%s' "$out" | tail -n 1)"
+  exit 0
+fi
 
 echo "Updating $(name "$old") → $(name "$new")"
 had_image=
@@ -66,14 +74,12 @@ if docker image inspect "$image:latest" >/dev/null 2>&1; then
   had_image=1
 fi
 git merge --ff-only --quiet "$new"
+docker tag "$pulled" "$image:latest"
 
-if ! docker compose build --quiet; then
-  give_up
-  die "the build failed. ZBoard still runs $(name "$old"). Fix main, or try again with: zboard-deploy --force"
-fi
-
-if docker compose up -d --no-build --quiet-pull && answers; then
+if docker compose up -d --no-build && answers; then
   rm -f "$failed_file"
+  # Keep the running and the previous image; older ones can be pulled again.
+  docker images "$registry" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$pulled" | xargs -r docker rmi >/dev/null || true
   docker image prune -f >/dev/null || true
   echo "ZBoard runs $(name "$new") on port $port."
   exit 0

@@ -494,10 +494,12 @@ bind-mounting a `C:\` folder is slow and breaks SQLite locking. On Linux, set `D
 in `.env` to real disk folders (owned by uid 1000, the container's `node` user).
 
 **Update by itself after every merge to `main`** (Linux with systemd): run `scripts/docker-server/setup.sh`
-from the checkout. A timer looks at `main` every minute and, when it has moved, builds and starts the new
-version. If the build fails, the running version is left alone; if the new version doesn't answer, the
-previous image is started again. A commit that failed is skipped until `main` moves on, or until you run
-`zboard-deploy --force`. The server only pulls from GitHub, so it needs no runner, token or open port.
+from the checkout. GitHub Actions (`.github/workflows/image.yml`) builds each merge, checks that it starts and
+saves it as `ghcr.io/endiluong/zboard:sha-<commit>`. A timer on the server looks at `main` every minute and
+pulls the new image once it is there. If the build failed there is no image, so nothing changes; if the new
+version doesn't answer, the previous image is started again and that commit is skipped until `main` moves on,
+or until you run `zboard-deploy --force`. The server only pulls, so it needs no runner, token or open port.
+Pushing a tag such as `v1.3.0` also saves that commit as `ghcr.io/endiluong/zboard:1.3.0`.
 Logs: `journalctl -u zboard-deploy`. Undo with `scripts/docker-server/setup.sh --uninstall`.
 
 ## Moving to the Linux mini PC

@@ -14,9 +14,9 @@ The development checkout is in **WSL Ubuntu** (`~/zboard`, user `zlud`), even wh
   so use a login shell (`bash -l`) or source `~/.nvm/nvm.sh`.
 - **git and gh** only inside WSL. If `gh` there isn't logged in, ask the user to run `gh auth login` in WSL.
 - Real server: Docker on the home server (`/opt/stacks/zboard`, port 3000), **not** WSL. Every merge to main
-  deploys itself within about a minute: `zboard-deploy.timer` there runs `scripts/docker-server/deploy.sh`, which
-  goes back to the previous version if the new one doesn't build or answer. Never start the real server in WSL
-  as well: both would back up to the same Google Drive.
+  deploys itself: GitHub Actions builds the image (`.github/workflows/image.yml`), then `zboard-deploy.timer` on the
+  server pulls it (`scripts/docker-server/deploy.sh`) and goes back to the previous one if it doesn't answer.
+  Never start the real server in WSL as well: both would back up to the same Google Drive.
 - Test server, in WSL: `~/.local/bin/zb-test-server` (port 3200).
 - The Chrome extension is loaded unpacked from `C:\Users\PC\Desktop\zboard-clipper`; copy `extension/`
   there after changing it, then reload it in `chrome://extensions`.
