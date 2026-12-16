@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install, build and restart the home ZBoard (the zboard user service) from the current checkout.
-# Used by the deploy workflow after it fast-forwards ~/zboard, and by `zb-start` by hand.
+# Used by `zb-start` by hand. A Docker server uses scripts/docker-server/deploy.sh instead.
 #
 #   deploy.sh                 build what is checked out, restart, check it answers
 #   deploy.sh --rollback REV  same, but if the install or build fails, go back to REV, rebuild that,

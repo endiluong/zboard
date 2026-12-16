@@ -1,18 +1,15 @@
 #!/usr/bin/env bash
-# One-time setup of auto-deploy on the home ZBoard (WSL with systemd, or any Linux box):
+# One-time setup of the home ZBoard without Docker (WSL with systemd, or any Linux box):
 #   1. runs ZBoard as a systemd user service (zboard.service) that starts at boot
 #   2. points ~/.local/bin/zb-start at deploy.sh (install, build, restart, check)
-#   3. installs a GitHub Actions runner (label zboard-home) as a user service, with a job guard
-#      that only lets the "Deploy to home server" workflow on main run on it
+# For a Docker server that updates itself after every merge, use scripts/docker-server/setup.sh instead.
 #
 # Run in WSL from the repo:   cd ~/zboard && scripts/home-server/setup.sh
-# It asks before restarting ZBoard (a few seconds down) and asks for a runner registration token
-# (repo Settings → Actions → Runners → New self-hosted runner; it is valid for one hour).
-# Safe to run again. Undo: scripts/home-server/setup.sh --uninstall
+# It asks before restarting ZBoard (a few seconds down). Safe to run again.
+# Undo: scripts/home-server/setup.sh --uninstall (also removes the runner that older versions installed)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
-repo_url=https://github.com/endiluong/zboard
 runner_dir=$HOME/actions-runner
 units=$HOME/.config/systemd/user
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
@@ -23,6 +20,8 @@ die() { echo "setup: $*" >&2; exit 1; }
 if [ "${1:-}" = --uninstall ]; then
   say "Removing the runner and going back to the old zb-start"
   systemctl --user disable --now zboard-runner.service 2>/dev/null || true
+  # The unit only ever stopped run.sh (KillMode=process); the runner itself kept taking jobs.
+  pkill -INT -f "$runner_dir/bin/Runner.Listener" 2>/dev/null || true
   if [ -x "$runner_dir/config.sh" ] && [ -f "$runner_dir/.runner" ]; then
     read -rsp "Runner removal token (Settings → Actions → Runners → zboard-home → Remove), or Enter to skip: " t; echo
     [ -n "$t" ] && (cd "$runner_dir" && ./config.sh remove --token "$t") || echo "Remove zboard-home on GitHub by hand."
@@ -52,7 +51,7 @@ for b in node npm npx; do
 done
 echo "systemd, lingering, node $(node -v): ok"
 
-say "1/3  ZBoard as a service"
+say "1/2  ZBoard as a service"
 mkdir -p "$units"
 sed "s#%h/zboard#$root#g" "$here/zboard.service" > "$units/zboard.service"
 systemctl --user daemon-reload
@@ -68,7 +67,7 @@ else
   "$root/scripts/home-server/deploy.sh"
 fi
 
-say "2/3  zb-start"
+say "2/2  zb-start"
 mkdir -p "$HOME/.local/bin"
 if [ -f "$HOME/.local/bin/zb-start" ] && ! grep -q home-server/deploy.sh "$HOME/.local/bin/zb-start"; then
   cp "$HOME/.local/bin/zb-start" "$HOME/.local/bin/zb-start.before-deploy"
@@ -78,49 +77,8 @@ printf '#!/usr/bin/env bash\n# Install, build and restart ZBoard (the zboard use
 chmod +x "$HOME/.local/bin/zb-start"
 echo "zb-start now runs scripts/home-server/deploy.sh"
 
-say "3/3  GitHub Actions runner"
-mkdir -p "$runner_dir"
-if [ ! -x "$runner_dir/config.sh" ]; then
-  # Signed-in gh first: GitHub allows only 60 anonymous API calls an hour per IP, and they run out.
-  rel=$(gh api repos/actions/runner/releases/latest 2>/dev/null ||
-    curl -fsSL https://api.github.com/repos/actions/runner/releases/latest) ||
-    die "could not ask GitHub for the latest runner (anonymous rate limit?). Sign in with: gh auth login"
-  ver=$(printf '%s' "$rel" | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' | head -1)
-  sha=$(printf '%s' "$rel" | grep -o 'BEGIN SHA linux-x64 -->[0-9a-f]*' | sed 's/.*-->//' | head -1)
-  [ -n "$ver" ] && [ -n "$sha" ] || die "could not read the latest runner release from GitHub."
-  tgz=actions-runner-linux-x64-$ver.tar.gz
-  echo "Downloading runner $ver…"
-  curl -fsSL -o "$runner_dir/$tgz" "https://github.com/actions/runner/releases/download/v$ver/$tgz"
-  echo "$sha  $runner_dir/$tgz" | sha256sum -c --quiet - || die "runner download failed its checksum."
-  tar -xzf "$runner_dir/$tgz" -C "$runner_dir" && rm "$runner_dir/$tgz"
-fi
-if ! ldconfig -p 2>/dev/null | grep -q libicu; then
-  echo "The runner needs libicu; installing its dependencies (asks for sudo)…"
-  sudo "$runner_dir/bin/installdependencies.sh"
-fi
-install -m 0755 "$here/job-guard.sh" "$runner_dir/zboard-job-guard.sh"
-if [ ! -f "$runner_dir/.runner" ]; then
-  read -rsp "Runner registration token (from $repo_url/settings/actions/runners/new): " token; echo
-  [ -n "$token" ] || die "no token given."
-  (cd "$runner_dir" && ./config.sh --unattended --replace --url "$repo_url" --token "$token" \
-    --name zboard-home --labels zboard-home --no-default-labels --work _work)
-fi
-# The job guard runs before every job; a failing guard fails the job before its steps.
-touch "$runner_dir/.env"
-grep -v '^ACTIONS_RUNNER_HOOK_JOB_STARTED=' "$runner_dir/.env" > "$runner_dir/.env.tmp" || true
-echo "ACTIONS_RUNNER_HOOK_JOB_STARTED=$runner_dir/zboard-job-guard.sh" >> "$runner_dir/.env.tmp"
-mv "$runner_dir/.env.tmp" "$runner_dir/.env"
-cp "$here/zboard-runner.service" "$units/zboard-runner.service"
-systemctl --user daemon-reload
-systemctl --user enable zboard-runner.service >/dev/null
-systemctl --user restart zboard-runner.service
-sleep 3
-systemctl --user is-active --quiet zboard-runner.service || die "runner did not start: journalctl --user -u zboard-runner"
-echo "Runner zboard-home is running."
-
 say "Done"
 echo "- ZBoard: zboard.service on :$port (systemctl --user status zboard)"
-echo "- Runner: zboard-runner.service; it should show Idle at $repo_url/settings/actions/runners"
 if grep -qi microsoft /proc/version 2>/dev/null; then
   # systemd services alone don't keep WSL awake; the "ZBoard" boot task did, by running the server.
   # Its start.sh now sees the service and just stays up. Restarting the server above ended it: start it again.
