@@ -12,6 +12,16 @@ import { cardFileId } from './util.js';
 const CARD_BG = { null: '#ffffff', yellow: '#fff3b8', green: '#d8f2d0', blue: '#d6e6ff', pink: '#ffd9e4', purple: '#e7dcff', grey: '#e6e4df' };
 const HEXC = /^#[0-9a-f]{6}$/i;
 const MAX_SIDE = 4096; // canvas size limit, in device pixels
+const WAIT_MS = 2500; // longest wait for the small previews before the first drawing
+
+// Still showing its 800 px preview. Drawing those makes the browser decode them all at once, on the main
+// thread: 2.3 s without a frame for 140 photos (4x slowed CPU). With the 96 px ones it takes 0.04 s.
+const isBig = (img) => img.naturalWidth > 300 && /\/thumb(\?|$)/.test(img.currentSrc || img.src);
+
+const onScreen = (el) => {
+  const r = el.getBoundingClientRect();
+  return r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;
+};
 
 function roundRect(g, x, y, w, h, r) {
   g.beginPath();
@@ -19,9 +29,10 @@ function roundRect(g, x, y, w, h, r) {
   g.fill();
 }
 
-export default function FarSnapshot({ active, scale, worldRef, rects, cards, files, skip, version }) {
+export default function FarSnapshot({ active, scale, worldRef, rects, cards, files, skip, version, onDrawn }) {
   const canvasRef = useRef(null);
   const timer = useRef(0);
+  const since = useRef(0); // when it became active
   const shown = useRef(false); // drawn since it became active
 
   useEffect(() => {
@@ -105,7 +116,7 @@ export default function FarSnapshot({ active, scale, worldRef, rects, cards, fil
         if (!img || !wrap) continue;
         const wx = r.x + (wrap.offsetParent === el ? wrap.offsetLeft : 0);
         const wy = r.y + (wrap.offsetParent === el ? wrap.offsetTop : 0);
-        if (img.complete && img.naturalWidth) {
+        if (img.complete && img.naturalWidth && !isBig(img)) {
           // Like object-fit: cover, so a picture taller than its frame (a capped PDF page) is cut, not
           // squashed; PDF and video pages keep their top (object-position: top in styles.css).
           const fw = wrap.offsetWidth;
@@ -126,24 +137,37 @@ export default function FarSnapshot({ active, scale, worldRef, rects, cards, fil
     };
     // Redraw shortly after changes, and as previews finish loading.
     const soon = () => {
+      if (!shown.current) return; // the first drawing looks for itself
       clearTimeout(timer.current);
       timer.current = setTimeout(draw, 120);
     };
-    // First time: right away. After that, once changes settle (never per frame while dragging).
-    if (!shown.current) {
-      shown.current = true;
+    // First time: as soon as the small previews are in; until then the live cards stay (Board.jsx, snapReady).
+    // After that, once changes settle (never per frame while dragging).
+    const first = () => {
+      const waiting = [...worldRef.current.querySelectorAll('[data-card-id] img')].some((i) => (i.complete ? isBig(i) : i.loading !== 'lazy' || onScreen(i)));
+      if (waiting && performance.now() - since.current < WAIT_MS) {
+        timer.current = setTimeout(first, 80);
+        return;
+      }
       draw();
-    } else soon();
+      shown.current = true;
+      onDrawn(true);
+    };
+    if (!since.current) since.current = performance.now();
+    if (!shown.current) first();
+    else soon();
     const world = worldRef.current;
     world?.addEventListener('load', soon, true);
     return () => {
       clearTimeout(timer.current);
       world?.removeEventListener('load', soon, true);
     };
-  }, [active, scale, cards, files, skip, version, worldRef, rects]);
+  }, [active, scale, cards, files, skip, version, worldRef, rects, onDrawn]);
+  useEffect(() => (active ? () => onDrawn(false) : undefined), [active, onDrawn]);
 
   if (!active) {
     shown.current = false;
+    since.current = 0;
     return null;
   }
   return <canvas ref={canvasRef} className="far-snapshot" aria-hidden="true" />;
