@@ -98,6 +98,20 @@ CREATE TABLE IF NOT EXISTS drive_files (
   drive_id TEXT NOT NULL,
   uploaded_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  batch TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  who TEXT,
+  who_name TEXT NOT NULL,
+  action TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  ref TEXT,
+  board_id TEXT,
+  title TEXT,
+  changes TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS history_at ON history(at);
 `;
 const SEARCH_VERSION = '3'; // bump to re-index everything on the next start
 
@@ -157,9 +171,9 @@ const ftsQuery = (q) =>
     .map((t) => `"${t}"*`)
     .join(' ');
 
-const CARD_COLS = ['id', 'board_id', 'type', 'x', 'y', 'w', 'h', 'z', 'color', 'column_id', 'sort', 'data', 'created_at', 'updated_at'];
+const CARD_COLS = ['id', 'board_id', 'type', 'x', 'y', 'w', 'h', 'z', 'color', 'column_id', 'sort', 'data', 'created_at', 'updated_at', 'owner_id'];
 const BOARD_COLS = ['id', 'parent_id', 'title', 'color', 'data', 'created_at', 'updated_at'];
-const ARROW_COLS = ['id', 'board_id', 'from_card', 'to_card', 'label', 'color', 'data', 'created_at'];
+const ARROW_COLS = ['id', 'board_id', 'from_card', 'to_card', 'label', 'color', 'data', 'created_at', 'owner_id'];
 const insertSql = (table, cols, verb = 'INSERT') =>
   `${verb} INTO ${table} (${cols.join(', ')}) VALUES (${cols.map((c) => ':' + c).join(', ')})`;
 
@@ -192,6 +206,15 @@ function cleanStrokes(list) {
   });
 }
 const size1 = (v) => Math.min(100000, Math.max(1, Number(v) || 1));
+// Links a key saves must be web addresses: a javascript: one would run when somebody opens the card.
+function checkLinks(data, actor) {
+  if (!actor) return;
+  for (const k of ['url', 'source_url']) {
+    const v = data[k];
+    if (v === undefined || v === null || v === '') continue;
+    if (typeof v !== 'string' || !/^https?:\/\//i.test(v) || !URL.canParse(v)) throw new HttpError(400, 'Links must start with http:// or https://');
+  }
+}
 // Labels: up to 12 short names per card.
 const cleanLabels = (v) =>
   [...new Set((Array.isArray(v) ? v : []).map((x) => String(x).trim().replace(/\s+/g, ' ').slice(0, 30)).filter(Boolean))].slice(0, 12);
@@ -253,6 +276,10 @@ export function createStore(file) {
   if (!fileCols.includes('unused_since')) db.exec('ALTER TABLE files ADD COLUMN unused_since INTEGER'); // see cleanup.js
   if (!fileCols.includes('pages')) db.exec('ALTER TABLE files ADD COLUMN pages INTEGER'); // PDFs
   if (!fileCols.includes('duration')) db.exec('ALTER TABLE files ADD COLUMN duration REAL'); // videos, in seconds
+  // Who made it: the id of a key (access.js), or null for master.
+  for (const t of ['cards', 'arrows']) {
+    if (!db.prepare(`PRAGMA table_info(${t})`).all().some((c) => c.name === 'owner_id')) db.exec(`ALTER TABLE ${t} ADD COLUMN owner_id TEXT`);
+  }
   const now = () => Date.now();
 
   if (!db.prepare('SELECT 1 FROM boards WHERE id = ?').get('root')) {
@@ -265,6 +292,82 @@ export function createStore(file) {
   const getMeta = (key) => db.prepare('SELECT value FROM meta WHERE key = ?').get(key)?.value ?? null;
   const setMeta = (key, value) =>
     db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
+
+  // ---- history: who changed what, with the old and new values (only master can read it) ----
+  // Everything one call changes shares a batch id, so the app shows it as one line ("moved 12 cards").
+  let batch = null;
+  const asOne =
+    (fn) =>
+    (...args) => {
+      if (batch) return fn(...args);
+      batch = newId();
+      try {
+        return fn(...args);
+      } finally {
+        batch = null;
+      }
+    };
+  // A change and its history are saved together or not at all.
+  const write = (fn) => asOne(db.transaction(fn));
+
+  const NOT_LOGGED = new Set(['id', 'created_at', 'updated_at', 'child', 'data']);
+  const PLACE_FIELDS = new Set(['x', 'y', 'z', 'sort', 'column_id', 'board_id']);
+  const MAX_VALUE = 64 * 1024; // a bigger value (a large drawing) is noted by its size only
+  const flat = (row) => ({
+    ...Object.fromEntries(Object.entries(row ?? {}).filter(([k]) => !NOT_LOGGED.has(k))),
+    ...Object.fromEntries(Object.entries(row?.data ?? {}).map(([k, v]) => ['data.' + k, v])),
+  });
+  // actor: { id, name } of a key, or null for master. before/after: the whole row, or null if there was/is none.
+  const record = asOne((actor, action, kind, before, after, title) => {
+    const a = flat(before);
+    const b = flat(after);
+    const changes = {};
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
+      const pair = [a[k] ?? null, b[k] ?? null];
+      const size = pair.map((v) => JSON.stringify(v));
+      if (size[0] !== size[1]) changes[k] = pair.map((v, i) => (size[i].length > MAX_VALUE ? { too_big: size[i].length } : v));
+    }
+    const keys = Object.keys(changes);
+    if (before && after && !keys.length) return;
+    if (action === 'edit' && keys.every((k) => PLACE_FIELDS.has(k))) action = 'move';
+    db.prepare(insertSql('history', ['batch', 'at', 'who', 'who_name', 'action', 'kind', 'ref', 'board_id', 'title', 'changes'])).run({
+      batch,
+      at: now(),
+      who: actor?.id ?? null,
+      who_name: actor?.name ?? 'Master',
+      action,
+      kind,
+      ref: (after ?? before)?.id ?? null,
+      board_id: (after ?? before)?.board_id ?? null,
+      title: String(title ?? '').slice(0, 120),
+      changes: JSON.stringify(changes),
+    });
+  });
+  const cardTitle = (c) => (c.type === 'board' ? getBoard(c.data.boardId)?.title : cardText(c).split('\n')[0]) || '';
+
+  // Newest first; before: the id to carry on from. Comes with the present names of the boards mentioned.
+  function listHistory({ before = null, limit = 100 } = {}) {
+    const rows = db
+      .prepare('SELECT * FROM history WHERE id < ? ORDER BY id DESC LIMIT ?')
+      .all(before ?? Number.MAX_SAFE_INTEGER, limit)
+      .map((r) => ({ ...r, changes: JSON.parse(r.changes) }));
+    const boards = {};
+    for (const id of new Set(rows.flatMap((r) => [r.board_id, ...(r.changes.board_id ?? [])]))) if (id) boards[id] = getBoard(id)?.title ?? null;
+    return { history: rows, boards, more: rows.length === limit };
+  }
+  const allHistory = () => db.prepare('SELECT * FROM history ORDER BY id').all();
+  // After a restore: add what happened since that backup was made.
+  const mergeHistory = db.transaction((rows) => {
+    const known = new Set(db.prepare('SELECT DISTINCT batch FROM history').all().map((r) => r.batch));
+    const cols = ['batch', 'at', 'who', 'who_name', 'action', 'kind', 'ref', 'board_id', 'title', 'changes'];
+    for (const r of rows) if (!known.has(r.batch)) db.prepare(insertSql('history', cols)).run(r);
+  });
+  const pruneHistory = (olderThan) => db.prepare('DELETE FROM history WHERE at < ?').run(olderThan).changes;
+
+  // ---- who may change what: master everything, a key only what it made ----
+  const owns = (row, actor) => !actor || row?.owner_id === actor.id;
+  const notYours = (what) => new HttpError(403, `This password can only change ${what} it made`);
+  const boardCard = (boardId) => parse(db.prepare("SELECT * FROM cards WHERE type = 'board' AND json_extract(data, '$.boardId') = ?").get(boardId));
 
   // ---- reads ----
   const getBoard = (id) => parse(db.prepare('SELECT * FROM boards WHERE id = ?').get(id));
@@ -457,9 +560,12 @@ export function createStore(file) {
     return id;
   }
 
-  function patchBoard(id, p) {
+  // A board belongs to whoever owns its card; Home is master's.
+  const patchBoard = write((id, p, { actor = null } = {}) => {
     const board = getBoard(id);
     if (!board) throw new HttpError(404, 'Board not found');
+    const card = boardCard(id);
+    if (!owns(card, actor)) throw notYours('boards');
     const next = {};
     if ('title' in p) next.title = str(p.title, 500) ?? '';
     if ('color' in p) next.color = str(p.color, 50);
@@ -468,12 +574,15 @@ export function createStore(file) {
     next.updated_at = now();
     const sets = Object.keys(next).map((k) => `${k} = :${k}`).join(', ');
     db.prepare(`UPDATE boards SET ${sets} WHERE id = :id`).run({ ...next, id });
+    if (!actor && card?.owner_id) db.prepare('UPDATE cards SET owner_id = NULL WHERE id = ?').run(card.id); // master changed it: now master's
     indexBoard(id);
-    return getBoard(id);
-  }
+    const after = getBoard(id);
+    record(actor, 'edit', 'board', { ...board, board_id: id }, { ...after, board_id: id }, after.title);
+    return after;
+  });
 
-  // Deep copy of a board and everything inside it, under a new parent.
-  function copyBoard(srcId, parentId) {
+  // Deep copy of a board and everything inside it, under a new parent. The copy belongs to whoever makes it.
+  function copyBoard(srcId, parentId, actor) {
     const src = getBoard(srcId);
     if (!src) throw new HttpError(404, 'Board to copy not found');
     const id = newId();
@@ -485,17 +594,19 @@ export function createStore(file) {
     const map = new Map(cards.map((c) => [c.id, newId()]));
     for (const c of cards) {
       const data = { ...c.data };
-      if (c.type === 'board' && data.boardId) data.boardId = copyBoard(data.boardId, id);
+      if (c.type === 'board' && data.boardId) data.boardId = copyBoard(data.boardId, id, actor);
       db.prepare(insertSql('cards', CARD_COLS)).run(
-        pack({ ...c, id: map.get(c.id), board_id: id, column_id: c.column_id ? map.get(c.column_id) ?? null : null, data, created_at: t, updated_at: t })
+        pack({ ...c, id: map.get(c.id), board_id: id, column_id: c.column_id ? map.get(c.column_id) ?? null : null, data, created_at: t, updated_at: t, owner_id: actor?.id ?? null })
       );
       indexCard(map.get(c.id));
+      const made = getCard(map.get(c.id));
+      record(actor, 'create', 'card', null, made, cardTitle(made));
     }
     for (const a of arrowsOf(srcId)) {
       if (!map.has(a.from_card) || !map.has(a.to_card)) continue;
-      db.prepare(insertSql('arrows', ARROW_COLS)).run(
-        pack({ ...a, id: newId(), board_id: id, from_card: map.get(a.from_card), to_card: map.get(a.to_card), created_at: t })
-      );
+      const arrow = { ...a, id: newId(), board_id: id, from_card: map.get(a.from_card), to_card: map.get(a.to_card), created_at: t, owner_id: actor?.id ?? null };
+      db.prepare(insertSql('arrows', ARROW_COLS)).run(pack(arrow));
+      record(actor, 'create', 'arrow', null, arrow, arrow.label);
     }
     return id;
   }
@@ -510,15 +621,16 @@ export function createStore(file) {
     return col && col.type === 'column' && col.board_id === boardId ? columnId : null;
   }
 
-  function insertCard(boardId, c) {
+  function insertCard(boardId, c, actor) {
     if (!obj(c)) throw new HttpError(400, 'Card must be an object');
     if (!CARD_TYPES.has(c.type)) throw new HttpError(400, `Unknown card type: ${c.type}`);
     if (c.id != null && !isId(c.id)) throw new HttpError(400, 'Bad card id');
     const id = c.id || newId();
     if (getCard(id)) throw new HttpError(409, `Card ${id} already exists`);
     const data = cleanData(c.type, { ...(obj(c.data) ?? {}) });
+    checkLinks(data, actor);
     if (c.type === 'board') {
-      data.boardId = c.copyFrom ? copyBoard(String(c.copyFrom), boardId) : createBoard(boardId, c.title ?? data.title ?? 'New board');
+      data.boardId = c.copyFrom ? copyBoard(String(c.copyFrom), boardId, actor) : createBoard(boardId, c.title ?? data.title ?? 'New board');
       delete data.title;
     }
     const column_id = validColumn(c.column_id, boardId);
@@ -539,15 +651,18 @@ export function createStore(file) {
         data,
         created_at: t,
         updated_at: t,
+        owner_id: actor?.id ?? null, // from the signed-in key, never from the request
       })
     );
     indexCard(id);
-    return decorate(getCard(id));
+    const made = getCard(id);
+    record(actor, 'create', 'card', null, made, cardTitle(made));
+    return decorate(made);
   }
 
-  const createCards = db.transaction((boardId, list) => {
+  const createCards = write((boardId, list, { actor = null } = {}) => {
     if (!getBoard(boardId)) throw new HttpError(404, 'Board not found');
-    return list.map((c) => insertCard(boardId, c));
+    return list.map((c) => insertCard(boardId, c, actor));
   });
 
   // Move one card (and, for a column, the cards stacked in it) to another board.
@@ -567,14 +682,21 @@ export function createStore(file) {
 
   const FIELDS = { x: {}, y: {}, w: {}, h: {}, z: { int: true }, sort: {} };
 
+  // A key moves only its own cards, so not a column that holds somebody else's.
+  const othersInside = (card, actor) => card.type === 'column' && db.prepare('SELECT * FROM cards WHERE column_id = ?').all(card.id).some((c) => !owns(c, actor));
+
   // Batch update. Returns each touched card's old and new state plus arrow changes.
-  const patchCards = db.transaction((patches) => {
+  // One card that isn't the actor's refuses them all.
+  const patchCards = write((patches, { actor = null } = {}) => {
     if (!Array.isArray(patches)) throw new HttpError(400, 'Expected a list of card changes');
     const before = new Map();
     const moved = new Map();
     for (const p of patches) {
       const card = getCard(p?.id);
       if (!card) continue;
+      if (!owns(card, actor)) throw notYours('cards');
+      if (actor && ['x', 'y', 'board_id'].some((f) => f in p) && othersInside(card, actor)) throw new HttpError(403, "Somebody else's cards are in that column");
+      if (actor && obj(p.data)) checkLinks(p.data, actor);
       if (!before.has(card.id)) before.set(card.id, card);
       if (p.board_id && p.board_id !== card.board_id) {
         if (!getBoard(p.board_id)) throw new HttpError(404, 'Target board not found');
@@ -587,6 +709,8 @@ export function createStore(file) {
       if ('column_id' in p) next.column_id = p.column_id || null;
       if (obj(p.data)) next.data = JSON.stringify(cleanData(card.type, { ...card.data, ...p.data, ...(card.type === 'board' ? { boardId: card.data.boardId } : {}) }));
       if (!Object.keys(next).length) continue;
+      // Master changed what a key wrote: from now on it is master's, so the key can't write over it.
+      if (!actor && card.owner_id && (('color' in next && next.color !== card.color) || ('data' in next && next.data !== JSON.stringify(card.data)))) next.owner_id = null;
       next.updated_at = now();
       const sets = Object.keys(next).map((k) => `${k} = :${k}`).join(', ');
       db.prepare(`UPDATE cards SET ${sets} WHERE id = :id`).run({ ...next, id: card.id });
@@ -611,21 +735,25 @@ export function createStore(file) {
         const fb = getCard(a.from_card).board_id;
         const tb = getCard(a.to_card).board_id;
         if (fb !== tb) {
+          if (!owns(a, actor)) throw new HttpError(409, "Moving that card would delete somebody else's arrow");
           db.prepare('DELETE FROM arrows WHERE id = ?').run(a.id);
+          record(actor, 'delete', 'arrow', a, null, a.label);
           arrowsDeleted.push({ id: a.id, board_id: a.board_id });
         } else if (fb !== a.board_id) {
           db.prepare('UPDATE arrows SET board_id = ? WHERE id = ?').run(fb, a.id);
+          record(actor, 'move', 'arrow', a, { ...a, board_id: fb }, a.label);
           arrowsMoved.push({ arrow: getArrow(a.id), from: a.board_id });
         }
       }
     }
     const changes = [...before].map(([id, old]) => ({ before: old, after: decorate(getCard(id)) }));
+    for (const c of changes) record(actor, 'edit', 'card', c.before, c.after, cardTitle(c.after));
     return { changes, arrowsMoved, arrowsDeleted };
   });
 
   // Delete cards; columns take their stacked cards, board cards take their whole board tree.
   // Returns a snapshot that restore() can put back.
-  const deleteCards = db.transaction((ids) => {
+  const deleteCards = write((ids) => {
     if (!Array.isArray(ids)) throw new HttpError(400, 'Expected a list of card ids');
     const cards = new Map();
     const roots = [];
@@ -656,6 +784,9 @@ export function createStore(file) {
     snapshot.arrows = [...arrows.values()];
     const removed = [...cards.values()].map((c) => ({ id: c.id, board_id: c.board_id }));
     const removedArrows = snapshot.arrows.filter((a) => !boardIds.includes(a.board_id)).map((a) => ({ id: a.id, board_id: a.board_id }));
+    for (const c of snapshot.cards) record(null, 'delete', 'card', c, null, cardTitle(c));
+    for (const a of snapshot.arrows) record(null, 'delete', 'arrow', a, null, a.label);
+    for (const c of snapshot.clips) record(null, 'delete', 'clip', c, null, clipTitle(c));
     unindex('card', snapshot.cards.map((c) => c.id));
     unindex('board', boardIds);
     for (const b of roots) db.prepare('DELETE FROM boards WHERE id = ?').run(b);
@@ -664,7 +795,7 @@ export function createStore(file) {
   });
 
   // Put back what deleteCards removed. Rows that already exist are left alone.
-  const restore = db.transaction((snapshot) => {
+  const restore = write((snapshot) => {
     if (!obj(snapshot)) throw new HttpError(400, 'Expected a snapshot');
     const boards = Array.isArray(snapshot.boards) ? [...snapshot.boards] : [];
     const restoredBoards = [];
@@ -686,13 +817,13 @@ export function createStore(file) {
     for (const c of snapshot.cards ?? []) {
       if (getCard(c.id)) continue;
       if (!getBoard(c.board_id)) throw new HttpError(409, 'Cannot restore: the board this card was on no longer exists');
-      db.prepare(insertSql('cards', CARD_COLS)).run(pack(c));
+      db.prepare(insertSql('cards', CARD_COLS)).run(pack({ ...c, owner_id: c.owner_id ?? null }));
       cards.push(c.id);
     }
     const arrows = [];
     for (const a of snapshot.arrows ?? []) {
       if (getArrow(a.id) || !getCard(a.from_card) || !getCard(a.to_card) || !getBoard(a.board_id)) continue;
-      db.prepare(insertSql('arrows', ARROW_COLS)).run(pack(a));
+      db.prepare(insertSql('arrows', ARROW_COLS)).run(pack({ ...a, owner_id: a.owner_id ?? null }));
       arrows.push(a.id);
     }
     const clips = [];
@@ -703,6 +834,9 @@ export function createStore(file) {
     }
     for (const id of restoredBoards) indexBoard(id);
     for (const id of cards) indexCard(id);
+    for (const c of cards.map(getCard)) record(null, 'restore', 'card', null, c, cardTitle(c));
+    for (const a of arrows.map(getArrow)) record(null, 'restore', 'arrow', null, a, a.label);
+    for (const c of clips.map(getClip)) record(null, 'restore', 'clip', null, c, clipTitle(c));
     return {
       boards: restoredBoards,
       cards: cards.map(getCard).map(decorate),
@@ -712,7 +846,7 @@ export function createStore(file) {
   });
 
   // ---- arrows ----
-  function createArrow(boardId, a) {
+  const createArrow = write((boardId, a, { actor = null } = {}) => {
     if (!getBoard(boardId)) throw new HttpError(404, 'Board not found');
     if (!obj(a)) throw new HttpError(400, 'Arrow must be an object');
     if (a.id != null && !isId(a.id)) throw new HttpError(400, 'Bad arrow id');
@@ -724,60 +858,74 @@ export function createStore(file) {
     const id = a.id || newId();
     if (getArrow(id)) throw new HttpError(409, `Arrow ${id} already exists`);
     db.prepare(insertSql('arrows', ARROW_COLS)).run(
-      pack({ id, board_id: boardId, from_card: from.id, to_card: to.id, label: str(a.label, 500), color: str(a.color, 50), data: obj(a.data) ?? {}, created_at: now() })
+      pack({ id, board_id: boardId, from_card: from.id, to_card: to.id, label: str(a.label, 500), color: str(a.color, 50), data: obj(a.data) ?? {}, created_at: now(), owner_id: actor?.id ?? null })
     );
-    return getArrow(id);
-  }
+    const made = getArrow(id);
+    record(actor, 'create', 'arrow', null, made, made.label);
+    return made;
+  });
 
-  function patchArrow(id, p) {
+  const patchArrow = write((id, p, { actor = null } = {}) => {
     const arrow = getArrow(id);
     if (!arrow) throw new HttpError(404, 'Arrow not found');
+    if (!owns(arrow, actor)) throw notYours('arrows');
     const next = {};
     if ('label' in p) next.label = str(p.label, 500);
     if ('color' in p) next.color = str(p.color, 50);
     if (obj(p.data)) next.data = JSON.stringify({ ...arrow.data, ...p.data });
     if (!Object.keys(next).length) return arrow;
+    if (!actor) next.owner_id = null; // master changed it: now master's
     const sets = Object.keys(next).map((k) => `${k} = :${k}`).join(', ');
     db.prepare(`UPDATE arrows SET ${sets} WHERE id = :id`).run({ ...next, id });
-    return getArrow(id);
-  }
+    const after = getArrow(id);
+    record(actor, 'edit', 'arrow', arrow, after, after.label);
+    return after;
+  });
 
-  function deleteArrow(id) {
+  const deleteArrow = write((id) => {
     const arrow = getArrow(id);
     if (!arrow) throw new HttpError(404, 'Arrow not found');
     db.prepare('DELETE FROM arrows WHERE id = ?').run(id);
+    record(null, 'delete', 'arrow', arrow, null, arrow.label);
     return arrow;
-  }
+  });
 
   // ---- saved items (clips): things saved from web pages, waiting in a board's inbox ----
   const CLIP_KINDS = new Set(['image', 'link', 'text']);
   const getClip = (id) => parse(db.prepare('SELECT * FROM clips WHERE id = ?').get(id));
-  function createClip(boardId, kind, data) {
+  const clipTitle = (c) => c.data.title || c.data.text || c.data.page_title || c.data.alt || '';
+  const createClip = write((boardId, kind, data) => {
     if (!getBoard(boardId)) throw new HttpError(404, 'Board not found');
     if (!CLIP_KINDS.has(kind)) throw new HttpError(400, `Unknown kind: ${kind}`);
     const id = newId();
     db.prepare('INSERT INTO clips (id, board_id, kind, data, created_at) VALUES (?, ?, ?, ?, ?)').run(id, boardId, kind, JSON.stringify(data || {}), now());
-    return getClip(id);
-  }
+    const made = getClip(id);
+    record(null, 'create', 'clip', null, made, clipTitle(made));
+    return made;
+  });
   const listClips = (boardId) =>
     (boardId ? db.prepare('SELECT * FROM clips WHERE board_id = ? ORDER BY created_at DESC').all(boardId) : db.prepare('SELECT * FROM clips ORDER BY created_at DESC').all()).map(parse);
-  function patchClip(id, p) {
+  // quiet: the server filling in a link's preview, not somebody's change.
+  const patchClip = write((id, p, { quiet = false } = {}) => {
     const clip = getClip(id);
     if (!clip) throw new HttpError(404, 'Saved item not found');
     if (p.board_id && !getBoard(p.board_id)) throw new HttpError(404, 'Board not found');
     const data = obj(p.data) ? JSON.stringify({ ...clip.data, ...p.data }) : JSON.stringify(clip.data);
     db.prepare('UPDATE clips SET board_id = ?, data = ? WHERE id = ?').run(p.board_id || clip.board_id, data, id);
-    return getClip(id);
-  }
-  function deleteClip(id) {
+    const after = getClip(id);
+    if (!quiet) record(null, 'edit', 'clip', clip, after, clipTitle(after));
+    return after;
+  });
+  const deleteClip = write((id, { action = 'delete' } = {}) => {
     const clip = getClip(id);
     if (!clip) throw new HttpError(404, 'Saved item not found');
     db.prepare('DELETE FROM clips WHERE id = ?').run(id);
+    record(null, action, 'clip', clip, null, clipTitle(clip));
     return clip;
-  }
+  });
   // Turn a clip into a card at (x, y) and take it out of the inbox, in one transaction.
-  const placeClip = db.transaction((id, boardId, x, y, card) => {
-    const clip = deleteClip(id);
+  const placeClip = write((id, boardId, x, y, card) => {
+    const clip = deleteClip(id, { action: 'place' });
     const [made] = createCards(boardId || clip.board_id, [{ ...card, x, y }]);
     return { clip, card: made };
   });
@@ -807,6 +955,12 @@ export function createStore(file) {
     db,
     getMeta,
     setMeta,
+    asOne,
+    record,
+    listHistory,
+    allHistory,
+    mergeHistory,
+    pruneHistory,
     getBoard,
     getCard,
     listBoards,

@@ -13,7 +13,7 @@ if (-not (Test-Path .env)) {
   Write-Host 'Created .env from .env.example. Set APP_PASSWORD in it, then run start.ps1 again.'
   exit 1
 }
-if (Select-String -Path .env -Pattern '^APP_PASSWORD=(change-me)?\s*$' -Quiet) { throw 'Set APP_PASSWORD in .env first (it is empty or still change-me).' }
+if (-not (Select-String -Path .env -Pattern '^APP_PASSWORD_HASH=.' -Quiet) -and (Select-String -Path .env -Pattern '^APP_PASSWORD=(change-me)?\s*$' -Quiet)) { throw 'Set APP_PASSWORD in .env first (it is empty or still change-me).' }
 
 Write-Host 'Installing server packages...'
 Push-Location server

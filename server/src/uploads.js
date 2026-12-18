@@ -43,9 +43,11 @@ export function mountUploads(app, { dir, tmpDir, maxBytes, storeUpload, log }) {
     fs.writeFileSync(tmp, JSON.stringify(m));
     fs.renameSync(tmp, metaPath(m.id));
   };
-  const metaOr404 = (id) => {
+  // A key sees and touches only the uploads it started; master all of them.
+  const mine = (m, who) => who.role === 'master' || m.owner === who.id;
+  const metaOr404 = (id, who) => {
     const m = readMeta(id);
-    if (!m) throw new HttpError(404, 'This upload has expired or was removed');
+    if (!m || !mine(m, who)) throw new HttpError(404, 'This upload has expired or was removed');
     return m;
   };
   const view = (m) => ({
@@ -83,6 +85,7 @@ export function mountUploads(app, { dir, tmpDir, maxBytes, storeUpload, log }) {
       x: Number.isFinite(Number(b.x)) ? Math.round(Number(b.x)) : 0,
       y: Number.isFinite(Number(b.y)) ? Math.round(Number(b.y)) : 0,
       hashes: {},
+      owner: req.who.id,
       created_at: now,
       touched_at: now,
     };
@@ -99,15 +102,15 @@ export function mountUploads(app, { dir, tmpDir, maxBytes, storeUpload, log }) {
     const list = fs
       .readdirSync(dir)
       .map(readMeta)
-      .filter(Boolean)
+      .filter((m) => m && mine(m, req.who))
       .sort((a, b) => b.created_at - a.created_at);
     res.json({ uploads: list.map(view) });
   });
 
-  app.get('/api/uploads/:id', (req, res) => res.json({ upload: view(metaOr404(req.params.id)) }));
+  app.get('/api/uploads/:id', (req, res) => res.json({ upload: view(metaOr404(req.params.id, req.who)) }));
 
   app.put('/api/uploads/:id/pieces/:n', express.raw({ type: () => true, limit: PIECE + 1024 }), (req, res) => {
-    const m = metaOr404(req.params.id);
+    const m = metaOr404(req.params.id, req.who);
     const n = Number(req.params.n);
     if (!Number.isInteger(n) || n < 0 || n >= pieceCount(m.size)) throw new HttpError(400, 'No such piece');
     const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
@@ -135,44 +138,45 @@ export function mountUploads(app, { dir, tmpDir, maxBytes, storeUpload, log }) {
   app.post('/api/uploads/:id/finish', async (req, res) => {
     const id = req.params.id;
     // Two tabs (or a retried request) finishing at once get the same result.
+    if (finishing.has(id) && !mine(finishing.get(id), req.who)) throw new HttpError(404, 'This upload has expired or was removed');
     if (!finishing.has(id)) {
-      finishing.set(
-        id,
-        (async () => {
-          const m = metaOr404(id);
-          const missing = [];
-          for (let n = 0; n < pieceCount(m.size); n++) if (!m.hashes[n] || !fs.existsSync(piecePath(id, n))) missing.push(n);
-          if (missing.length) throw new HttpError(409, `Pieces still missing: ${missing.slice(0, 20).join(', ')}`);
-          const joined = path.join(tmpDir, 'join-' + id);
+      const m = metaOr404(id, req.who);
+      const job = (async () => {
+        const missing = [];
+        for (let n = 0; n < pieceCount(m.size); n++) if (!m.hashes[n] || !fs.existsSync(piecePath(id, n))) missing.push(n);
+        if (missing.length) throw new HttpError(409, `Pieces still missing: ${missing.slice(0, 20).join(', ')}`);
+        const joined = path.join(tmpDir, 'join-' + id);
+        try {
+          const out = fs.openSync(joined, 'w');
           try {
-            const out = fs.openSync(joined, 'w');
-            try {
-              for (let n = 0; n < pieceCount(m.size); n++) fs.writeSync(out, fs.readFileSync(piecePath(id, n)));
-            } finally {
-              fs.closeSync(out);
-            }
-          } catch (e) {
-            fs.rmSync(joined, { force: true });
-            throw diskError(e);
-          }
-          if (fs.statSync(joined).size !== m.size) {
-            fs.rmSync(joined, { force: true });
-            throw new HttpError(500, 'The joined file has the wrong size');
-          }
-          try {
-            const file = await storeUpload({ path: joined, originalname: m.name, mimetype: m.mime, size: m.size }, { utf8Name: true });
-            fs.rmSync(dirOf(id), { recursive: true, force: true });
-            return { file, board_id: m.board_id, x: m.x, y: m.y };
+            for (let n = 0; n < pieceCount(m.size); n++) fs.writeSync(out, fs.readFileSync(piecePath(id, n)));
           } finally {
-            fs.rmSync(joined, { force: true });
+            fs.closeSync(out);
           }
-        })().finally(() => setTimeout(() => finishing.delete(id), 60_000))
-      );
+        } catch (e) {
+          fs.rmSync(joined, { force: true });
+          throw diskError(e);
+        }
+        if (fs.statSync(joined).size !== m.size) {
+          fs.rmSync(joined, { force: true });
+          throw new HttpError(500, 'The joined file has the wrong size');
+        }
+        try {
+          const file = await storeUpload({ path: joined, originalname: m.name, mimetype: m.mime, size: m.size }, { utf8Name: true });
+          fs.rmSync(dirOf(id), { recursive: true, force: true });
+          return { file, board_id: m.board_id, x: m.x, y: m.y };
+        } finally {
+          fs.rmSync(joined, { force: true });
+        }
+      })().finally(() => setTimeout(() => finishing.delete(id), 60_000));
+      finishing.set(id, { owner: m.owner, job });
     }
-    res.json(await finishing.get(id));
+    res.json(await finishing.get(id).job);
   });
 
   app.delete('/api/uploads/:id', (req, res) => {
+    const m = readMeta(req.params.id);
+    if (m && !mine(m, req.who)) throw new HttpError(404, 'This upload has expired or was removed');
     if (isId(req.params.id)) fs.rmSync(dirOf(req.params.id), { recursive: true, force: true });
     res.json({ ok: true });
   });
