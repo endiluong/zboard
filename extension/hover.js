@@ -44,17 +44,18 @@
   .search { flex: 1; min-width: 0; height: 32px; padding: 0 9px; border: 1px solid #d9d7d2; border-radius: 7px; outline: none; color: #23221f; background: #fff; }
   .search:focus { border-color: #23221f; }
   .list { overflow: auto; padding: 4px 0; }
-  .row { display: block; width: 100%; padding: 7px 12px; border: 0; background: none; text-align: left; cursor: pointer; color: #23221f;
+  .row { display: block; width: 100%; padding: 7px 12px; border: 0; background: none; text-align: left; cursor: pointer; color: #6b6860;
          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .row:hover, .row.on { background: #f1f0ed; }
-  .row .hint { color: #8e8e93; font-size: 12px; margin-left: 6px; }
+  .row.root { font-weight: 700; color: #23221f; }
+  .row .hint { font-weight: 400; color: #8e8e93; font-size: 12px; margin-left: 6px; }
   .label { padding: 6px 12px 2px; color: #8e8e93; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
   .msg { padding: 14px 12px; color: #5b5a57; }
   .msg.err { color: #c93a32; }
 </style>
 <button class="btn" title="Save to ZBoard"><img alt="" />Save</button>
 <div class="panel" role="dialog" aria-label="Save to ZBoard">
-  <div class="head"><img class="thumb" alt="" /><input class="search" placeholder="Find a board…" /></div>
+  <div class="head"><img class="thumb" alt="" /><input class="search" placeholder="Find any board…" /></div>
   <div class="list"></div>
 </div>`;
   const btn = root.querySelector('.btn');
@@ -213,10 +214,10 @@
     render();
   });
 
-  function row(b, hint) {
+  function row(b, hint, indent = 0) {
     const r = document.createElement('button');
-    r.className = 'row';
-    r.style.paddingLeft = 12 + (hint ? 0 : b.depth * 14) + 'px';
+    r.className = b.depth <= 1 ? 'row root' : 'row'; // Home and the boards on it stand out
+    r.style.paddingLeft = 12 + indent * 14 + 'px';
     r.textContent = b.title || 'Untitled';
     if (hint) {
       const h = document.createElement('span');
@@ -237,12 +238,32 @@
       if (last) list.append(row(last, 'last used'));
       const l = document.createElement('div');
       l.className = 'label';
-      l.textContent = 'All boards';
+      l.textContent = 'Boards';
       list.append(l);
     }
-    const shown = q ? tree.filter((b) => (b.title || '').toLowerCase().includes(q)) : tree;
-    for (const b of shown) list.append(row(b, q && b.path ? b.path : ''));
-    if (!shown.length) list.innerHTML = '<div class="msg">No board with that name.</div>';
+    // The boards chosen in ZBoard; typing searches all of them.
+    const shown = tree.filter((b) => (q ? (b.title || '').toLowerCase().includes(q) : b.listed));
+    const byId = new Map(tree.map((b) => [b.id, b]));
+    for (const b of shown) {
+      if (q) {
+        list.append(row(b, b.path));
+        continue;
+      }
+      // Indented under the listed boards it is inside; boards in between that aren't listed are named beside it.
+      let indent = 0;
+      const between = [];
+      for (let p = byId.get(b.parent); p && p.depth > 0; p = byId.get(p.parent)) {
+        if (p.listed) indent++;
+        else if (!indent) between.unshift(p.title || 'Untitled');
+      }
+      list.append(row(b, between.length ? 'in ' + between.join(' › ') : '', indent));
+    }
+    if (!shown.length) {
+      const m = document.createElement('div');
+      m.className = 'msg';
+      m.textContent = q ? 'No board with that name.' : 'Type to find a board.';
+      list.append(m);
+    }
     list.firstElementChild?.classList?.contains('row') && list.firstElementChild.classList.add('on');
   }
   search.addEventListener('input', () => boards && render());

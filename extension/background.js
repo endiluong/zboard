@@ -163,7 +163,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       const tree = boardTree(await listBoards());
       const byId = new Map(tree.map((b) => [b.id, b]));
       const path = (b) => (b.parent_id && byId.has(b.parent_id) ? [...path(byId.get(b.parent_id)), b.parent_id] : []);
-      return { tree: tree.map((b) => ({ id: b.id, title: b.title, depth: b.depth, path: path(b).map((id) => byId.get(id).title || 'Untitled').join(' › ') })), last: s.board };
+      // listed: chosen in ZBoard (Menu → Browser extension). An older ZBoard doesn't say: Home and the boards on it.
+      return { tree: tree.map((b) => ({ id: b.id, parent: b.parent_id, title: b.title, depth: b.depth, listed: b.clipper ?? b.depth <= 1, path: path(b).map((id) => byId.get(id).title || 'Untitled').join(' › ') })), last: s.board };
     })()
       .then(reply)
       .catch((e) => reply({ error: e.message }));

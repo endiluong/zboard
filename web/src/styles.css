@@ -1705,6 +1705,51 @@ kbd {
   font-weight: 600;
   color: var(--ink-2);
 }
+/* Boards in the Clipper: a tree of checkboxes */
+.menu-buttons + .backup-note {
+  margin-top: 10px;
+}
+.clipper-find {
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+  background: var(--panel);
+  color: var(--ink);
+}
+.clipper-boards {
+  max-height: 260px;
+  margin-bottom: 8px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 4px 0;
+  font-size: 13px;
+}
+.clipper-boards label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  cursor: pointer;
+}
+.clipper-boards label:hover {
+  background: var(--line);
+}
+.clipper-boards input {
+  flex: none;
+  margin: 0;
+}
+.clipper-boards span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.clipper-boards > .muted {
+  padding: 5px 8px;
+}
 /* "Clean up now" confirm window (above the Menu) */
 .confirm-overlay {
   z-index: 200;

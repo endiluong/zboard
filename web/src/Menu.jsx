@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
+import { changedInClipper, defaultInClipper, resetInClipper, setInClipper } from './clipper.js';
 import { DEMO, REPO_URL, resetDemo } from './demo.js';
 
 export function formatBytes(n) {
@@ -449,7 +450,61 @@ function CopyField({ label, value }) {
   );
 }
 
+// Which boards the Clipper lists when you save a picture. The rest are still found by typing there.
+function ClipperBoards() {
+  const [boards, setBoards] = useState(null);
+  const [q, setQ] = useState('');
+  const [error, setError] = useState(null);
+  const load = () => api('GET', '/api/boards').then((r) => setBoards(r.boards)).catch((e) => setError(e.message));
+  useEffect(() => void load(), []);
+  async function save(list, job, value) {
+    const ids = new Set(list.map((b) => b.id));
+    setError(null);
+    setBoards((all) => all.map((b) => (ids.has(b.id) ? { ...b, clipper: value(b) } : b)));
+    try {
+      await Promise.all(list.map(job));
+    } catch (e) {
+      await load();
+      setError(e.message);
+    }
+  }
+  if (!boards) return <div className={error ? 'error-text' : 'muted'}>{error || 'Loading…'}</div>;
+  const rows = [];
+  const walk = (parent, depth) => {
+    for (const b of boards.filter((x) => x.parent_id === parent)) {
+      rows.push({ ...b, depth });
+      walk(b.id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  const find = q.trim().toLowerCase();
+  const shown = find ? rows.filter((b) => (b.title || '').toLowerCase().includes(find)) : rows;
+  const changed = changedInClipper(boards);
+  return (
+    <>
+      <div className="muted backup-note">Ticked boards are listed when you save a picture. The others are still found by typing their name.</div>
+      {rows.length > 10 && <input className="clipper-find" placeholder="Find a board…" aria-label="Find a board" value={q} onChange={(e) => setQ(e.target.value)} />}
+      <div className="clipper-boards" role="group" aria-label="Boards in the Clipper">
+        {shown.map((b) => (
+          <label key={b.id} style={{ paddingLeft: 8 + (find ? 0 : Math.min(b.depth, 6) * 14) }}>
+            <input type="checkbox" checked={b.clipper} onChange={() => save([b], () => setInClipper(b, !b.clipper), () => !b.clipper)} />
+            <span>{b.title || 'Untitled'}</span>
+          </label>
+        ))}
+        {!shown.length && <div className="muted">No board with that name.</div>}
+      </div>
+      {error && <div className="error-text">{error}</div>}
+      <div className="menu-buttons">
+        <button disabled={!changed.length} onClick={() => save(changed, resetInClipper, defaultInClipper)}>
+          Back to top-level boards only
+        </button>
+      </div>
+    </>
+  );
+}
+
 function ExtensionSection() {
+  const [picking, setPicking] = useState(false);
   const [token, setToken] = useState('');
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -466,6 +521,9 @@ function ExtensionSection() {
       {!open ? (
         <div className="menu-buttons">
           <button onClick={() => setOpen(true)}>Set up ZBoard Clipper</button>
+          <button aria-expanded={picking} onClick={() => setPicking((p) => !p)}>
+            Boards in the Clipper
+          </button>
         </div>
       ) : (
         <>
@@ -486,6 +544,7 @@ function ExtensionSection() {
           </div>
         </>
       )}
+      {!open && picking && <ClipperBoards />}
     </section>
   );
 }

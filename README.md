@@ -163,7 +163,7 @@ Install it to your home screen and it opens like an app. One finger pans, two fi
 </table>
 
 ### Save from any web page
-With **ZBoard Clipper**, hover a picture and click **Save** in its corner. Pick a board (type to search, Enter to save); the board you used last is at the top. Saved things wait in the board's **Saved items** panel until you drag them onto the canvas.
+With **ZBoard Clipper**, hover a picture and click **Save** in its corner. Pick a board (type to search all of them, Enter to save); the board you used last is at the top. Saved things wait in the board's **Saved items** panel until you drag them onto the canvas.
 
 <img src="docs/screenshots/clipper-picker.jpg" alt="The Clipper's board picker open over a picture on a web gallery" width="100%">
 
@@ -370,7 +370,9 @@ OpenSSH Server (Settings → System → Optional features → OpenSSH Server, th
 
 Then hover any image and click the **Save** button in its corner: pick a board (type to search, Enter saves;
 the last board used is at the top). Or right-click an image, link, selection or page → **Save to ZBoard** →
-your default board or any board in the tree. The hover button can be switched off in the popup. The popup can
+your default board or any board in the tree. The hover button's list shows Home and the boards directly on it; typing finds every board. To choose which
+boards it lists, use **Menu → Browser extension → Boards in the Clipper**, or right-click a board card →
+**Show in Clipper list**. The hover button can be switched off in the popup. The popup can
 save the page link or pick several images at once. Saved things wait in the board's **Saved items** panel
 (inbox icon in the top bar); drag them onto the canvas.
 If you press **New token**, the extension says so and asks you to reconnect.
