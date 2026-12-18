@@ -7,14 +7,24 @@ export class ZBError extends Error {
   }
 }
 
-export async function settings() {
-  const s = await chrome.storage.local.get(['server', 'token', 'board']);
-  return { server: (s.server || '').replace(/\/+$/, ''), token: s.token || '', board: s.board || 'root' };
+// The address part of whatever was pasted: a link to a board (https://host/#/b/…) works too. Also mends
+// such a link saved by an older version.
+export function serverOrigin(s) {
+  try {
+    return new URL(s.trim()).origin;
+  } catch {
+    return '';
+  }
 }
 
-export async function call(path, { method = 'GET', json, form, server, token } = {}) {
+export async function settings() {
+  const s = await chrome.storage.local.get(['server', 'token', 'board']);
+  return { server: serverOrigin(s.server || ''), token: s.token || '', board: s.board || 'root' };
+}
+
+export async function call(path, { method = 'GET', json, form, server, token, timeout } = {}) {
   const s = await settings();
-  server = (server ?? s.server).replace(/\/+$/, '');
+  server = serverOrigin(server ?? s.server);
   token = token ?? s.token;
   if (!server || !token) throw new ZBError('ZBoard Clipper is not set up yet. Click its icon to connect.', true);
   let res;
@@ -23,19 +33,21 @@ export async function call(path, { method = 'GET', json, form, server, token } =
       method,
       headers: { authorization: `Bearer ${token}`, ...(json ? { 'content-type': 'application/json' } : {}) },
       body: json ? JSON.stringify(json) : form,
+      signal: timeout ? AbortSignal.timeout(timeout) : undefined,
     });
   } catch {
     throw new ZBError(`Can't reach ZBoard at ${server}. Is it running, and is the address right?`);
   }
-  const data = await res.json().catch(() => ({}));
+  const data = await res.json().catch(() => null);
   if (res.status === 401) {
     throw new ZBError('ZBoard rejected the token (it was probably replaced). Reconnect: open ZBoard → Menu → Browser extension, copy the token and paste it here.', true);
   }
-  if (!res.ok) throw new ZBError(data.error || `ZBoard answered ${res.status}`);
+  if (!res.ok) throw new ZBError(data?.error || `ZBoard answered ${res.status}`);
+  if (!data) throw new ZBError(`${server} answered, but not like ZBoard. Is the address right?`);
   return data;
 }
 
-export const listBoards = async () => (await call('/api/boards')).boards;
+export const listBoards = async () => (await call('/api/boards', { timeout: 15000 })).boards;
 
 // Boards in tree order with their depth, Home first.
 export function boardTree(boards) {

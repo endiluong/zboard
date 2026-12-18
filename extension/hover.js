@@ -2,8 +2,11 @@
 // right there; the service worker does the upload. Everything lives in a closed shadow root so
 // the page's styles can't reach it (and ours can't leak into the page).
 (() => {
-  if (window.__zboardHover) return;
-  window.__zboardHover = true;
+  // Reloading or updating the extension cuts this script off in pages already open: it can no longer
+  // reach the extension. The new one is started in those pages (background.js) and takes over.
+  const alive = () => !!globalThis.chrome?.runtime?.id;
+  if (window.__zboardHover?.()) return;
+  window.__zboardHover = alive;
   // Never on ZBoard itself, whatever address it is opened at (localhost, Tailscale, the demo): its
   // page says so in web/index.html. Checked now and again on every hover (onZBoard below), in case
   // the page only became ZBoard after this script ran.
@@ -108,6 +111,11 @@
   }
 
   const usable = (img) => {
+    if (!alive()) {
+      enabled = false;
+      host.remove();
+      return false;
+    }
     if (!enabled || !(img instanceof HTMLImageElement)) return false;
     if (onZBoard() || (server && location.origin === new URL(server).origin)) return false; // not on ZBoard itself
     const r = img.getBoundingClientRect();
@@ -187,12 +195,18 @@
     search.value = '';
     list.innerHTML = '<div class="msg">Loading boards…</div>';
     search.focus();
-    const res = await chrome.runtime.sendMessage({ type: 'boards' }).catch((err) => ({ error: err.message }));
-    if (res?.error) {
+    // Inside the try: a script that was cut off fails at the call itself, not through its promise.
+    let res;
+    try {
+      res = await chrome.runtime.sendMessage({ type: 'boards' });
+    } catch (err) {
+      res = { error: alive() ? err.message : 'ZBoard Clipper was updated. Refresh this page to use it here.' };
+    }
+    if (!res?.tree) {
       list.innerHTML = '';
       const m = document.createElement('div');
       m.className = 'msg err';
-      m.textContent = res.error;
+      m.textContent = res?.error || "Couldn't load your boards. Try again.";
       return list.append(m);
     }
     boards = res;

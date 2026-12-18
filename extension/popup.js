@@ -1,4 +1,4 @@
-import { boardTree, call, listBoards, saveLink, settings } from './shared.js';
+import { boardTree, call, listBoards, saveLink, serverOrigin, settings } from './shared.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -22,9 +22,11 @@ async function showSetup(message, kind = 'error') {
 }
 
 $('connect').onclick = async () => {
-  const server = $('server').value.trim().replace(/\/+$/, '');
+  const typed = $('server').value.trim();
   const token = $('token').value.trim();
-  if (!/^https?:\/\//i.test(server)) return status($('setup-status'), 'The address must start with http:// or https://', 'error');
+  const server = /^https?:\/\//i.test(typed) ? serverOrigin(typed) : '';
+  if (!server) return status($('setup-status'), 'The address must start with http:// or https://', 'error');
+  $('server').value = server; // a board's link is cut to the address
   if (!token) return status($('setup-status'), 'Paste the token from ZBoard', 'error');
   $('connect').disabled = true;
   status($('setup-status'), 'Connecting…');
