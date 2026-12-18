@@ -123,6 +123,8 @@ export function openEvents(boardId, handlers) {
   }
   es.onerror = () => {
     dropped = true;
+    // Closed for good: the password was removed or changed. Asking who we are shows the sign-in page then.
+    if (es.readyState === EventSource.CLOSED) api('GET', '/api/me').catch(() => {});
   };
   es.onopen = () => {
     if (dropped) {

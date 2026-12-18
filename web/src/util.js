@@ -43,6 +43,8 @@ export function htmlText(html) {
 export const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const textToHtml = (s) => escapeHtml(s).split(/\r?\n/).map((l) => `<div>${l || '<br>'}</div>`).join('');
 
+// Only web addresses are ever opened: a javascript: one would run inside ZBoard.
+export const isWebLink = (s) => /^https?:\/\//i.test(String(s || ''));
 export const isUrl = (s) => /^https?:\/\/[^\s]+$/i.test(String(s || '').trim());
 
 export function hostOf(url) {

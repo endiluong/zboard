@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api.js';
 import { changedInClipper, defaultInClipper, resetInClipper, setInClipper } from './clipper.js';
 import { DEMO, REPO_URL, resetDemo } from './demo.js';
+import { isMaster, whoAmI } from './role.js';
 
 export function formatBytes(n) {
   if (!n) return '0 B';
@@ -417,7 +418,7 @@ function CleanupConfirm({ found, onClose, onStarted }) {
 }
 
 // Copy that also works on plain-http LAN addresses, where navigator.clipboard is missing.
-function copyText(text) {
+export function copyText(text) {
   if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(text);
   const t = document.createElement('textarea');
   t.value = text;
@@ -549,7 +550,29 @@ function ExtensionSection() {
   );
 }
 
-export default function Menu({ boardId, boardTitle, onClose, onLogout }) {
+// Everybody but master: who they are, and the way out.
+function SmallMenu({ onClose, onLogout }) {
+  const { name, role } = whoAmI();
+  return (
+    <div className="overlay clear" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="menu-panel scrolls" role="dialog" aria-label="Menu">
+        <section className="menu-section">
+          <h4>Signed in as {name}</h4>
+          <p className="muted">{role === 'visitor' ? 'You can look at every board, but not change anything.' : 'You can add cards and change the ones you made. Other cards stay as they are, and nothing can be deleted.'}</p>
+          <div className="menu-buttons">
+            <button onClick={onLogout}>Log out</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+export default function Menu(props) {
+  return isMaster() ? <MasterMenu {...props} /> : <SmallMenu {...props} />;
+}
+
+function MasterMenu({ boardId, boardTitle, onClose, onHistory, onLogout }) {
   const [stats, setStats] = useState(null);
   const [cleanupBusy, setCleanupBusy] = useState(false); // pauses the Google Drive buttons
 
@@ -578,6 +601,17 @@ export default function Menu({ boardId, boardTitle, onClose, onLogout }) {
           ) : (
             <div className="muted">Loading…</div>
           )}
+        </section>
+
+        <section className="menu-section">
+          <div className="menu-buttons">
+            <button onClick={onHistory}>History</button>
+            {!DEMO && (
+              <a className="button" href="/keys">
+                Passwords and roles
+              </a>
+            )}
+          </div>
         </section>
 
         {DEMO ? (

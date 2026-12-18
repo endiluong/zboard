@@ -4,7 +4,10 @@ import { DEMO, REPO_URL } from './demo.js';
 import Board from './Board.jsx';
 import { bootDone } from './boot.js';
 import { Icon } from './icons.jsx';
+import History from './History.jsx';
+import Keys, { NotFound } from './Keys.jsx';
 import Menu from './Menu.jsx';
+import { isMaster, setMe } from './role.js';
 import Search from './Search.jsx';
 
 // #/b/<board id>?focus=<card id>
@@ -46,8 +49,11 @@ function Login({ onDone }) {
   );
 }
 
+const KEYS_PAGE = !DEMO && /^\/keys\/?$/.test(location.pathname);
+
 export default function App() {
   const [auth, setAuth] = useState('checking');
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [route, setRoute] = useState(parseHash);
   const [info, setInfo] = useState({ board: null, breadcrumbs: [] });
   const [search, setSearch] = useState(null);
@@ -73,6 +79,7 @@ export default function App() {
     [route.board]
   );
   const [renaming, setRenaming] = useState(false);
+  const closeHistory = useCallback(() => setHistoryOpen(false), []);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -93,7 +100,10 @@ export default function App() {
   useEffect(() => {
     setUnauthorizedHandler(() => setAuth('out'));
     api('GET', '/api/me')
-      .then(() => setAuth('in'))
+      .then((m) => {
+        setMe(m);
+        setAuth('in');
+      })
       .catch(() => setAuth('out'));
     const onHash = () => setRoute(parseHash());
     window.addEventListener('hashchange', onHash);
@@ -122,7 +132,8 @@ export default function App() {
   }, [info.breadcrumbs]);
 
   if (auth === 'checking') return <div className="splash">ZBoard</div>;
-  if (auth === 'out') return <Login onDone={() => setAuth('in')} />;
+  if (auth === 'out') return <Login onDone={() => location.reload()} />; // a fresh start: nothing of who was here before
+  if (KEYS_PAGE) return isMaster() ? <Keys /> : <NotFound />;
 
   const crumbs = info.breadcrumbs;
   async function renameBoard(id, title) {
@@ -134,7 +145,7 @@ export default function App() {
   }
   async function logout() {
     await api('POST', '/api/logout').catch(() => {});
-    setAuth('out');
+    location.reload();
   }
 
   return (
@@ -174,8 +185,8 @@ export default function App() {
                   href={`#/b/${b.id}`}
                   className={i === crumbs.length - 1 ? 'crumb current' : 'crumb'}
                   data-drop-board={i < crumbs.length - 1 ? b.id : undefined}
-                  data-tip={i === crumbs.length - 1 ? 'Double-click to rename' : undefined}
-                  onDoubleClick={i === crumbs.length - 1 ? () => setRenaming(true) : undefined}
+                  data-tip={i === crumbs.length - 1 && isMaster() ? 'Double-click to rename' : undefined}
+                  onDoubleClick={i === crumbs.length - 1 && isMaster() ? () => setRenaming(true) : undefined}
                 >
                   {b.title || 'Untitled'}
                 </a>
@@ -189,10 +200,17 @@ export default function App() {
             <span>Search</span>
             <kbd>Ctrl K</kbd>
           </button>
-          <button className={savedOpen ? 'icon-btn on' : 'icon-btn'} onClick={() => setSavedOpen((o) => !o)} data-tip="Saved items" aria-label="Saved items">
-            <Icon name="inbox" />
-            {clipCount > 0 && <span className="badge">{clipCount}</span>}
-          </button>
+          {isMaster() && (
+            <>
+              <button className={savedOpen ? 'icon-btn on' : 'icon-btn'} onClick={() => setSavedOpen((o) => !o)} data-tip="Saved items" aria-label="Saved items">
+                <Icon name="inbox" />
+                {clipCount > 0 && <span className="badge">{clipCount}</span>}
+              </button>
+              <button className={historyOpen ? 'icon-btn history-btn on' : 'icon-btn history-btn'} onClick={() => setHistoryOpen(true)} data-tip="History" aria-label="History">
+                <Icon name="history" />
+              </button>
+            </>
+          )}
           <button className="icon-btn" onClick={() => setMenu(true)} data-tip="Menu" aria-label="Menu">
             <Icon name="menu" />
           </button>
@@ -213,12 +231,13 @@ export default function App() {
         boardId={route.board}
         focus={route.focus}
         onInfo={setInfo}
-        savedOpen={!!savedOpen}
+        savedOpen={!!savedOpen && isMaster()}
         onCloseSaved={() => setSavedOpen(false)}
         onClipCount={onClipCount}
       />
       {search && <Search initial={search} boardId={route.board} boardTitle={info.board?.title} onClose={() => setSearch(null)} />}
-      {menu && <Menu boardId={route.board} boardTitle={info.board?.title} onClose={() => setMenu(false)} onLogout={logout} />}
+      {menu && <Menu boardId={route.board} boardTitle={info.board?.title} onClose={() => setMenu(false)} onHistory={() => (setMenu(false), setHistoryOpen(true))} onLogout={logout} />}
+      {historyOpen && <History onClose={closeHistory} />}
     </div>
   );
 }
