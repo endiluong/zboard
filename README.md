@@ -316,7 +316,8 @@ Undo with `scripts/home-server/setup.sh --uninstall`. To update by itself after 
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `APP_PASSWORD` | – (required) | Password for the web app and `zboard login`. |
+| `APP_PASSWORD_HASH` | – | The master password, as a hash: see [Passwords and roles](#passwords-and-roles). Wins over `APP_PASSWORD`. |
+| `APP_PASSWORD` | – | The master password as plain text. One of the two is required. |
 | `PORT` | `3000` | HTTP port. |
 | `DATA_DIR` | `./data` | Database, originals (`files/`), thumbnails, the CLI token. Relative paths are from the repo root. |
 | `BACKUP_DIR` | `./backup` | Where local backups go. Put it on a second disk. |
@@ -328,8 +329,43 @@ Undo with `scripts/home-server/setup.sh --uninstall`. To update by itself after 
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | – | Google Drive backup, see below. |
 | `GOOGLE_BACKUP_PASSPHRASE` | – | Optional: encrypt everything before it goes to Drive. Needed to restore. |
 
-The server refuses to start without `APP_PASSWORD`. Sessions last 400 days; the API token used by the
-extension and the CLI is shown (and can be replaced) in **Menu → Browser extension**.
+The server refuses to start without a master password. Sessions last 400 days, and end when their password
+changes; the API token used by the extension and the CLI is shown (and can be replaced) in
+**Menu → Browser extension**.
+
+## Passwords and roles
+
+| | Master | Assistant | Visitor |
+| --- | --- | --- | --- |
+| See boards, search | yes | yes | yes |
+| Add cards, arrows and files | yes | yes | no |
+| Move, edit, label, rename | everything | only what it made | no |
+| Delete | yes | no | no |
+| Saved items, backup, export, history, passwords | yes | no | no |
+
+- **Master** is the password in `.env`. Make the others in **Menu → Passwords and roles** (`/keys`): type or
+  generate a password and choose a role. It is shown once; ZBoard keeps only a hash.
+- A card belongs to the password that made it. When master edits it, it becomes master's, so a bot can't write
+  over your text. An assistant can copy a board and arrange the copy; the original stays as it was.
+- An assistant can *read* every board: don't keep private things on boards while a bot has a password.
+- **New password** replaces a key's password and keeps its cards. **Remove** signs it out everywhere at once.
+- **A bot or another computer**: `zboard login <address>` with an assistant password. It gets its own token.
+- **History** (the clock at the top right; on a phone in the Menu) shows master who changed what, with the old
+  and new values, for 90 days. Deleted text stays in it, and in backups made meanwhile, until then or until
+  **Clear history**.
+
+**Keep only a hash of the master password in `.env`:**
+
+1. Run `node server/scripts/hash-password.js` (Docker: `docker exec -it zboard node scripts/hash-password.js`)
+   and type the password: 20 or more characters from a password manager.
+2. Put the `APP_PASSWORD_HASH=…` line it prints in `.env` and restart (Docker: `docker compose up -d`).
+3. Sign in. Once that works, remove the `APP_PASSWORD` line. A ZBoard from before roles can't start without
+   that line, so keep it until you are sure you won't go back.
+
+A forgotten password can't be read back from the hash: make a new one the same way. The hash protects the
+password, not the server: somebody who can write `.env` or read `data/` (the database, `data/cli-token`) has
+everything, so keep both readable only by you. Putting an old `data/` folder back by hand brings back the
+passwords it had; a Google Drive restore keeps the present ones.
 
 ## Phone and other devices
 
@@ -525,7 +561,8 @@ cd web && npm install && npm run dev                          # Vite on :5173, p
 
 Checks:
 
-- `cd server && npm test`: API checks with curl on a throwaway data dir (port 3999).
+- `node server/test/access.mjs`: passwords, roles, ownership and history, on its own servers from this checkout.
+- `cd server && npm test`: that, then API checks with curl on a throwaway data dir (port 3999).
 - `e2e/`: headless browser checks with an installed Edge (`npm install` in `e2e/`, run from Windows),
   against a server started with `APP_PASSWORD=testpw` and an empty data dir: `node e2e/step2.mjs` … `step26.mjs`;
   `step4` also needs `e2e/mock-google.mjs`. `bash e2e/step8.sh` checks the CLI.
