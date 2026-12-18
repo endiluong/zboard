@@ -284,8 +284,13 @@ export function createStore(file) {
     return card;
   }
 
+  // clipper: whether the Clipper's board picker lists it. Set per board (data.clipper, true or false);
+  // until then Home and the boards directly on it are listed, boards inside those are not.
   const listBoards = () =>
-    db.prepare('SELECT id, parent_id, title, color, updated_at FROM boards ORDER BY title COLLATE NOCASE').all();
+    db
+      .prepare("SELECT id, parent_id, title, color, updated_at, json_extract(data, '$.clipper') AS clipper FROM boards ORDER BY title COLLATE NOCASE")
+      .all()
+      .map((b) => ({ ...b, clipper: b.clipper == null ? b.id === 'root' || b.parent_id === 'root' : !!b.clipper }));
 
   function breadcrumbs(id) {
     const out = [];
@@ -473,7 +478,8 @@ export function createStore(file) {
     if (!src) throw new HttpError(404, 'Board to copy not found');
     const id = newId();
     const t = now();
-    db.prepare(insertSql('boards', BOARD_COLS)).run(pack({ ...src, id, parent_id: parentId, created_at: t, updated_at: t }));
+    const { clipper: _, ...boardData } = src.data; // the copy isn't in the Clipper's list just because the original is
+    db.prepare(insertSql('boards', BOARD_COLS)).run(pack({ ...src, data: boardData, id, parent_id: parentId, created_at: t, updated_at: t }));
     indexBoard(id);
     const cards = cardsOf(srcId);
     const map = new Map(cards.map((c) => [c.id, newId()]));

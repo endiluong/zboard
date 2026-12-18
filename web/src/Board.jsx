@@ -6,6 +6,7 @@ import { CardView, SelectionFrame, youtubeId } from './Cards.jsx';
 import ImageViewer from './ImageViewer.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import CoverPicker from './Cover.jsx';
+import { setInClipper } from './clipper.js';
 import ImageEditor from './ImageEditor.jsx';
 import FarSnapshot from './FarSnapshot.jsx';
 import { bornOrder, stackOrder } from './stack.js';
@@ -1466,11 +1467,13 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const moveItems = boardList.length
       ? [{ label: home?.title || 'Home', icon: 'home', disabled: boardId === 'root', onClick: () => moveToBoard(ids, 'root'), submenu: tree('root') }]
       : [{ label: 'Loading…', disabled: true }];
+    const child = single?.type === 'board' && !DEMO ? boardList.find((b) => b.id === single.data.boardId) : null;
     const opens = single && ['board', 'link', 'image', 'file'].includes(single.type);
     return [
       single && { label: opens ? 'Open' : 'Edit', icon: opens ? 'open' : 'edit', shortcut: opens ? 'Dbl-click' : 'Enter', onClick: () => (opens ? openCard(single) : startEdit(single.id)) },
       single && opens && single.type !== 'image' && single.type !== 'file' && { label: single.type === 'board' ? 'Rename' : 'Edit link', icon: 'edit', shortcut: 'Enter', onClick: () => startEdit(single.id) },
       single?.type === 'board' && { label: 'Change cover', icon: 'palette', onClick: () => setCoverFor(single.id) },
+      child && { label: child.clipper ? 'Hide from Clipper list' : 'Show in Clipper list', icon: 'inbox', onClick: () => setInClipper(child, !child.clipper).catch(notify) },
       single?.type === 'drawing' && { label: 'Edit drawing', icon: 'draw', shortcut: 'Dbl-click', onClick: () => openDrawing(single) },
       single?.type === 'image' && !single.column_id && { label: single.data.ink ? 'Edit drawing on image' : 'Draw on image', icon: 'draw', onClick: () => openInk(single) },
       single && { separator: true },
