@@ -45,6 +45,14 @@ async function buildMenus() {
 }
 
 chrome.runtime.onInstalled.addListener(rebuildMenus);
+// Pages already open when the extension is installed, updated or reloaded get the Save button too,
+// without a refresh (Chrome only adds content scripts to pages opened from then on).
+chrome.runtime.onInstalled.addListener(async () => {
+  for (const tab of await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] })) {
+    if (tab.discarded) continue; // asleep: it loads again, with the script, when opened
+    chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['hover.js'] }).catch(() => {}); // e.g. the Web Store
+  }
+});
 chrome.runtime.onStartup.addListener(rebuildMenus);
 chrome.storage.onChanged.addListener((changes) => {
   if (changes.server || changes.token || changes.board) rebuildMenus();

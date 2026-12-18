@@ -22,7 +22,7 @@ export async function settings() {
   return { server: serverOrigin(s.server || ''), token: s.token || '', board: s.board || 'root' };
 }
 
-export async function call(path, { method = 'GET', json, form, server, token } = {}) {
+export async function call(path, { method = 'GET', json, form, server, token, timeout } = {}) {
   const s = await settings();
   server = serverOrigin(server ?? s.server);
   token = token ?? s.token;
@@ -33,6 +33,7 @@ export async function call(path, { method = 'GET', json, form, server, token } =
       method,
       headers: { authorization: `Bearer ${token}`, ...(json ? { 'content-type': 'application/json' } : {}) },
       body: json ? JSON.stringify(json) : form,
+      signal: timeout ? AbortSignal.timeout(timeout) : undefined,
     });
   } catch {
     throw new ZBError(`Can't reach ZBoard at ${server}. Is it running, and is the address right?`);
@@ -46,7 +47,7 @@ export async function call(path, { method = 'GET', json, form, server, token } =
   return data;
 }
 
-export const listBoards = async () => (await call('/api/boards')).boards;
+export const listBoards = async () => (await call('/api/boards', { timeout: 15000 })).boards;
 
 // Boards in tree order with their depth, Home first.
 export function boardTree(boards) {
