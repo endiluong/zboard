@@ -244,7 +244,9 @@ flowchart TB
   screen, zooms, jumps to a page and draws only the pages near the screen. It reads the file in parts with
   range requests, each retried if it stalls, and keeps the parts it read in the browser for 7 days (500 MB
   at most). Browsers too old for the reader open the PDF in their own viewer.
-- **Videos**: the card shows a frame, ▶ and the length. Playing uses the browser's own player (native
+- **Videos**: the card shows a frame, ▶ and the length. ▶ plays it inside the card, so you can write
+  notes beside it; its full-screen button and double-click open the big player, which has a button back to the
+  board. Both carry on from the same moment. Playing uses the browser's own player (native
   controls and picture-in-picture on iPhone) and streams with range requests. MP4 (H.264) plays everywhere;
   an iPhone's HEVC video may not play in Chrome on Windows, and then it offers to open in a new window.
 - **Uploads**: anything up to `MAX_UPLOAD_MB`. Files over 5 MB go up in checksummed 5 MB pieces that resume
