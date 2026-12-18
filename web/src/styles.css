@@ -2558,7 +2558,9 @@ kbd {
 }
 /* Iframes swallow mouse moves; keep drags and pans working when the pointer crosses a video. */
 .canvas.gesturing iframe,
-.canvas.panning iframe {
+.canvas.panning iframe,
+.canvas.gesturing video,
+.canvas.panning video {
   pointer-events: none;
 }
 
@@ -3940,7 +3942,44 @@ kbd {
   color: #fff;
   display: grid;
   place-items: center;
-  pointer-events: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.file-play:hover {
+  background: rgba(0, 0, 0, 0.8);
+}
+/* An uploaded video playing inside its card. */
+.card-video {
+  background: #000;
+  border-radius: var(--radius) var(--radius) 0 0;
+  overflow: hidden;
+}
+.card-video video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.file-video-btns {
+  display: flex;
+  gap: 2px;
+  margin-left: auto;
+}
+.file-video-btns button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.file-video-btns button:hover {
+  background: var(--bg);
+  color: var(--ink);
 }
 .file-play svg {
   margin-left: 3px;

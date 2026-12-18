@@ -8,7 +8,7 @@ import { rotatedImgStyle } from './ImageEditor.jsx';
 import { inkFor } from './Cover.jsx';
 import { colorName } from './colorNames.js';
 import { isPdf } from './pdf.js';
-import { formatDuration, isVideo } from './video.js';
+import { formatDuration, isVideo, videoUrl } from './video.js';
 import { formatBytes } from './Menu.jsx';
 
 const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
@@ -305,7 +305,28 @@ function Caption({ card, editing, selected, inColumn, actions }) {
 // a long scroll) shows its top, so one file can't stretch down the whole board.
 const MAX_TALL = { pdf: 1.5, video: 1.8 };
 
-function FileBody({ card, editing, selected, inColumn, file, actions, lowRes, labelFit }) {
+// An uploaded video playing inside its card, so the rest of the board stays usable (notes beside it,
+// say). start: { at, paused }, where the full-screen player left off. Drag the card by its name strip.
+function CardVideo({ card, file, start, actions }) {
+  const ref = useRef(null);
+  return (
+    <div className="card-video" style={{ aspectRatio: file.width ? `${file.width} / ${Math.min(file.height, file.width * MAX_TALL.video)}` : '16 / 9' }}>
+      <video
+        ref={ref}
+        src={videoUrl(file.id)}
+        poster={file.width ? `/files/${file.id}/thumb?v=${file.width}x${file.height}` : undefined}
+        controls
+        autoPlay={!start.paused}
+        playsInline
+        preload="metadata"
+        onLoadedMetadata={() => start.at && (ref.current.currentTime = start.at)}
+        onError={() => actions.playFull(card.id)} // it says why, and offers another way to open it
+      />
+    </div>
+  );
+}
+
+function FileBody({ card, editing, selected, inColumn, file, actions, lowRes, labelFit, playing }) {
   const d = card.data;
   const fileId = d.fileId;
   const pdf = isPdf(file);
@@ -323,15 +344,17 @@ function FileBody({ card, editing, selected, inColumn, file, actions, lowRes, la
     .join(' · ');
   return (
     <>
-      {(pdf || video) && file.width ? (
+      {video && playing ? (
+        <CardVideo card={card} file={file} start={playing} actions={actions} />
+      ) : (pdf || video) && file.width ? (
         <div className="img-wrap file-page" style={{ aspectRatio: `${file.width} / ${Math.min(file.height, file.width * (pdf ? MAX_TALL.pdf : MAX_TALL.video))}`, backgroundColor: file.color || '#ffffff' }}>
           {/* ?v: a redrawn preview gets a new address, so no cache shows the old one. */}
           <SafeImg src={`/files/${fileId}/${sizeName(lowRes)}?v=${file.width}x${file.height}`} alt={file.name || ''} draggable={false} loading="lazy" decoding="async" />
           {video && (
             <>
-              <span className="file-play" aria-hidden="true">
+              <button className="file-play" onClick={() => actions.playInCard(card.id)} aria-label="Play video" data-tip="Play here">
                 <Icon name="play" size={22} />
-              </span>
+              </button>
               {file.duration > 0 && <span className="file-duration">{formatDuration(file.duration)}</span>}
             </>
           )}
@@ -349,6 +372,16 @@ function FileBody({ card, editing, selected, inColumn, file, actions, lowRes, la
           <span className="file-name">{file?.name || 'File'}</span>
           <span className="file-facts">{facts}</span>
         </span>
+        {video && playing && (
+          <span className="file-video-btns">
+            <button onClick={() => actions.playFull(card.id)} aria-label="Full screen" data-tip="Full screen">
+              <Icon name="fit" size={16} />
+            </button>
+            <button onClick={() => actions.stopVideo()} aria-label="Stop video" data-tip="Stop">
+              <Icon name="x" size={16} />
+            </button>
+          </span>
+        )}
       </div>
       <Caption card={card} editing={editing} selected={selected} inColumn={inColumn} actions={actions} />
     </>
@@ -507,7 +540,7 @@ function BoardBody({ card, editing, actions, file, lowRes, inColumn }) {
   );
 }
 
-function ColumnBody({ card, editing, kids, sel, editingId, files, actions, dropIndex, dragIds, cutIds, lowRes, lowResNow, settledS }) {
+function ColumnBody({ card, editing, kids, clip, sel, editingId, files, actions, dropIndex, dragIds, cutIds, lowRes, lowResNow, settledS }) {
   return (
     <>
       <div className="col-head">
@@ -538,6 +571,7 @@ function ColumnBody({ card, editing, kids, sel, editingId, files, actions, dropI
               selected={sel.has(k.id)}
               editing={editingId === k.id}
               file={files[cardFileId(k)]}
+              playing={clip?.cardId === k.id ? clip : null}
               actions={actions}
               dragging={dragIds.has(k.id)}
               cut={cutIds?.has(k.id)}

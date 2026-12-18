@@ -124,7 +124,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const [ghost, setGhost] = useState(null);
   const [lightbox, setLightbox] = useState(null);
   const [reader, setReader] = useState(null); // fileId of the PDF open in the reader
-  const [player, setPlayer] = useState(null); // fileId of the video playing
+  const [player, setPlayer] = useState(null); // the video playing full screen: { cardId, fileId, at, paused }
+  const [clip, setClip] = useState(null); // the video playing inside its card (one at a time): { cardId, at, paused }
   const [uploads, setUploads] = useState([]); // files on their way up, shown as placeholder cards
   const uploadAborts = useRef(new Map());
   const [toast, setToast] = useState(null);
@@ -955,6 +956,13 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     [pushUndo, notify, patchCards]
   );
 
+  // An uploaded video full screen, from where it is if it is already playing in its card.
+  const playFull = useCallback((id) => {
+    const v = canvasRef.current?.querySelector(`[data-card-id="${id}"] .card-video video`);
+    setPlayer({ cardId: id, fileId: S.current.cards[id].data.fileId, at: v?.currentTime || 0, paused: !!v?.paused });
+    setClip(null);
+  }, []);
+
   const actions = useMemo(
     () => ({
       saveData: (id, data) => patchCards([{ id, data }]),
@@ -1005,6 +1013,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         const r = await api('GET', `/api/files/${fileId}/info`).catch(() => null);
         if (r) setFiles((f) => ({ ...f, [fileId]: r.file }));
       },
+      playInCard: (id) => setClip({ cardId: id, at: 0, paused: false }),
+      playFull,
+      stopVideo: () => setClip(null),
       // A PDF or video that has no picture yet (added another way): this browser draws it.
       ensurePreview: async (fileId, video) => {
         const nf = await (video ? makeVideoPreview(fileId) : makePdfPreview(fileId));
@@ -1053,7 +1064,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       // so nothing flashes first.
       if (isPdf(f) && PDF_SUPPORTED) return setReader(c.data.fileId);
       if (isPdf(f)) return void window.open(fileUrl(c.data.fileId), '_blank', 'noopener');
-      if (isVideo(f)) return setPlayer(c.data.fileId);
+      if (isVideo(f)) return playFull(c.id);
       // Anything else downloads. target=_blank: in the home-screen app on an iPhone the file opens
       // over the app (with Done) instead of replacing it with no way back; computers just download.
       const a = document.createElement('a');
@@ -1547,7 +1558,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         }
         else if (handle === 'move') g = { type: 'maybe-drag', ids: S.current.sel.has(id) ? [...S.current.sel] : [id], sx: e.clientX, sy: e.clientY };
         else g = { type: 'arrow', from: id };
-      } else if (t.closest('input, textarea, select, button, a, [contenteditable="true"], .float-bar, .format-bar')) {
+      } else if (t.closest('input, textarea, select, button, a, video, [contenteditable="true"], .float-bar, .format-bar')) {
         return;
       } else if (t.closest('.tag-chip')) {
         e.preventDefault(); // keep focus in the search box that is about to open
@@ -1827,7 +1838,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       return;
     }
     const t = e.target;
-    if (t.closest('input, textarea, select, button, a, [contenteditable="true"], .float-bar, .format-bar, .ctx-menu')) {
+    if (t.closest('input, textarea, select, button, a, video, [contenteditable="true"], .float-bar, .format-bar, .ctx-menu')) {
       touchG.current = null;
       return;
     }
@@ -1974,7 +1985,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       if (id) {
         const c = S.current.cards[id];
         if (!c || S.current.editing === c.id) return;
-        if (e.target.closest('input, textarea, button, a')) return;
+        if (e.target.closest('input, textarea, button, a, video')) return;
         if (c.type === 'board' && e.target.closest('.board-title')) startEdit(c.id); // double-click the name to rename
         else if (c.type === 'board' || c.type === 'image' || c.type === 'file' || c.type === 'drawing') openCard(c);
         else if (c.type === 'link' && c.data.url) openCard(c);
@@ -2020,6 +2031,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       }
       // Other keys inside a dialog (search, menus) belong to it: Space presses its buttons, not pans.
       if (typing || lightbox || e.target.closest?.('[role="dialog"]')) return;
+      // A video in its card that was just clicked: Space plays and pauses it, the arrows seek.
+      if (e.target.closest?.('video') && /^( |Arrow.*)$/.test(e.key)) return;
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
       const { sel, selArrow, cards } = S.current;
@@ -2182,6 +2195,12 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const j1 = Math.ceil((canvasSize.h - view.y) / view.s / tile) + 1;
     cullKey = `${tile.toFixed(4)}:${i0}:${j0}:${i1}:${j1}`;
   }
+  const clipCard = clip?.cardId;
+  const clipColumn = cards[clipCard]?.column_id;
+  // Its card deleted, or another board opened: stopped, so it doesn't start by itself if the card returns.
+  useEffect(() => {
+    if (clipCard && !cards[clipCard]) setClip(null);
+  }, [clipCard, cards]);
   const shown = useMemo(() => {
     if (cullKey === 'all') return topCards;
     const [tile, i0, j0, i1, j1] = cullKey.split(':').map(Number);
@@ -2190,11 +2209,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const x1 = i1 * tile;
     const y1 = j1 * tile;
     return topCards.filter((c) => {
-      if (sel.has(c.id) || editing === c.id || dragIds.has(c.id)) return true;
+      if (sel.has(c.id) || editing === c.id || dragIds.has(c.id) || c.id === clipCard || c.id === clipColumn) return true; // a playing video goes on off screen
       const r = rects.current.get(c.id) || { x: c.x, y: c.y, w: c.w || DEFAULT_W[c.type], h: 320 };
       return r.x < x1 && r.x + r.w > x0 && r.y < y1 && r.y + r.h > y0;
     });
-  }, [topCards, cullKey, sel, editing, dragIds]);
+  }, [topCards, cullKey, sel, editing, dragIds, clipCard, clipColumn]);
 
   // Far out, images load the 256 px mini instead of the 800 px thumbnail.
   // Swapping every image between thumbnail and mini mid-zoom reloads hundreds at once (measured:
@@ -2238,6 +2257,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
             files={files}
             dragIds={dragIds}
             dropIndex={hint?.columnId === c.id ? hint.index : null}
+            clip={clipColumn === c.id ? clip : null}
             cut={cutIds.has(c.id)}
             cutIds={cutIds}
             lowRes={lowRes}
@@ -2255,6 +2275,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
             cut={cutIds.has(c.id)}
             actions={actions}
             file={files[cardFileId(c)]}
+            playing={clipCard === c.id ? clip : null}
             lowRes={lowRes}
             lowResNow={lowResNow}
             settledS={settledS}
@@ -2262,7 +2283,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           />
         )
       ),
-    [shown, kidsOf, sel, editing, dragIds, cutIds, actions, files, hint, lowRes, lowResNow, settledS, drawing?.cardId, liveIds]
+    [shown, kidsOf, sel, editing, dragIds, cutIds, actions, files, hint, lowRes, lowResNow, settledS, drawing?.cardId, liveIds, clip, clipCard, clipColumn]
   );
 
   // Outline and handles of the selected cards, above every card (Cards.jsx, SelectionFrame).
@@ -2786,7 +2807,17 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         </Suspense>
       )}
 
-      {player && files[player] && <VideoPlayer file={files[player]} onClose={() => setPlayer(null)} />}
+      {player && files[player.fileId] && (
+        <VideoPlayer
+          file={files[player.fileId]}
+          start={player}
+          onShrink={(at) => {
+            setPlayer(null);
+            setClip({ cardId: player.cardId, ...at });
+          }}
+          onClose={() => setPlayer(null)}
+        />
+      )}
 
       {lightbox && <ImageViewer key={lightbox} src={`/files/${lightbox}`} onClose={() => setLightbox(null)} />}
 

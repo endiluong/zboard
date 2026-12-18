@@ -1,13 +1,15 @@
 // Full-screen video player: the browser's own <video> (on an iPhone, its native controls and
 // picture-in-picture). It streams from the server: only the part about to play is downloaded, and
 // jumping ahead asks for that part. Nothing is kept afterwards (videos are too big to store here).
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './icons.jsx';
 import { videoUrl } from './video.js';
 
-export default function VideoPlayer({ file, onClose }) {
+// start: { at, paused }, where the video in the card was. onShrink: carry on inside the card instead.
+export default function VideoPlayer({ file, start, onShrink, onClose }) {
   const [error, setError] = useState(false);
+  const ref = useRef(null);
   const name = file.name || 'Video';
 
   useEffect(() => {
@@ -31,6 +33,11 @@ export default function VideoPlayer({ file, onClose }) {
         <div className="pdf-title" title={name}>
           {name}
         </div>
+        {!error && (
+          <button className="pdf-btn" onClick={() => onShrink({ at: ref.current?.currentTime || 0, paused: !!ref.current?.paused })} aria-label="Play in the board" data-tip="Play in the board">
+            <Icon name="shrink" size={19} />
+          </button>
+        )}
         {/* target=_blank: on an iPhone home-screen app it opens over the app instead of replacing it. */}
         <a className="pdf-btn" href={videoUrl(file.id)} download={name} target="_blank" rel="noopener noreferrer" aria-label="Download" data-tip="Download">
           <Icon name="download" size={19} />
@@ -46,13 +53,15 @@ export default function VideoPlayer({ file, onClose }) {
           </div>
         ) : (
           <video
+            ref={ref}
             className="video-el"
             src={videoUrl(file.id)}
             poster={file.width ? `/files/${file.id}/thumb` : undefined}
             controls
-            autoPlay
+            autoPlay={!start?.paused}
             playsInline
             preload="metadata"
+            onLoadedMetadata={() => start?.at && (ref.current.currentTime = start.at)}
             onError={() => setError(true)}
           />
         )}
