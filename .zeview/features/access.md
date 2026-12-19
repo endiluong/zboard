@@ -6,6 +6,7 @@ Master (the password in `.env`) makes other passwords at `/keys`, each an assist
 
 - `access.keys`: `/keys` makes, renames, re-passwords and removes passwords; each is shown once
 - `access.assistant`: own cards can be edited, moved and labelled; others' can't; no Delete
+- `access.arrange`: "May arrange my cards" under an assistant at `/keys` (off by default): it can move and label every card, nothing more
 - `access.visitor`: "View only", nothing can be changed, dragging pans
 - `access.history`: clock button (phone: in the Menu), old and new values, older entries, clear
 
@@ -28,4 +29,4 @@ Preconditions: app started with `zv-app.sh`, signed in as master (`testpw`).
 ## Checks
 
 - `node server/test/access.mjs`
-- `cd e2e && PW=$PWD/node_modules/playwright-core ZB_URL=$URL SHOT_DIR=$RUN_DIR/access node --require $H/zv-pw-wsl.cjs step43-keys.mjs`
+- `cd e2e && PW=$PWD/node_modules/playwright-core ZB_URL=$URL SHOT_DIR=$RUN_DIR/access node --require $H/zv-pw-wsl.cjs step43-keys.mjs`, and the same with `step45-arrange.mjs` (each on its own empty data dir)

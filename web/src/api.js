@@ -1,4 +1,5 @@
 import { DEMO } from './demo.js';
+import { setMe } from './role.js';
 import { uid } from './util.js';
 
 // Every write carries this tab's id; the server echoes it in events so we can drop our own.
@@ -129,7 +130,11 @@ export function openEvents(boardId, handlers) {
   es.onopen = () => {
     if (dropped) {
       dropped = false;
-      handlers.resync?.();
+      // What this password may do can have changed meanwhile.
+      api('GET', '/api/me')
+        .then(setMe)
+        .catch(() => {})
+        .then(() => handlers.resync?.());
     }
   };
   return () => es.close();

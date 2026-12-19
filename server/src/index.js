@@ -134,7 +134,7 @@ app.use(['/api', '/files'], (req, res, next) => {
   next();
 });
 // What the store checks and writes in the history: null is master, who has no limits.
-const actorOf = (req) => (req.who.role === 'master' ? null : { id: req.who.id, name: req.who.name });
+const actorOf = (req) => (req.who.role === 'master' ? null : { id: req.who.id, name: req.who.name, arrange: req.who.arrange });
 
 // Successful writes mark the data dirty for the Google Drive backup (uploaded once edits stop).
 const NOT_DATA = /^\/(logout|token|backup|drive|link-preview|uploads|keys|history)/; // upload pieces: the card made after counts
@@ -151,7 +151,7 @@ app.post('/api/logout', (req, res) => {
   res.clearCookie(COOKIE);
   res.json({ ok: true });
 });
-app.get('/api/me', (req, res) => res.json({ ok: true, max_upload_mb: MAX_UPLOAD_MB, role: req.who.role, key_id: req.who.id, name: req.who.name }));
+app.get('/api/me', (req, res) => res.json({ ok: true, max_upload_mb: MAX_UPLOAD_MB, role: req.who.role, key_id: req.who.id, name: req.who.name, arrange: req.who.arrange }));
 
 app.get('/api/token', (req, res) => res.json({ token: access.tokenFor(req.who) })); // the caller's own
 app.post('/api/token/rotate', (req, res) => {
@@ -168,7 +168,8 @@ app.get('/api/keys', signedIn, (req, res) => res.json({ keys: access.list() }));
 app.post('/api/keys', signedIn, async (req, res) => res.status(201).json({ key: await access.add(req.body ?? {}) }));
 app.patch('/api/keys/:id', signedIn, async (req, res) => {
   const key = await access.change(req.params.id, req.body ?? {});
-  if (req.body?.password !== undefined) closeStreams(key.id);
+  // An open page connects again by itself: with a new password it lands on the sign-in, else it learns what it may do now.
+  if (req.body?.password !== undefined || req.body?.arrange !== undefined) closeStreams(key.id);
   res.json({ key });
 });
 app.delete('/api/keys/:id', signedIn, (req, res) => {
