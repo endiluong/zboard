@@ -4298,3 +4298,11 @@ kbd {
 .keys-role.is-assistant {
   background: var(--c-blue);
 }
+.keys-arrange {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.keys-arrange .muted {
+  display: block;
+}

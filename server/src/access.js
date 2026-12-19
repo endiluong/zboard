@@ -1,6 +1,7 @@
 // Who may do what. Master signs in with the password from .env; the other passwords ("keys", made on the
 // /keys page) carry a role. Anything not listed here is refused for them, so a new route starts out
-// master-only. What a key may change on a board (only what it made) is checked in db.js.
+// master-only. What a key may change on a board (only what it made, and with `arrange` also the place and
+// labels of other cards) is checked in db.js.
 import crypto from 'node:crypto';
 import { HttpError, newId } from './db.js';
 import { hashPassword, MAX_PASSWORD, MIN_PASSWORD, same, verifyPassword } from './password.js';
@@ -19,7 +20,7 @@ const VISITOR = [
 const ASSISTANT = [
   ...VISITOR,
   ['POST', /^\/boards\/[^/]+\/(cards|arrows)$/],
-  ['PATCH', /^\/cards$/], // only its own (db.js), like the next two
+  ['PATCH', /^\/cards$/], // only its own, or arranging (db.js); the next two only its own
   ['PATCH', /^\/boards\/[^/]+$/],
   ['PATCH', /^\/arrows\/[^/]+$/],
   ['POST', /^\/upload$/],
@@ -44,17 +45,19 @@ export function allows(role, method, path) {
 // master: { password } or { hash } (from .env).
 export function createAccess({ getStore, sessionSecret, master, masterToken }) {
   const mac = (...parts) => crypto.createHmac('sha256', sessionSecret).update(JSON.stringify(parts)).digest('base64url');
-  const MASTER = { role: 'master', id: null, name: 'Master' };
+  const MASTER = { role: 'master', id: null, name: 'Master', arrange: true };
   const isMaster = (password) => (master.hash ? verifyPassword(password, master.hash) : same(password, master.password));
 
   // Kept in meta as JSON. A restore can leave '' there.
   const load = () => JSON.parse(getStore().getMeta('access_keys') || '[]');
   const save = (keys) => getStore().setMeta('access_keys', JSON.stringify(keys));
-  const person = (k) => ({ role: k.role, id: k.id, name: k.name });
+  // Master's option for an assistant: it may move and label cards it didn't make.
+  const mayArrange = (k) => k.role === 'assistant' && k.arrange === true;
+  const person = (k) => ({ role: k.role, id: k.id, name: k.name, arrange: mayArrange(k) });
   const lastUsed = new Map(); // since the server started
-  const view = (k) => ({ id: k.id, name: k.name, role: k.role, created_at: k.created_at, last_used_at: lastUsed.get(k.id) ?? null });
+  const view = (k) => ({ id: k.id, name: k.name, role: k.role, arrange: mayArrange(k), created_at: k.created_at, last_used_at: lastUsed.get(k.id) ?? null });
   const note = (action, before, after) => getStore().record(null, action, 'key', before, after, (after ?? before).name);
-  const forHistory = (k) => ({ id: k.id, name: k.name, role: k.role }); // never the hash
+  const forHistory = (k) => ({ id: k.id, name: k.name, role: k.role, ...(k.role === 'assistant' ? { arrange: mayArrange(k) } : {}) }); // never the hash
 
   async function findKey(password) {
     for (const k of load()) if (await verifyPassword(password, k.hash)) return k;
@@ -128,9 +131,12 @@ export function createAccess({ getStore, sessionSecret, master, masterToken }) {
     return view(key);
   }
 
-  // name and/or password. A new password keeps the key's id, so it still owns what it made.
-  async function change(id, { name, password }) {
-    if (!load().some((k) => k.id === id)) throw new HttpError(404, 'Password not found');
+  // name, password and/or arrange. A new password keeps the key's id, so it still owns what it made.
+  async function change(id, { name, password, arrange }) {
+    const old = load().find((k) => k.id === id);
+    if (!old) throw new HttpError(404, 'Password not found');
+    if (arrange !== undefined && typeof arrange !== 'boolean') throw new HttpError(400, 'arrange must be true or false');
+    if (arrange && old.role !== 'assistant') throw new HttpError(400, 'Only an assistant may arrange cards');
     const hash = password === undefined ? null : await checkNew(password);
     const keys = load();
     const key = keys.find((k) => k.id === id);
@@ -138,6 +144,7 @@ export function createAccess({ getStore, sessionSecret, master, masterToken }) {
     const before = forHistory(key);
     if (name !== undefined) key.name = String(name ?? '').trim().slice(0, 60) || key.name;
     if (hash) key.hash = hash;
+    if (arrange !== undefined) key.arrange = arrange;
     save(keys);
     note('edit', before, { ...forHistory(key), ...(hash ? { password: 'changed' } : {}) });
     return view(key);

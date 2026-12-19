@@ -224,6 +224,163 @@ async function ownership(s, { master, assistant, other, visitor }) {
   check((await master('POST', '/api/restore', { snapshot: snap })).body.cards?.length === 1, 'a snapshot from an older ZBoard can still be restored');
 }
 
+// ---------- an assistant that may arrange ----------
+async function arranging(s, { master, assistant, other, visitor }) {
+  const ids = Object.fromEntries((await master('GET', '/api/keys')).body.keys.map((k) => [k.name, k.id]));
+  const key = ids['Assistant 1'];
+  const token = bearer(s, (await assistant('GET', '/api/token')).body.token);
+  const allow = (arrange, id = key, c = master) => c('PATCH', `/api/keys/${id}`, { arrange });
+  const patch = (c, ...cards) => c('PATCH', '/api/cards', { cards });
+  const me = async (c) => (await c('GET', '/api/me')).body.arrange;
+  const full = async (board = 'root') => {
+    const { cards, arrows } = (await master('GET', `/api/boards/${board}`)).body;
+    return JSON.stringify([cards, arrows]);
+  };
+  const newest = async (n = 1) => (await master('GET', '/api/history')).body.history.slice(0, n);
+
+  const b1 = (await add(master, 'root', { type: 'board', title: 'Arrange A' })).data.boardId;
+  const b2card = await add(master, 'root', { type: 'board', title: 'Arrange B' });
+  const b2 = b2card.data.boardId;
+  const mine = await add(master, b1, note('master text', { color: 'blue', w: 240, h: 100, data: { html: 'master text', labels: ['old'], strip: '#112233' } }));
+  const others = await add(other, b1, note('by the other assistant'));
+  const col = await add(master, b1, { type: 'column', x: 400, data: { title: 'Column' } });
+
+  // Off by default, and only master can switch it.
+  check((await master('GET', '/api/keys')).body.keys.every((k) => k.arrange === false) && (await me(assistant)) === false && (await me(visitor)) === false && (await me(master)) === true, 'arranging is off for every password, and /api/me says so');
+  let before = await full(b1);
+  for (const [what, p] of [['place', { x: 500 }], ['layer', { z: 9 }], ['column', { column_id: col.id }], ['order', { sort: 3 }], ['board', { board_id: b2 }], ['labels', { data: { labels: ['new'] } }]]) {
+    check((await patch(assistant, { id: mine.id, ...p })).status === 403, `arrange off: ${what} is refused`);
+  }
+  const main = bearer(s, (await master('GET', '/api/token')).body.token);
+  const tries = [await allow(true, key, assistant), await allow(true, key, token), await allow(true, key, visitor), await allow(true, key, main)];
+  check(tries.every((r) => r.status === 403) && (await me(assistant)) === false, "an assistant can't switch it on, nor can a token", tries.map((r) => r.status));
+  check((await allow(true, ids['Visitor 1'])).status === 400 && (await me(visitor)) === false, 'a visitor can never have it');
+  check((await allow('yes')).status === 400 && (await allow(1)).status === 400 && (await me(assistant)) === false, 'only true or false');
+
+  // On: at once, for the cookie and the token it already has, and only for this password.
+  check((await allow(true)).body.key?.arrange === true && (await me(assistant)) === true && (await me(token)) === true && (await me(other)) === false, 'master switches it on: at once, without a new sign-in or token');
+  let [h] = await newest();
+  check(h.kind === 'key' && h.who === null && JSON.stringify(h.changes) === '{"arrange":[false,true]}', 'and the history says so', h);
+  check((await full(b1)) === before, 'until here no card has changed');
+  check((await patch(other, { id: mine.id, x: 1 })).status === 403 && (await patch(visitor, { id: mine.id, x: 1 })).status === 403, 'other passwords still may not');
+
+  // What stays refused, one field at a time, then together with something allowed.
+  const pictures = [
+    await add(master, b1, { type: 'link', data: { url: 'https://example.com/a', title: 'Link' } }),
+    await add(master, b1, { type: 'todo', data: { title: 'List', items: [{ id: 'one', text: 'a', done: false }] } }),
+    await add(master, b1, { type: 'image', data: { fileId: 'file-1', caption: 'c' } }),
+    await add(master, b1, { type: 'drawing', data: { vw: 10, vh: 10, strokes: [{ c: '#000000', s: 2, p: [1, 1, 1, 5, 5, 1] }] } }),
+    await add(master, b1, { type: 'color', data: { hex: '#112233', name: 'Ink' } }),
+  ];
+  const [link, todo, image, drawing, color] = pictures;
+  before = await full(b1);
+  const forbidden = [
+    [mine, { w: 300 }], [mine, { h: 300 }], [mine, { w: 240 }], [mine, { color: 'red' }], [mine, { color: null }], [mine, { type: 'todo' }], [mine, { owner_id: key }], [mine, { created_at: 1 }], [mine, { updated_at: 1 }], [mine, { title: 'x' }],
+    [mine, { data: { html: '' } }], [mine, { data: { title: 'x' } }], [mine, { data: { caption: 'x' } }], [mine, { data: { strip: null } }], [mine, { data: { anything: 1 } }], [mine, { data: null }], [mine, { data: 'x' }], [mine, { data: ['x'] }],
+    [link, { data: { url: 'https://example.com/b' } }], [link, { data: { title: 'x' } }], [link, { data: { image: 'x' } }],
+    [todo, { data: { items: [] } }], [image, { data: { fileId: 'file-2' } }], [image, { data: { caption: '' } }], [image, { data: { crop: { x: 0, y: 0, w: 0.5, h: 0.5 } } }], [image, { data: { rotate: 90 } }], [image, { data: { ink: null } }], [image, { data: { source_url: 'https://example.com' } }],
+    [drawing, { data: { strokes: [] } }], [drawing, { data: { vw: 1 } }], [color, { data: { hex: '#ffffff' } }], [color, { data: { name: 'x' } }], [col, { data: { title: 'x' } }], [others, { data: { html: '' } }],
+  ]; // prettier-ignore
+  const alone = [];
+  const mixed = [];
+  for (const [c, p] of forbidden) {
+    const name = `${c.type} ${JSON.stringify(p)}`;
+    const r = await patch(assistant, { id: c.id, ...p });
+    if (r.status !== 403 || !/only move and label/.test(r.body.error)) alone.push(`${name}: ${r.status}`);
+    const withData = p.data && typeof p.data === 'object' && !Array.isArray(p.data) ? { ...p, data: { ...p.data, labels: ['x'] } } : p;
+    for (const cards of [[{ id: c.id, x: 5, ...withData }], [{ id: c.id, x: 5 }, { id: c.id, ...p }], [{ id: mine.id, x: 5, data: { labels: ['x'] } }, { id: c.id, ...p }]]) {
+      if ((await patch(assistant, ...cards)).status !== 403) mixed.push(name);
+    }
+  }
+  check(!alone.length, 'arrange on: every other field of a card it did not make is refused on its own', alone);
+  check(!mixed.length, 'and together with a move or labels', mixed);
+  const boards = [assistant('PATCH', `/api/boards/${b2}`, { title: 'x' }), assistant('PATCH', `/api/boards/${b2}`, { color: 'red' }), assistant('PATCH', `/api/boards/${b2}`, { data: { cover: null } }), assistant('PATCH', '/api/boards/root', { title: 'x' })];
+  check((await Promise.all(boards)).every((r) => r.status === 403), "nor can it change a board's title, colour or cover");
+  check((await assistant('POST', '/api/cards/delete', { ids: [mine.id] })).status === 403 && (await assistant('POST', '/api/restore', { snapshot: { cards: [] } })).status === 403, 'or delete and restore');
+  check((await full(b1)) === before, 'and after all that nothing has changed');
+
+  // Place and labels.
+  const placed = (await patch(assistant, { id: mine.id, x: 111, y: 222, z: 33 }, { id: others.id, x: 7 })).body.cards;
+  check(placed[0].x === 111 && placed[0].y === 222 && placed[0].z === 33 && placed[1].x === 7, "it moves master's card and another assistant's");
+  check(placed[0].owner_id === null && placed[1].owner_id === ids['Assistant 2'], 'which stay with their owners');
+  [, h] = await newest(2);
+  check(h.action === 'move' && h.who === key && h.ref === mine.id && JSON.stringify([h.changes.x, h.changes.y]) === '[[10,111],[10,222]]', 'the history has who, and the old and new place', h);
+  await patch(assistant, { id: mine.id, data: { labels: [' a ', 'a', 'b'] } });
+  const labelled = await cardOn(master, b1, mine.id);
+  check(JSON.stringify(labelled.data) === JSON.stringify({ ...mine.data, labels: ['a', 'b'] }) && labelled.owner_id === null && labelled.color === 'blue', 'labels: only they change, tidied as always', labelled);
+  [h] = await newest();
+  check(h.action === 'edit' && h.who === key && JSON.stringify(h.changes) === '{"data.labels":[["old"],["a","b"]]}', 'and the history has the old and new labels', h);
+  // Data from an older ZBoard that a save by its owner would tidy up.
+  const db = new DatabaseSync(path.join(TMP, 'main', 'zboard.db'));
+  const odd = { vw: 0, vh: 10, strokes: [{ c: 'red', s: 999, p: [1.234, 1, 1] }], extra: 'kept' };
+  db.prepare('UPDATE cards SET data = ? WHERE id = ?').run(JSON.stringify(odd), drawing.id);
+  db.close();
+  await patch(assistant, { id: drawing.id, data: { labels: ['x'] } });
+  check(JSON.stringify((await cardOn(master, b1, drawing.id)).data) === JSON.stringify({ ...odd, labels: ['x'] }), 'labelling leaves odd old data as it is');
+  for (const p of [{ data: { html: 'x' } }, { color: 'red' }, { w: 9 }]) if ((await patch(assistant, { id: mine.id, ...p })).status !== 403) check(false, 'moving a card gives no other rights', p);
+  before = await full(b1);
+  check((await patch(assistant, { id: mine.id, x: 1 }, { id: link.id, data: { url: 'https://example.com/b' } })).status === 403 && (await full(b1)) === before, 'one refused card refuses the whole batch');
+
+  // Columns
+  await patch(assistant, { id: mine.id, column_id: col.id, sort: 2 }, { id: others.id, column_id: col.id, sort: 1 });
+  let inCol = await cardOn(master, b1, mine.id);
+  check(inCol.column_id === col.id && inCol.sort === 2 && inCol.owner_id === null, 'into a column');
+  check((await patch(assistant, { id: col.id, column_id: col.id })).status === 400, 'a column never goes into a column');
+  await patch(assistant, { id: col.id, x: 900 });
+  check((await cardOn(master, b1, col.id)).x === 900, 'a column with cards in it moves');
+  const colArrow = (await master('POST', `/api/boards/${b1}/arrows`, { from_card: mine.id, to_card: others.id })).body.arrow;
+  await patch(assistant, { id: col.id, board_id: b2 });
+  const onB2 = (await master('GET', `/api/boards/${b2}`)).body;
+  const there = (id) => onB2.cards.find((c) => c.id === id);
+  check(there(col.id)?.owner_id === null && there(mine.id)?.column_id === col.id && there(mine.id).owner_id === null && there(others.id)?.owner_id === ids['Assistant 2'], 'to another board it takes its cards along, each still with its owner', onB2.cards);
+  check(JSON.stringify(onB2.arrows) === JSON.stringify([{ ...colArrow, board_id: b2 }]), "and master's arrow between them, as it was");
+  const rows = (await newest(4)).filter((r) => r.kind === 'card');
+  check(rows.length === 3 && rows.every((r) => r.action === 'move' && r.who === key && r.changes.board_id.join() === `${b1},${b2}`), 'the history has each of them, with both boards', rows);
+  await patch(assistant, { id: mine.id, column_id: null, x: 5, y: 6 });
+  inCol = await cardOn(master, b2, mine.id);
+  check(inCol.column_id === null && inCol.x === 5, 'and out of a column');
+
+  // Arrows between boards
+  before = await full(b2);
+  const cut = await patch(assistant, { id: mine.id, board_id: b1 });
+  check(cut.status === 409 && (await full(b2)) === before, "a move that would cut master's arrow is refused, and nothing moves", cut.body);
+  check((await patch(assistant, { id: col.id, board_id: b1 })).status === 409 && (await full(b2)) === before, 'also when the arrow is on a card inside a column');
+  check((await patch(assistant, { id: mine.id, board_id: b1 }, { id: others.id, board_id: b1 })).status === 200 && (await master('GET', `/api/boards/${b1}`)).body.arrows.some((a) => a.id === colArrow.id && a.owner_id === null), 'with both ends the arrow goes along');
+  check((await assistant('PATCH', `/api/arrows/${colArrow.id}`, { label: 'x' })).status === 403, 'and it still may not change it');
+  check((await patch(assistant, { id: link.id, board_id: b2 })).body.cards?.[0].board_id === b2, 'a card without arrows goes to another board by itself');
+
+  // A board card takes its whole board along, but never into itself.
+  const b1card = (await master('GET', '/api/boards/root')).body.cards.find((c) => c.data.boardId === b1);
+  check((await patch(assistant, { id: b1card.id, board_id: b2 }, { id: b2card.id, board_id: b1 })).status === 400 && !!(await cardOn(master, 'root', b1card.id)), 'two boards into each other are refused whole');
+  await patch(assistant, { id: b1card.id, board_id: b2 });
+  const moved = (await master('GET', `/api/boards/${b1}`)).body;
+  check(moved.breadcrumbs.map((b) => b.id).join() === `root,${b2},${b1}` && moved.cards.length > 3 && (await cardOn(master, b2, b1card.id)).owner_id === null, "master's board goes inside another, with everything on it");
+  check((await assistant('PATCH', `/api/boards/${b1}`, { title: 'x' })).status === 403, 'and is still not its to rename');
+
+  // Its own column, filled by master.
+  const own = await add(assistant, b1, { type: 'column', data: { title: 'Bot column' } });
+  await add(master, b1, note('in it', { column_id: own.id }));
+  check((await patch(assistant, { id: own.id, x: 60, data: { title: 'Still mine' } })).status === 200, "its own column moves with master's card in it, and stays its own to rename");
+  check((await patch(assistant, { id: own.id, column_id: own.id })).status === 400, 'but not into itself');
+
+  const hole = await add(assistant, b1, { type: 'column', data: { title: 'Hole' } });
+  await patch(assistant, { id: hole.id, column_id: hole.id });
+  check((await patch(assistant, { id: mine.id, column_id: hole.id })).status === 400, "master's card can't go into a column that is out of sight");
+
+  // A new password keeps the option; switching it off works at once.
+  const spare = await makeKey(master, 'assistant', 'spare-password-1');
+  check(spare.arrange === false, 'a new assistant starts with it off');
+  await allow(true, spare.id);
+  await master('PATCH', `/api/keys/${spare.id}`, { name: 'Spare', password: 'spare-password-2' });
+  check((await me(await signIn(s, 'spare-password-2'))) === true, 'a new name and password leave the option on');
+  await master('DELETE', `/api/keys/${spare.id}`);
+  await allow(false);
+  before = await full(b1);
+  check((await me(assistant)) === false && (await me(token)) === false, 'master switches it off: at once');
+  const off = [await patch(assistant, { id: mine.id, x: 1 }), await patch(token, { id: mine.id, data: { labels: [] } }), await patch(assistant, { id: mine.id, board_id: b2 }), await patch(assistant, { id: own.id, x: 1 })];
+  check(off.every((r) => r.status === 403) && (await full(b1)) === before, 'and it is refused again, also for what it moved before', off.map((r) => r.status));
+}
+
 // ---------- uploads and previews ----------
 async function uploads(s, { master, assistant, other }) {
   const bytes = crypto.randomBytes(1000);
@@ -445,6 +602,7 @@ async function main() {
   await uploads(s, who);
   await routes(s, who);
   await ownership(s, who);
+  await arranging(s, who);
   await history(s, who);
   await keys(s, who);
   check((await master('DELETE', '/api/history')).status === 200 && (await master('GET', '/api/history')).body.history.map((r) => r.action).join() === 'clear', 'clearing the history leaves a note that it was cleared');

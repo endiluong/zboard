@@ -339,7 +339,8 @@ changes; the API token used by the extension and the CLI is shown (and can be re
 | --- | --- | --- | --- |
 | See boards, search | yes | yes | yes |
 | Add cards, arrows and files | yes | yes | no |
-| Move, edit, label, rename | everything | only what it made | no |
+| Move and label cards | everything | only what it made; every card with **May arrange my cards** on | no |
+| Edit, recolour, resize, rename | everything | only what it made | no |
 | Delete | yes | no | no |
 | Saved items, backup, export, history, passwords | yes | no | no |
 
@@ -347,6 +348,16 @@ changes; the API token used by the extension and the CLI is shown (and can be re
   generate a password and choose a role. It is shown once; ZBoard keeps only a hash.
 - A card belongs to the password that made it. When master edits it, it becomes master's, so a bot can't write
   over your text. An assistant can copy a board and arrange the copy; the original stays as it was.
+- **May arrange my cards** lets an assistant tidy your own cards instead of copies. It is a tick box under each
+  assistant in **Passwords and roles**, off until you turn it on; only master can, and it counts at once. With
+  it on, the assistant can do two things to *every* card, also those of other passwords: move it (its place,
+  front-to-back order, in and out of columns, to another board) and change its labels. It still can't change the
+  text, title, caption, colour, size, file, link, crop or drawing of a card it didn't make, rename its board,
+  change somebody else's arrow, or delete anything. A moved card stays yours.
+  - A column moves with the cards in it, and a board card with everything inside that board.
+  - Look inside a column or board the assistant made before you delete it: your cards may be in there.
+  - A move that would cut somebody else's arrow in two is refused: move the cards on both ends together.
+  - Every move and label is in the history, with the old and new values.
 - An assistant can *read* every board: don't keep private things on boards while a bot has a password.
 - **New password** replaces a key's password and keeps its cards. **Remove** signs it out everywhere at once.
 - **A bot or another computer**: `zboard login <address>` with an assistant password. It gets its own token.

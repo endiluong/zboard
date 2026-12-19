@@ -23,7 +23,7 @@ import { isVideo, makeVideoPreview } from './video.js';
 import VideoPlayer from './VideoPlayer.jsx';
 import { formatBytes } from './Menu.jsx';
 import { DEMO } from './demo.js';
-import { canAdd, isMaster, owns, whoAmI } from './role.js';
+import { canAdd, isMaster, mayArrange, mayPatch, owns, whoAmI } from './role.js';
 import UploadCard from './UploadCard.jsx';
 
 // PDFs up to this size get their preview drawn from the picked file itself; bigger ones from the
@@ -555,7 +555,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const patchCards = useCallback(
     async (patches, undo) => {
       if (!patches.length) return;
-      if (patches.some((p) => S.current.cards[p.id] && !owns(S.current.cards[p.id]))) return notify(canAdd() ? NOT_YOURS : VIEW_ONLY);
+      if (patches.some((p) => S.current.cards[p.id] && !mayPatch(S.current.cards[p.id], p))) return notify(canAdd() ? NOT_YOURS : VIEW_ONLY);
       const leaving = new Set(patches.filter((p) => p.board_id && p.board_id !== boardId).map((p) => p.id));
       for (const c of Object.values(S.current.cards)) if (c.column_id && leaving.has(c.column_id)) leaving.add(c.id);
       setCards((p) => {
@@ -1731,9 +1731,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     icon.animate([{ scale: 1 }, { scale: 1 }, { scale: 1.14 }, { scale: 1 }], { duration: 520, easing: 'ease-out' });
   };
 
-  // A key moves only its own cards, and a column only while nobody else's cards are in it.
+  // A key that may not arrange moves only its own cards, and a column only while nobody else's cards are in it.
   const canMove = (ids) =>
-    isMaster() || ids.every((id) => owns(S.current.cards[id]) && Object.values(S.current.cards).every((c) => c.column_id !== id || owns(c)));
+    isMaster() || ids.every((id) => mayArrange(S.current.cards[id]) && Object.values(S.current.cards).every((c) => c.column_id !== id || mayArrange(c)));
 
   // Track one pointer gesture until release (window listeners, so drops anywhere count).
   const beginRef = useRef(null);
@@ -2548,8 +2548,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       else out.push(act('Edit', 'edit', () => startEdit(single.id), { tip: 'Edit (Enter)' }));
     }
     if (own && !selCards.every((c) => c.type === 'drawing' || c.type === 'color')) out.push(act('Color', 'palette', openPop('color'), { aria: 'Colour', pop: 'color', tip: 'Colour' }));
-    if (own) out.push(act('Labels', 'tag', openPop('labels'), { pop: 'labels', tip: 'Labels (searchable)' }));
-    if (own && selCards.filter((c) => !c.column_id).length > 1) out.push(act('Arrange', 'grid', openPop('arrange'), { pop: 'arrange', aria: 'Arrange', tip: 'Arrange: tidy grid, group by label, pack tight, even image sizes' }));
+    const tidy = selCards.every(mayArrange);
+    if (tidy) out.push(act('Labels', 'tag', openPop('labels'), { pop: 'labels', tip: 'Labels (searchable)' }));
+    if (tidy && selCards.filter((c) => !c.column_id).length > 1) out.push(act('Arrange', 'grid', openPop('arrange'), { pop: 'arrange', aria: 'Arrange', tip: 'Arrange: tidy grid, group by label, pack tight, even image sizes' }));
     out.push(act('More', 'dots', openPop('more'), { pop: 'more', aria: 'More actions', tip: 'More' }));
     return out;
   }
@@ -2604,7 +2605,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           {row('Tidy grid', 'grid', arrangeGrid)}
           {row('Group by label', 'tag', arrangeByLabel)}
           {row('Pack tight', 'pack', arrangeTight)}
-          {imgCount > 1 && row('Even out image sizes', 'resize', evenImages)}
+          {imgCount > 1 && selCards.every(owns) && row('Even out image sizes', 'resize', evenImages)}
         </div>
       );
     }

@@ -92,6 +92,15 @@ function KeyRow({ k, onChange, onMade, onError }) {
       <div className="muted">
         Made {when(k.created_at)} · {k.last_used_at ? `last used ${when(k.last_used_at)}` : 'not used since ZBoard last started'}
       </div>
+      {k.role === 'assistant' && (
+        <label className="keys-arrange">
+          <input type="checkbox" checked={k.arrange} disabled={busy} onChange={(e) => run(() => api('PATCH', `/api/keys/${k.id}`, { arrange: e.target.checked }))} />
+          <span>
+            May arrange my cards
+            <span className="muted">It can move and label every card, also to other boards. It can't change what is on them or delete them.</span>
+          </span>
+        </label>
+      )}
       {password === null ? (
         <div className="menu-buttons">
           <button disabled={busy} onClick={() => setPassword('')}>
