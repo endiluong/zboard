@@ -56,16 +56,16 @@ await page.waitForSelector('.ctx-menu');
 await page.mouse.click(at(200, 700).x, at(200, 700).y);
 check((await page.locator('.ctx-menu').count()) === 0, 'outside click closes the menu');
 
-// --- card menu: move to board via nested submenu, undo ---
+// --- card menu: move to board, undo ---
 await card(c.id).click({ button: 'right' });
 await page.waitForSelector('.ctx-menu');
 const cardItems = await page.locator('.ctx-menu .ctx-label').allTextContents();
 check(['Edit', 'Copy', 'Cut', 'Paste', 'Duplicate', 'Move to board', 'Colour', 'Bring to front', 'Send to back', 'Delete'].every((l) => cardItems.includes(l)), 'card menu has every action', cardItems.join(','));
-await page.locator('.ctx-item', { hasText: 'Move to board' }).hover();
-await page.locator('.ctx-menu[data-depth="1"] .ctx-item', { hasText: 'Home' }).hover();
-await page.locator('.ctx-menu[data-depth="2"] .ctx-item', { hasText: 'Target' }).click();
+await page.locator('.ctx-item', { hasText: 'Move to board' }).click(); // the window itself: step46
+await page.locator('.move-row', { hasText: 'Target' }).click();
+await page.click('.move-go');
 await sleep(500);
-check((await api('GET', `/api/boards/${target}`)).cards.some((x) => x.id === c.id) && (await card(c.id).count()) === 0, 'Move to board ▸ Home ▸ Target moves the card');
+check((await api('GET', `/api/boards/${target}`)).cards.some((x) => x.id === c.id) && (await card(c.id).count()) === 0, 'Move to board, Target moves the card');
 await page.keyboard.press('Control+z');
 await sleep(600);
 check((await api('GET', '/api/boards/root')).cards.some((x) => x.id === c.id) && (await card(c.id).count()) === 1, 'undo brings it back');
@@ -88,11 +88,11 @@ check(m0.x + m0.width <= vw && m0.x < vw - 30, 'menu flips left at the right edg
 await page.keyboard.press('Escape');
 await page.locator('.world').evaluate(() => {}); // noop
 await page.mouse.move(at(600, 300).x, at(600, 300).y);
-// put Charlie near the right edge and open its Move submenu
+// put Charlie near the right edge and open its Colour submenu
 await api('PATCH', '/api/cards', { cards: [{ id: c.id, x: Math.round(vw - canvas.x - 260 - (await page.locator('.world').evaluate((e) => new DOMMatrix(getComputedStyle(e).transform).e))) }] });
 await sleep(500);
 await card(c.id).click({ button: 'right', position: { x: 180, y: 10 } });
-await page.locator('.ctx-item', { hasText: 'Move to board' }).hover();
+await page.locator('.ctx-item', { hasText: 'Colour' }).hover();
 await page.waitForSelector('.ctx-menu[data-depth="1"]');
 const m1 = await page.locator('.ctx-menu[data-depth="1"]').boundingBox();
 const p1 = await page.locator('.ctx-menu[data-depth="0"]').boundingBox();

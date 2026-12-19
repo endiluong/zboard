@@ -87,6 +87,8 @@ Select a card and the toolbar switches to what you can do with it: draw on a pic
 ### Move, resize, edit, group and arrange
 Hold a card to pick it up and drag it where you want it. Drag a corner to resize. Crop and rotate a picture without touching the original file. Drop cards into a column to group them, or select several and arrange them: in a tidy grid, grouped by label, or packed tight, which fits cards of different sizes together like a puzzle with as little empty space as possible.
 
+To take cards to another board, select them and choose **Move** (also under right-click, **Move to board**): pick the board from a tree that folds, or type its name. You can also drop them on a board card or on a board's name at the top. They land below everything on that board, arranged as they were, and one Undo brings them back.
+
 <table>
   <tr>
     <td width="50%"><img src="docs/screenshots/gif-pickup.gif" alt="On a touch screen, holding a card makes it swell and pop up, then it follows the finger"></td>

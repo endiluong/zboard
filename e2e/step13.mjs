@@ -41,7 +41,7 @@ await card(img).locator('.img-wrap').click();
 await sleep(350);
 check((await page.locator('.toolbar.show-actions').count()) === 1, 'selecting an image flips the toolbar to its actions');
 const labels = await page.locator('.item-actions .tool span').allTextContents();
-check(JSON.stringify(labels) === JSON.stringify(['Done', 'Draw on', 'Edit', 'Caption', 'Color', 'Labels', 'More']), 'image actions: Draw on, Edit, Caption, Color, Labels, More', JSON.stringify(labels));
+check(JSON.stringify(labels) === JSON.stringify(['Done', 'Draw on', 'Edit', 'Caption', 'Color', 'Labels', 'Move', 'More']), 'image actions: Draw on, Edit, Caption, Color, Labels, Move, More', JSON.stringify(labels));
 check(await page.locator('.tb-tools').evaluate((e) => getComputedStyle(e).visibility === 'hidden'), 'the tools are tucked away meanwhile');
 check((await page.locator('.item-actions .tool.open, .item-actions .tool.on').count()) === 0, 'no action looks pressed until used');
 await page.mouse.click(1300, 700);
