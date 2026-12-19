@@ -8,7 +8,7 @@ import { htmlText } from './util.js';
 const VERBS = { create: 'added', edit: 'changed', move: 'moved', delete: 'deleted', restore: 'put back', place: 'took from saved items', clear: 'cleared' };
 const KINDS = { card: ['card', 'cards'], board: ['board', 'boards'], arrow: ['arrow', 'arrows'], clip: ['saved item', 'saved items'], key: ['password', 'passwords'] };
 const FIELDS = {
-  board_id: 'Board', w: 'Width', h: 'Height', z: 'Layer', sort: 'Order in column', column_id: 'Column', color: 'Colour', owner_id: 'Owner', title: 'Name', name: 'Name', role: 'Role', type: 'Kind', kind: 'Kind', label: 'Label', password: 'Password',
+  board_id: 'Board', w: 'Width', h: 'Height', z: 'Layer', sort: 'Order in column', column_id: 'Column', color: 'Colour', owner_id: 'Owner', title: 'Name', name: 'Name', role: 'Role', arrange: 'May arrange your cards', type: 'Kind', kind: 'Kind', label: 'Label', password: 'Password',
   'data.html': 'Text', 'data.title': 'Title', 'data.labels': 'Labels', 'data.caption': 'Caption', 'data.url': 'Link', 'data.items': 'Items', 'data.cover': 'Cover', 'data.text': 'Text',
 }; // prettier-ignore
 const fieldName = (f) => FIELDS[f] || f.replace(/^data\./, '').replace(/_/g, ' ');
@@ -40,6 +40,7 @@ const boardName = (id, boards) => (id == null ? '–' : boards[id] ?? 'a deleted
 
 function valueText(field, v, boards, names) {
   if (field === 'owner_id') return v == null ? 'Master' : names[v] || 'another password';
+  if (field === 'arrange') return v ? 'yes' : 'no';
   if (v == null || v === '') return '–';
   if (v?.too_big) return `(too large to keep: ${formatBytes(v.too_big)})`;
   if (field === 'board_id') return boardName(v, boards);

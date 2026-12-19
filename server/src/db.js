@@ -364,7 +364,7 @@ export function createStore(file) {
   });
   const pruneHistory = (olderThan) => db.prepare('DELETE FROM history WHERE at < ?').run(olderThan).changes;
 
-  // ---- who may change what: master everything, a key only what it made ----
+  // ---- who may change what: master everything, a key only what it made (and see checkArrange) ----
   const owns = (row, actor) => !actor || row?.owner_id === actor.id;
   const notYours = (what) => new HttpError(403, `This password can only change ${what} it made`);
   const boardCard = (boardId) => parse(db.prepare("SELECT * FROM cards WHERE type = 'board' AND json_extract(data, '$.boardId') = ?").get(boardId));
@@ -684,11 +684,19 @@ export function createStore(file) {
 
   const FIELDS = { x: {}, y: {}, w: {}, h: {}, z: { int: true }, sort: {} };
 
-  // A key moves only its own cards, so not a column that holds somebody else's.
+  // A key that may arrange (access.js) can also change the place and the labels of cards it didn't make.
+  // Anything else in the request refuses it, whatever the value.
+  const ARRANGE = new Set(['id', 'x', 'y', 'z', 'sort', 'column_id', 'board_id', 'data']);
+  function checkArrange(p) {
+    const ok = Object.keys(p).every((k) => ARRANGE.has(k)) && (!('data' in p) || (obj(p.data) && Object.keys(p.data).every((k) => k === 'labels')));
+    if (!ok) throw new HttpError(403, "This password can only move and label cards it didn't make");
+  }
+
+  // A key that may not arrange moves only its own cards, so not a column that holds somebody else's.
   const othersInside = (card, actor) => card.type === 'column' && db.prepare('SELECT * FROM cards WHERE column_id = ?').all(card.id).some((c) => !owns(c, actor));
 
   // Batch update. Returns each touched card's old and new state plus arrow changes.
-  // One card that isn't the actor's refuses them all.
+  // One change the actor may not make refuses them all. A change by a key never changes a card's owner.
   const patchCards = write((patches, { actor = null } = {}) => {
     if (!Array.isArray(patches)) throw new HttpError(400, 'Expected a list of card changes');
     const before = new Map();
@@ -696,8 +704,13 @@ export function createStore(file) {
     for (const p of patches) {
       const card = getCard(p?.id);
       if (!card) continue;
-      if (!owns(card, actor)) throw notYours('cards');
-      if (actor && ['x', 'y', 'board_id'].some((f) => f in p) && othersInside(card, actor)) throw new HttpError(403, "Somebody else's cards are in that column");
+      const own = owns(card, actor);
+      if (!own && !actor.arrange) throw notYours('cards');
+      if (!own) checkArrange(p);
+      // Columns don't go into columns: the app wouldn't show somebody else's cards in there.
+      if (!own && p.column_id && getCard(p.column_id)?.column_id) throw new HttpError(400, 'That column is inside another column');
+      if (actor && p.column_id && card.type === 'column' && (!own || othersInside(card, actor))) throw new HttpError(400, "A column can't go into a column");
+      if (actor && !actor.arrange && ['x', 'y', 'board_id'].some((f) => f in p) && othersInside(card, actor)) throw new HttpError(403, "Somebody else's cards are in that column");
       if (actor && obj(p.data)) checkLinks(p.data, actor);
       if (!before.has(card.id)) before.set(card.id, card);
       if (p.board_id && p.board_id !== card.board_id) {
@@ -709,7 +722,10 @@ export function createStore(file) {
       for (const [f, opts] of Object.entries(FIELDS)) if (f in p) next[f] = num(p[f], f, opts);
       if ('color' in p) next.color = str(p.color, 50);
       if ('column_id' in p) next.column_id = p.column_id || null;
-      if (obj(p.data)) next.data = JSON.stringify(cleanData(card.type, { ...card.data, ...p.data, ...(card.type === 'board' ? { boardId: card.data.boardId } : {}) }));
+      if (!own) {
+        // Only the labels: cleanData could tidy up other fields of an older card.
+        if (p.data && 'labels' in p.data) next.data = JSON.stringify({ ...card.data, labels: cleanLabels(p.data.labels) });
+      } else if (obj(p.data)) next.data = JSON.stringify(cleanData(card.type, { ...card.data, ...p.data, ...(card.type === 'board' ? { boardId: card.data.boardId } : {}) }));
       if (!Object.keys(next).length) continue;
       // Master changed what a key wrote: from now on it is master's, so the key can't write over it.
       if (!actor && card.owner_id && (('color' in next && next.color !== card.color) || ('data' in next && next.data !== JSON.stringify(card.data)))) next.owner_id = null;

@@ -552,13 +552,13 @@ function ExtensionSection() {
 
 // Everybody but master: who they are, and the way out.
 function SmallMenu({ onClose, onLogout }) {
-  const { name, role } = whoAmI();
+  const { name, role, arrange } = whoAmI();
   return (
     <div className="overlay clear" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="menu-panel scrolls" role="dialog" aria-label="Menu">
         <section className="menu-section">
           <h4>Signed in as {name}</h4>
-          <p className="muted">{role === 'visitor' ? 'You can look at every board, but not change anything.' : 'You can add cards and change the ones you made. Other cards stay as they are, and nothing can be deleted.'}</p>
+          <p className="muted">{role === 'visitor' ? 'You can look at every board, but not change anything.' : `You can add cards and change the ones you made. ${arrange ? 'Other cards you can move and label, but not change.' : 'Other cards stay as they are.'} Nothing can be deleted.`}</p>
           <div className="menu-buttons">
             <button onClick={onLogout}>Log out</button>
           </div>
