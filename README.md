@@ -317,7 +317,7 @@ Undo with `scripts/home-server/setup.sh --uninstall`. To update by itself after 
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `APP_PASSWORD_HASH` | – | The master password, as a hash: see [Passwords and roles](#passwords-and-roles). Wins over `APP_PASSWORD`. |
-| `APP_PASSWORD` | – | The master password as plain text. One of the two is required. |
+| `APP_PASSWORD` | – | The master password as plain text. One of the two is required. Changing either signs out every device that used it. |
 | `PORT` | `3000` | HTTP port. |
 | `DATA_DIR` | `./data` | Database, originals (`files/`), thumbnails, the CLI token. Relative paths are from the repo root. |
 | `BACKUP_DIR` | `./backup` | Where local backups go. Put it on a second disk. |

@@ -187,6 +187,11 @@ async function ownership(s, { master, assistant, other, visitor }) {
   const trick = await add(assistant, 'root', note('x', { data: { boardId: 'root' } }));
   check((await assistant('PATCH', '/api/boards/root', { title: 'Hm' })).status === 403 && trick, "a card that names Home as its board doesn't give it Home");
 
+  await master('PATCH', `/api/boards/${board.data.boardId}`, { data: { clipper: false } });
+  check((await assistant('PATCH', `/api/boards/${board.data.boardId}`, { title: 'Bot board' })).status === 200, "hiding a board from the Clipper's list leaves it with its maker");
+  await master('PATCH', `/api/boards/${board.data.boardId}`, { title: 'By master' });
+  check((await assistant('PATCH', `/api/boards/${board.data.boardId}`, { title: 'Hm' })).status === 403, "renaming it makes it master's");
+
   // Columns and arrows
   const col = await add(assistant, 'root', { type: 'column', data: { title: 'Bot column' } });
   check((await assistant('PATCH', '/api/cards', { cards: [{ id: col.id, x: 50 }] })).status === 200, 'it moves its own column');

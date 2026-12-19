@@ -28,4 +28,4 @@ Preconditions: app started with `zv-app.sh`, signed in as master (`testpw`).
 ## Checks
 
 - `node server/test/access.mjs`
-- `cd e2e && PW=$PWD/node_modules/playwright-core ZB_URL=$URL SHOT_DIR=$RUN_DIR/access node --require $H/zv-pw-wsl.cjs step41-keys.mjs`
+- `cd e2e && PW=$PWD/node_modules/playwright-core ZB_URL=$URL SHOT_DIR=$RUN_DIR/access node --require $H/zv-pw-wsl.cjs step43-keys.mjs`

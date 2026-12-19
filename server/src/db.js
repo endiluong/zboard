@@ -574,7 +574,9 @@ export function createStore(file) {
     next.updated_at = now();
     const sets = Object.keys(next).map((k) => `${k} = :${k}`).join(', ');
     db.prepare(`UPDATE boards SET ${sets} WHERE id = :id`).run({ ...next, id });
-    if (!actor && card?.owner_id) db.prepare('UPDATE cards SET owner_id = NULL WHERE id = ?').run(card.id); // master changed it: now master's
+    // Master changed it: now master's. Choosing whether the Clipper lists it is no change to the board itself.
+    const content = 'title' in next || 'color' in next || Object.keys(p.data).some((k) => k !== 'clipper');
+    if (!actor && content && card?.owner_id) db.prepare('UPDATE cards SET owner_id = NULL WHERE id = ?').run(card.id);
     indexBoard(id);
     const after = getBoard(id);
     record(actor, 'edit', 'board', { ...board, board_id: id }, { ...after, board_id: id }, after.title);
