@@ -85,7 +85,7 @@ Select a card and the toolbar switches to what you can do with it: draw on a pic
 <img src="docs/screenshots/desktop-actions.jpg" alt="An image card selected; the left toolbar shows Done, Draw on, Edit, Caption, Color, Labels and More" width="100%">
 
 ### Move, resize, edit, group and arrange
-Hold a card to pick it up and drag it where you want it. Drag a corner to resize. Crop and rotate a picture without touching the original file. Drop cards into a column to group them, or select several and arrange them in a tidy grid.
+Hold a card to pick it up and drag it where you want it. Drag a corner to resize. Crop and rotate a picture without touching the original file. Drop cards into a column to group them, or select several and arrange them: in a tidy grid, grouped by label, or packed tight, which fits cards of different sizes together like a puzzle with as little empty space as possible.
 
 <table>
   <tr>

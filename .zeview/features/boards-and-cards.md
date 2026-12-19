@@ -6,7 +6,7 @@ The main surface: an infinite canvas per board holding notes, to-dos, images, li
 
 - `canvas.add`: add a note, to-do, column or board from the toolbar
 - `canvas.move`: drag, resize, multi-select
-- `canvas.arrange`: Arrange menu tidies a selection into a grid; undo restores it
+- `canvas.arrange`: Arrange menu tidies a selection into a grid, groups it by label or packs it tight (`web/src/pack.js`); undo restores it
 - `canvas.nav`: open a nested board, browser Back goes up
 - `canvas.stacking`: a click, tap or selection never changes a card's layer; the selected card's outline and handles are drawn above every card (`SelectionFrame` in `web/src/Cards.jsx`), so a covered card can still be resized and connected. Layers change only with Bring to front, Send to back and drag; equal z stacks newer on top, also far out (`web/src/stack.js`, `web/src/FarSnapshot.jsx`)
 
@@ -32,6 +32,6 @@ Preconditions: app started with `zv-app.sh`, logged in, `.canvas` visible.
 ## Checks
 
 - `cd e2e && PW=$PWD/node_modules/playwright-core ZB_URL=$URL SHOT_DIR=$RUN_DIR/canvas node --require $H/zv-pw-wsl.cjs step2.mjs`
-- same, with `step17.mjs` (arrange)
+- same, with `step17.mjs` (arrange) and `step44-pack-tight.mjs` (pack tight); the packing alone: `node web/test/pack.mjs`
 - same, with `step19.mjs` (Back through the board tree)
 - same, with `step35-stacking.mjs` (stacking) and `step28-handles-on-top.mjs` (touch handles)
