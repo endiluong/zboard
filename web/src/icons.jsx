@@ -44,6 +44,7 @@ const PATHS = {
   shrink: 'M9 4v5H4 M15 4v5h5 M9 20v-5H4 M15 20v-5h5',
   fit: 'M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5',
   grid: 'M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z',
+  pack: 'M4 4h9v6H4z M16 4h4v10h-4z M4 13h4v7H4z M11 13h2v7h-2z M16 17h4v3h-4z',
   resize: 'M13 4h7v7 M20 4l-7 7 M11 20H4v-7 M4 20l7-7',
   move:'M12 3v18 M3 12h18 M9 6l3-3 3 3 M9 18l3 3 3-3 M6 9l-3 3 3 3 M18 9l3 3-3 3',
   play: 'M8 5l11 7-11 7z',

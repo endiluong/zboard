@@ -10,6 +10,7 @@ import { setInClipper } from './clipper.js';
 import ImageEditor from './ImageEditor.jsx';
 import FarSnapshot from './FarSnapshot.jsx';
 import { bornOrder, stackOrder } from './stack.js';
+import { packTight } from './pack.js';
 import LabelPicker from './Labels.jsx';
 import ColorPicker from './ColorPicker.jsx';
 import DrawLayer from './Draw.jsx';
@@ -314,7 +315,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   }, [toWorld]);
 
   // Card rectangles in world units, measured from offsets (never on pan). Cards culled off
-  // screen keep their last size; while dragging, only the dragged cards are measured again.
+  // screen keep their last size and follow their card's place; while dragging, only the dragged cards are measured again.
   const measureFrame = useRef(0);
   const measure = useCallback((only) => {
     const world = worldRef.current;
@@ -338,9 +339,14 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       changed = true;
     }
     if (!only) {
-      for (const id of m.keys()) {
-        if (!S.current.cards[id]) {
+      const drawn = new Set([...els].map((el) => el.dataset.cardId));
+      for (const [id, r] of m) {
+        const c = S.current.cards[id];
+        if (!c) {
           m.delete(id);
+          changed = true;
+        } else if (!drawn.has(id) && !c.column_id && (r.x !== Math.round(c.x) || r.y !== Math.round(c.y))) {
+          m.set(id, { ...r, x: Math.round(c.x), y: Math.round(c.y) }); // moved while off screen (undo, another tab)
           changed = true;
         }
       }
@@ -1251,6 +1257,33 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     patchCards(moved, () => patchCards(before));
     notify(`Grouped ${items.length} cards into ${names.length} label group${names.length > 1 ? 's' : ''}`);
   }, [patchCards, notify]);
+
+  // Fit the selection together like a puzzle, from its top-left corner: own sizes, small gaps, as little
+  // empty space as possible (pack.js). Cards that overlap move as one. Selected cards are always drawn,
+  // also off screen, so every one can be measured. A selected picture or file shows an "Add a caption" row
+  // that goes away again: .resting hides it meanwhile, or it would leave uneven gaps and false overlaps.
+  const arrangeTight = useCallback(() => {
+    measure();
+    const cs = S.current.cards;
+    const world = worldRef.current;
+    const ids = [...S.current.sel].filter((id) => cs[id] && !cs[id].column_id && rects.current.has(id)).sort((a, b) => stackOrder(cs[a], cs[b]));
+    if (ids.length < 2) return;
+    world.classList.add('resting');
+    const items = ids.map((id) => {
+      const r = rects.current.get(id);
+      return { id, r: { ...r, h: world.querySelector(`[data-card-id="${CSS.escape(id)}"]`)?.offsetHeight ?? r.h } };
+    });
+    world.classList.remove('resting');
+    const spots = packTight(items.map((it) => it.r), 24);
+    // Moved by whole steps from where each card is, so cards that overlap keep their exact places.
+    const patches = items.map((it, i) => ({ id: it.id, x: cs[it.id].x + spots[i].x - it.r.x, y: cs[it.id].y + spots[i].y - it.r.y }));
+    const moved = patches.filter((p) => p.x !== cs[p.id].x || p.y !== cs[p.id].y);
+    if (!moved.length) return notify('Nothing to move: these cards are already packed, or overlap and move as one');
+    const before = moved.map((p) => ({ id: p.id, x: cs[p.id].x, y: cs[p.id].y }));
+    patchCards(moved, () => patchCards(before));
+    setSel(EMPTY); // or those caption rows would still lie over the next card
+    notify(`Packed ${items.length} cards together`);
+  }, [patchCards, notify, measure]);
 
   // Even out the selected images: each gets the same area on the board (the middle one of the
   // selection's current sizes), so wide and tall pictures look equally big. Width follows from the
@@ -2260,8 +2293,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const y1 = j1 * tile;
     return topCards.filter((c) => {
       if (sel.has(c.id) || editing === c.id || dragIds.has(c.id) || c.id === clipCard || c.id === clipColumn) return true; // a playing video goes on off screen
-      const r = rects.current.get(c.id) || { x: c.x, y: c.y, w: c.w || DEFAULT_W[c.type], h: 320 };
-      return r.x < x1 && r.x + r.w > x0 && r.y < y1 && r.y + r.h > y0;
+      // Its place from the card, only its size as measured: a card that just moved here must show.
+      const r = rects.current.get(c.id) || { w: c.w || DEFAULT_W[c.type], h: 320 };
+      return c.x < x1 && c.x + r.w > x0 && c.y < y1 && c.y + r.h > y0;
     });
   }, [topCards, cullKey, sel, editing, dragIds, clipCard, clipColumn]);
 
@@ -2515,7 +2549,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     }
     if (own && !selCards.every((c) => c.type === 'drawing' || c.type === 'color')) out.push(act('Color', 'palette', openPop('color'), { aria: 'Colour', pop: 'color', tip: 'Colour' }));
     if (own) out.push(act('Labels', 'tag', openPop('labels'), { pop: 'labels', tip: 'Labels (searchable)' }));
-    if (own && selCards.filter((c) => !c.column_id).length > 1) out.push(act('Arrange', 'grid', openPop('arrange'), { pop: 'arrange', aria: 'Arrange', tip: 'Arrange: tidy grid, group by label, even image sizes' }));
+    if (own && selCards.filter((c) => !c.column_id).length > 1) out.push(act('Arrange', 'grid', openPop('arrange'), { pop: 'arrange', aria: 'Arrange', tip: 'Arrange: tidy grid, group by label, pack tight, even image sizes' }));
     out.push(act('More', 'dots', openPop('more'), { pop: 'more', aria: 'More actions', tip: 'More' }));
     return out;
   }
@@ -2569,6 +2603,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         <div className="pop-menu">
           {row('Tidy grid', 'grid', arrangeGrid)}
           {row('Group by label', 'tag', arrangeByLabel)}
+          {row('Pack tight', 'pack', arrangeTight)}
           {imgCount > 1 && row('Even out image sizes', 'resize', evenImages)}
         </div>
       );

@@ -2646,6 +2646,13 @@ kbd {
   color: #e2553f;
   text-decoration: underline;
 }
+/* Cards as they look when not selected, while Pack tight measures them (Board.jsx). */
+.world.resting .caption-add {
+  display: none;
+}
+.world.resting .caption-add + .img-source {
+  padding-top: 8px;
+}
 .card-image.cutout .caption-add,
 .card-image.cutout .img-source {
   background: transparent;
