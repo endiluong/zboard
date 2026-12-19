@@ -32,7 +32,7 @@ if [ ! -f .env ]; then
   echo "Created .env from .env.example. Set APP_PASSWORD in it, then run ./start.sh again."
   exit 1
 fi
-if grep -qE '^APP_PASSWORD=(change-me)?[[:space:]]*$' .env; then
+if ! grep -qE '^APP_PASSWORD_HASH=.' .env && grep -qE '^APP_PASSWORD=(change-me)?[[:space:]]*$' .env; then
   echo "Set APP_PASSWORD in .env first (it is empty or still change-me)." >&2
   exit 1
 fi

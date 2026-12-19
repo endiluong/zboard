@@ -4050,3 +4050,244 @@ kbd {
   padding: 2px 8px;
   border-radius: 5px;
 }
+
+/* ---------- roles ---------- */
+.view-only {
+  padding-top: 12px;
+  gap: 6px;
+  color: var(--ink-2);
+  font-size: 11px;
+}
+
+/* ---------- history (master) ---------- */
+.hist-panel {
+  width: min(460px, 100%);
+}
+.hist-head {
+  position: sticky;
+  top: -4px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 10px 8px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.hist-head h3 {
+  margin: 0 auto 0 0;
+  font-size: 15px;
+}
+.hist-note {
+  padding: 12px 16px;
+}
+.hist-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.hist-entry {
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.hist-line {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 9px 16px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.hist-line:not(:disabled):hover {
+  background: var(--bg);
+}
+.hist-line time {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.hist-key {
+  color: var(--accent);
+}
+.hist-change {
+  margin: 0 16px 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--bg);
+}
+.hist-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.hist-item a {
+  color: var(--accent);
+}
+.hist-item code {
+  flex: none;
+  color: var(--ink-2);
+  font-size: 11px;
+}
+.hist-change dl {
+  margin: 4px 0 0;
+}
+.hist-change dt {
+  margin-top: 4px;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.hist-change dd {
+  margin: 0;
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.hist-change del {
+  color: var(--ink-2);
+}
+.hist-change ins {
+  text-decoration: none;
+}
+.hist-foot {
+  align-items: center;
+  padding: 10px 16px;
+}
+@media (max-width: 700px) {
+  .history-btn {
+    display: none; /* in the Menu instead: the bar is short of room */
+  }
+}
+
+/* ---------- /keys (master) ---------- */
+.keys-page {
+  height: 100%;
+  overflow-y: auto;
+  background: var(--bg);
+  padding: max(24px, env(safe-area-inset-top)) 16px calc(24px + var(--safe-b));
+}
+.keys-box {
+  width: min(560px, 100%);
+  margin: 0 auto;
+  padding: 20px 24px 24px;
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  font-size: 14px;
+}
+.keys-box h1 {
+  margin: 12px 0 4px;
+  font-size: 22px;
+}
+.keys-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--accent);
+  text-decoration: none;
+}
+.keys-form,
+.keys-row form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.keys-form {
+  margin: 16px 0;
+}
+.keys-password,
+.keys-create {
+  display: flex;
+  gap: 8px;
+}
+.keys-password input,
+.keys-create select,
+.keys-name-input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+}
+.keys-password input {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.keys-password button,
+.keys-create button {
+  padding: 9px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+}
+.keys-create .keys-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+.keys-create button:disabled {
+  opacity: 0.6;
+}
+.keys-made {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--c-green);
+}
+.keys-made code {
+  font-size: 16px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.keys-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.keys-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+.keys-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.keys-name {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.keys-name:hover {
+  text-decoration: underline;
+}
+.keys-role {
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: var(--c-grey);
+  font-size: 12px;
+}
+.keys-role.is-assistant {
+  background: var(--c-blue);
+}

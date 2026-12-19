@@ -36,9 +36,10 @@ export async function createBackend({ sqlite3, storage, images }) {
   }
 
   const routes = [
-    ['GET', /^\/api\/me$/, () => ({ ok: true, demo: true, max_upload_mb: 100 })],
+    ['GET', /^\/api\/me$/, () => ({ ok: true, demo: true, max_upload_mb: 100, role: 'master', key_id: null, name: 'Master' })],
     ['POST', /^\/api\/(login|logout)$/, () => ({ ok: true })],
     ['GET', /^\/api\/events$/, () => sse()],
+    ['GET', /^\/api\/history$/, (m, q) => ({ ...store.listHistory({ before: Number(q.get('before')) || null }), days: null })],
     ['GET', /^\/api\/boards$/, () => ({ boards: store.listBoards() })],
     ['GET', /^\/api\/boards\/([^/]+)$/, (m, q) => store.boardPayload(m[1], q.get('files') === '1')],
     ['PATCH', /^\/api\/boards\/([^/]+)$/, (m, q, body) => ({ board: store.patchBoard(m[1], body ?? {}) })],

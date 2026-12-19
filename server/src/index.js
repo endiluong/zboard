@@ -10,6 +10,8 @@ import sharp from 'sharp';
 import cron from 'node-cron';
 import { ZipArchive } from 'archiver';
 import { createStore, HttpError, isId, newId } from './db.js';
+import { allows, createAccess } from './access.js';
+import { isHash } from './password.js';
 import { drawingSvg } from './ink.js';
 import { importMilanote } from './milanote.js';
 import { createCleanup } from './cleanup.js';
@@ -28,12 +30,20 @@ const DRIVE_KEEP = 30; // Google Drive snapshots kept
 const CLEANUP_CRON = (process.env.CLEANUP_CRON ?? '0 4 1 * *').trim();
 const CLEANUP_AFTER_DAYS = process.env.CLEANUP_AFTER_DAYS !== undefined && process.env.CLEANUP_AFTER_DAYS !== '' ? Math.max(0, Number(process.env.CLEANUP_AFTER_DAYS)) : 30;
 const MAX_UPLOAD_MB = Number(process.env.MAX_UPLOAD_MB) || 50;
+// The master password: its hash (scripts/hash-password.js), or the password itself. The hash wins.
 const APP_PASSWORD = process.env.APP_PASSWORD;
+const APP_PASSWORD_HASH = process.env.APP_PASSWORD_HASH?.trim();
+const HISTORY_DAYS = 90;
 
-if (!APP_PASSWORD) {
-  console.error('APP_PASSWORD is not set. Copy .env.example to .env and set a password.');
+if (!APP_PASSWORD && !APP_PASSWORD_HASH) {
+  console.error('No password is set. Copy .env.example to .env and set APP_PASSWORD or APP_PASSWORD_HASH.');
   process.exit(1);
 }
+if (APP_PASSWORD_HASH && !isHash(APP_PASSWORD_HASH)) {
+  console.error('APP_PASSWORD_HASH is not a hash ZBoard made. Make one with: node server/scripts/hash-password.js');
+  process.exit(1);
+}
+if (!APP_PASSWORD_HASH) console.log('APP_PASSWORD is in .env as plain text. Safer: APP_PASSWORD_HASH (see "Passwords and roles" in the README).');
 
 const DIRS = Object.fromEntries(['files', 'thumbs', 'minis', 'tmp'].map((d) => [d, path.join(DATA_DIR, d)]));
 for (const dir of Object.values(DIRS)) fs.mkdirSync(dir, { recursive: true });
@@ -58,9 +68,6 @@ function writeCliToken() {
 }
 writeCliToken();
 
-const sha = (s) => crypto.createHash('sha256').update(String(s)).digest();
-const sameSecret = (a, b) => crypto.timingSafeEqual(sha(a), sha(b));
-
 // ---- live sync (SSE) ----
 const streams = new Map(); // board id -> Set of responses
 
@@ -68,7 +75,11 @@ function emit(boardId, type, payload, clientId) {
   const set = streams.get(boardId);
   if (!set?.size) return;
   const msg = `event: ${type}\ndata: ${JSON.stringify({ ...payload, board: boardId, clientId: clientId ?? null })}\n\n`;
-  for (const res of set) res.write(msg);
+  for (const res of set) if (type !== 'clips' || res.zbRole === 'master') res.write(msg); // saved items are master's
+}
+// A removed or changed key must not keep listening on a stream it opened before.
+function closeStreams(keyId) {
+  for (const set of streams.values()) for (const res of set) if (res.zbKey === keyId) res.end();
 }
 
 function groupBy(list, key) {
@@ -95,28 +106,38 @@ app.use(cookieParser(SESSION_SECRET));
 const COOKIE = 'zb_session';
 const clientId = (req) => req.get('x-client-id') || null;
 
-function authed(req) {
-  const h = req.get('authorization');
-  if (h?.startsWith('Bearer ')) return sameSecret(h.slice(7).trim(), apiToken);
-  return req.signedCookies?.[COOKIE] === 'v1';
-}
+const access = createAccess({
+  getStore: () => store,
+  sessionSecret: SESSION_SECRET,
+  master: APP_PASSWORD_HASH ? { hash: APP_PASSWORD_HASH } : { password: APP_PASSWORD },
+  masterToken: () => apiToken,
+});
 
 app.post('/api/login', async (req, res) => {
-  if (!sameSecret(req.body?.password ?? '', APP_PASSWORD)) {
+  const who = await access.login(req.body?.password);
+  if (!who) {
     await new Promise((r) => setTimeout(r, 400));
     return res.status(401).json({ error: 'Wrong password' });
   }
-  res.cookie(COOKIE, 'v1', { signed: true, httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 400 * 24 * 3600 * 1000 });
+  res.cookie(COOKIE, access.sessionFor(who), { signed: true, httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 400 * 24 * 3600 * 1000 });
   res.json({ ok: true });
 });
 
+// Everything below needs a password, and a role that may use it (access.js). Keep this above all routes.
 app.use(['/api', '/files'], (req, res, next) => {
-  if (authed(req)) return next();
-  res.status(401).json({ error: 'Not logged in' });
+  const h = req.get('authorization');
+  req.who = access.identify({ bearer: h?.startsWith('Bearer ') ? h.slice(7).trim() : null, cookie: req.signedCookies?.[COOKIE] });
+  if (!req.who) return res.status(401).json({ error: 'Not logged in' });
+  const read = req.method === 'GET' || req.method === 'HEAD';
+  const ok = req.who.role === 'master' || (req.baseUrl.toLowerCase() === '/files' ? read : allows(req.who.role, req.method, req.path));
+  if (!ok) return res.status(403).json({ error: 'This password is not allowed to do that' });
+  next();
 });
+// What the store checks and writes in the history: null is master, who has no limits.
+const actorOf = (req) => (req.who.role === 'master' ? null : { id: req.who.id, name: req.who.name });
 
 // Successful writes mark the data dirty for the Google Drive backup (uploaded once edits stop).
-const NOT_DATA = /^\/(logout|token|backup|drive|link-preview|uploads)/; // upload pieces: the card made after counts
+const NOT_DATA = /^\/(logout|token|backup|drive|link-preview|uploads|keys|history)/; // upload pieces: the card made after counts
 app.use('/api', (req, res, next) => {
   if (req.method !== 'GET' && !NOT_DATA.test(req.path)) {
     res.on('finish', () => {
@@ -130,9 +151,9 @@ app.post('/api/logout', (req, res) => {
   res.clearCookie(COOKIE);
   res.json({ ok: true });
 });
-app.get('/api/me', (req, res) => res.json({ ok: true, max_upload_mb: MAX_UPLOAD_MB }));
+app.get('/api/me', (req, res) => res.json({ ok: true, max_upload_mb: MAX_UPLOAD_MB, role: req.who.role, key_id: req.who.id, name: req.who.name }));
 
-app.get('/api/token', (req, res) => res.json({ token: apiToken }));
+app.get('/api/token', (req, res) => res.json({ token: access.tokenFor(req.who) })); // the caller's own
 app.post('/api/token/rotate', (req, res) => {
   apiToken = crypto.randomBytes(32).toString('base64url');
   store.setMeta('api_token', apiToken);
@@ -140,13 +161,42 @@ app.post('/api/token/rotate', (req, res) => {
   res.json({ token: apiToken });
 });
 
+// ---- the other passwords, and the history (master only, like every route access.js doesn't list) ----
+// The main token sits in the browser extension and on disk: it can't make passwords or clear the history.
+const signedIn = (req, res, next) => (req.who.via === 'cookie' ? next() : res.status(403).json({ error: 'Sign in with the master password to do that' }));
+app.get('/api/keys', signedIn, (req, res) => res.json({ keys: access.list() }));
+app.post('/api/keys', signedIn, async (req, res) => res.status(201).json({ key: await access.add(req.body ?? {}) }));
+app.patch('/api/keys/:id', signedIn, async (req, res) => {
+  const key = await access.change(req.params.id, req.body ?? {});
+  if (req.body?.password !== undefined) closeStreams(key.id);
+  res.json({ key });
+});
+app.delete('/api/keys/:id', signedIn, (req, res) => {
+  access.remove(req.params.id);
+  closeStreams(req.params.id);
+  res.json({ ok: true });
+});
+
+app.get('/api/history', (req, res) => {
+  const before = Number(req.query.before);
+  res.json({ ...store.listHistory({ before: Number.isSafeInteger(before) && before > 0 ? before : null }), days: HISTORY_DAYS });
+});
+app.delete('/api/history', signedIn, (req, res) => {
+  store.pruneHistory(Number.MAX_SAFE_INTEGER);
+  store.record(null, 'clear', 'history', null, null, '');
+  res.json({ ok: true });
+});
+const pruneHistory = () => store.pruneHistory(Date.now() - HISTORY_DAYS * 24 * 3600 * 1000);
+pruneHistory();
+setInterval(pruneHistory, 24 * 3600 * 1000).unref();
+
 // ---- boards ----
 app.get('/api/boards', (req, res) => res.json({ boards: store.listBoards() }));
 
 app.get('/api/boards/:id', (req, res) => res.json(store.boardPayload(req.params.id, req.query.files === '1')));
 
 app.patch('/api/boards/:id', (req, res) => {
-  const board = store.patchBoard(req.params.id, req.body ?? {});
+  const board = store.patchBoard(req.params.id, req.body ?? {}, { actor: actorOf(req) });
   const msg = { board, breadcrumbs: store.breadcrumbs(board.id) };
   emit(board.id, 'board', msg, clientId(req));
   if (board.parent_id) emit(board.parent_id, 'board', msg, clientId(req));
@@ -158,14 +208,14 @@ app.post('/api/boards/:id/cards', (req, res) => {
   const body = req.body;
   const single = !Array.isArray(body?.cards) && !Array.isArray(body);
   const list = Array.isArray(body) ? body : single ? [body] : body.cards;
-  const cards = store.createCards(req.params.id, list);
+  const cards = store.createCards(req.params.id, list, { actor: actorOf(req) });
   emit(req.params.id, 'cards', { cards }, clientId(req));
   res.status(201).json(single ? { card: cards[0], cards } : { cards });
 });
 
 app.patch('/api/cards', (req, res) => {
   const list = Array.isArray(req.body) ? req.body : req.body?.cards;
-  const { changes, arrowsMoved, arrowsDeleted } = store.patchCards(list);
+  const { changes, arrowsMoved, arrowsDeleted } = store.patchCards(list, { actor: actorOf(req) });
   const cid = clientId(req);
   const left = changes.filter((c) => c.before.board_id !== c.after.board_id);
   for (const [board, items] of groupBy(left, (c) => c.before.board_id)) {
@@ -208,13 +258,13 @@ app.post('/api/restore', (req, res) => {
 
 // ---- arrows ----
 app.post('/api/boards/:id/arrows', (req, res) => {
-  const arrow = store.createArrow(req.params.id, req.body);
+  const arrow = store.createArrow(req.params.id, req.body, { actor: actorOf(req) });
   emit(arrow.board_id, 'arrows', { arrows: [arrow], deleted: [] }, clientId(req));
   res.status(201).json({ arrow });
 });
 
 app.patch('/api/arrows/:id', (req, res) => {
-  const arrow = store.patchArrow(req.params.id, req.body ?? {});
+  const arrow = store.patchArrow(req.params.id, req.body ?? {}, { actor: actorOf(req) });
   emit(arrow.board_id, 'arrows', { arrows: [arrow], deleted: [] }, clientId(req));
   res.json({ arrow });
 });
@@ -336,7 +386,7 @@ mountUploads(app, { dir: path.join(DATA_DIR, 'uploads'), tmpDir: DIRS.tmp, maxBy
 
 // ---- Milanote import (pictures go through /api/upload first; see milanote.js) ----
 app.post('/api/import/milanote', (req, res) => {
-  const out = importMilanote(store, req.body ?? {}, { parentId: req.body?.parentId || 'root', newId });
+  const out = store.asOne(() => importMilanote(store, req.body ?? {}, { parentId: req.body?.parentId || 'root', newId }))();
   emit(out.card.board_id, 'cards', { cards: [out.card] }, null);
   res.status(201).json(out);
 });
@@ -515,6 +565,7 @@ const browserPreview = (f) => isPdf(f) || isVideo(f);
 app.post('/api/files/:id/preview', express.raw({ type: 'image/*', limit: '10mb' }), async (req, res) => {
   const f = fileOr404(req.params.id);
   if (!browserPreview(f)) throw new HttpError(400, 'Only PDFs and videos take a preview');
+  if (actorOf(req) && f.width) throw new HttpError(409, 'This file already has a preview');
   if (!Buffer.isBuffer(req.body) || !req.body.length) throw new HttpError(400, 'Send the preview as an image body');
   let meta;
   try {
@@ -605,7 +656,7 @@ app.post('/api/clips', upload.single('file'), async (req, res) => {
     // Fill in the preview afterwards so the extension gets its answer at once.
     linkPreview(url)
       .then((p) => {
-        const next = store.patchClip(clip.id, { data: { title: str(b.title) || p.title, description: p.description, site: p.site, image: p.image } });
+        const next = store.patchClip(clip.id, { data: { title: str(b.title) || p.title, description: p.description, site: p.site, image: p.image } }, { quiet: true });
         emitAll('clips', { clips: [next], deleted: [] });
       })
       .catch(() => {});
@@ -718,12 +769,14 @@ app.get('/api/export/:boardId', (req, res) => {
 });
 
 // ---- Google Drive ----
-const KEEP_ON_RESTORE = ['session_secret', 'api_token', 'drive_refresh_token', 'drive_folders', 'drive_salt', 'drive_state'];
+const KEEP_ON_RESTORE = ['session_secret', 'api_token', 'drive_refresh_token', 'drive_folders', 'drive_salt', 'drive_state', 'access_keys'];
 
 // Swap in a restored database, keeping this server's secrets and Drive connection.
 async function replaceDatabase(tmp) {
   const incoming = createStore(tmp);
   for (const k of KEEP_ON_RESTORE) incoming.setMeta(k, store.getMeta(k) ?? '');
+  incoming.mergeHistory(store.allHistory());
+  incoming.record(null, 'restore', 'backup', null, null, '');
   incoming.close();
   store.close();
   for (const s of ['-wal', '-shm']) fs.rmSync(DB_FILE + s, { force: true });
@@ -830,6 +883,8 @@ app.get('/api/events', (req, res) => {
     'X-Accel-Buffering': 'no',
   });
   res.write('retry: 2000\n: connected\n\n');
+  res.zbRole = req.who.role;
+  res.zbKey = req.who.id;
   if (!streams.has(board)) streams.set(board, new Set());
   streams.get(board).add(res);
   req.on('close', () => {

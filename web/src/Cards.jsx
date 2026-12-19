@@ -1,5 +1,6 @@
 import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { DEFAULT_W, cardFileId, hostOf, sanitize, uid } from './util.js';
+import { DEFAULT_W, cardFileId, hostOf, isWebLink, sanitize, uid } from './util.js';
+import { canAdd, owns } from './role.js';
 import { Icon } from './icons.jsx';
 import { CoverTile } from './Cover.jsx';
 import { strokePath } from './ink.js';
@@ -123,6 +124,7 @@ function NoteBody({ card, editing, actions }) {
 }
 
 function TodoBody({ card, editing, actions }) {
+  const locked = !owns(card);
   const items = card.data.items || [];
   const focusNext = useRef(null);
   const titleRef = useRef(null);
@@ -152,6 +154,7 @@ function TodoBody({ card, editing, actions }) {
       <input
         ref={titleRef}
         className="todo-title"
+        readOnly={locked}
         placeholder="To-do list"
         defaultValue={card.data.title || ''}
         key={'t' + (card.data.title || '')}
@@ -162,6 +165,7 @@ function TodoBody({ card, editing, actions }) {
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
+            if (locked) return;
             if (items.length) document.querySelector(`[data-item-id="${items[0].id}"]`)?.focus();
             else addAfter(-1);
           }
@@ -173,11 +177,13 @@ function TodoBody({ card, editing, actions }) {
             <input
               type="checkbox"
               checked={!!it.done}
+              disabled={locked}
               onChange={() => save({ items: items.map((x) => (x.id === it.id ? { ...x, done: !x.done } : x)) })}
               aria-label="Done"
             />
             <input
               className="todo-text"
+              readOnly={locked}
               data-item-id={it.id}
               defaultValue={it.text}
               key={it.id + ':' + it.text}
@@ -186,6 +192,7 @@ function TodoBody({ card, editing, actions }) {
                 if (e.target.value !== it.text) save({ items: items.map((x) => (x.id === it.id ? { ...x, text: e.target.value } : x)) });
               }}
               onKeyDown={(e) => {
+                if (locked) return;
                 if (e.key === 'Enter') {
                   e.preventDefault();
                   const text = e.target.value;
@@ -204,9 +211,11 @@ function TodoBody({ card, editing, actions }) {
           </li>
         ))}
       </ul>
-      <button className="todo-add" onClick={() => addAfter(items.length - 1)}>
-        <Icon name="plus" size={14} /> Add item
-      </button>
+      {!locked && (
+        <button className="todo-add" onClick={() => addAfter(items.length - 1)}>
+          <Icon name="plus" size={14} /> Add item
+        </button>
+      )}
     </div>
   );
 }
@@ -217,7 +226,7 @@ function ImageBody({ card, editing, selected, inColumn, file, actions, lowRes, l
   useEffect(() => {
     if (fileId && !file) actions.ensureFile(fileId);
   }, [fileId, file, actions]);
-  const site = d.source_url ? hostOf(d.source_url) : '';
+  const site = isWebLink(d.source_url) ? hostOf(d.source_url) : ''; // never a link that isn't a web address
   // Crop and rotation are drawn, never baked into the file: a stage the size of the whole
   // (rotated) picture, shifted so the crop box fills the frame.
   const rot = d.rotate || 0;
@@ -290,7 +299,7 @@ function Caption({ card, editing, selected, inColumn, actions }) {
     );
   }
   if (d.caption) return <div className="caption">{d.caption}</div>;
-  if (!selected || inColumn) return null;
+  if (!selected || inColumn || !owns(card)) return null;
   return (
     <button className="caption-add" onClick={() => actions.editCard(card.id)}>
       Add a caption
@@ -390,6 +399,7 @@ function FileBody({ card, editing, selected, inColumn, file, actions, lowRes, la
 
 function LinkBody({ card, editing, actions, lowRes }) {
   const d = card.data;
+  if (!d.url && !owns(card)) return <div className="link-empty">No link yet</div>;
   if (!d.url || editing) {
     return (
       <div className="link-empty">
@@ -735,19 +745,23 @@ export function SelectionFrame({ card, file, rect, settledS, lift }) {
           card itself. Same size on screen at any zoom. */}
       {TOUCH ? (
         <>
-          <div className="handle-pill" style={{ '--hs': 1 / (settledS || 1) }}>
-            <div className="handle pill-btn pill-arrow" data-handle="arrow" aria-label="Connect with an arrow">
-              <Icon name="arrowEnd" size={20} />
+          {canAdd() && (
+            <div className="handle-pill" style={{ '--hs': 1 / (settledS || 1) }}>
+              <div className="handle pill-btn pill-arrow" data-handle="arrow" aria-label="Connect with an arrow">
+                <Icon name="arrowEnd" size={20} />
+              </div>
             </div>
-          </div>
-          <div className="handle handle-move handle-resize-touch" data-handle="resize" aria-label="Resize" style={{ '--hs': 1 / (settledS || 1) }}>
-            <Icon name="resize" size={18} />
-          </div>
+          )}
+          {owns(card) && (
+            <div className="handle handle-move handle-resize-touch" data-handle="resize" aria-label="Resize" style={{ '--hs': 1 / (settledS || 1) }}>
+              <Icon name="resize" size={18} />
+            </div>
+          )}
         </>
       ) : (
         <>
-          <div className="handle handle-resize" data-handle="resize" data-tip="Resize" />
-          <div className="handle handle-arrow" data-handle="arrow" data-tip="Drag to a card to connect" />
+          {owns(card) && <div className="handle handle-resize" data-handle="resize" data-tip="Resize" />}
+          {canAdd() && <div className="handle handle-arrow" data-handle="arrow" data-tip="Drag to a card to connect" />}
         </>
       )}
     </div>
