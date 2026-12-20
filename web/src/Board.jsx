@@ -5,6 +5,8 @@ import { bootDone } from './boot.js';
 import { CardView, SelectionFrame, youtubeId } from './Cards.jsx';
 import ImageViewer from './ImageViewer.jsx';
 import ContextMenu from './ContextMenu.jsx';
+import MoveTo from './MoveTo.jsx';
+import { landing } from './land.js';
 import CoverPicker from './Cover.jsx';
 import { setInClipper } from './clipper.js';
 import ImageEditor from './ImageEditor.jsx';
@@ -149,6 +151,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   }, [sel, coverFor]);
   useEffect(() => setPop(null), [sel, selArrow]);
   const [ctx, setCtx] = useState(null); // open context menu: { x, y, ids, at }
+  const [moveIds, setMoveIds] = useState(null); // cards the "Move to board" window is open for
   const [boardList, setBoardList] = useState([]);
   const [clips, setClips] = useState([]);
   const [cutIds, setCutIds] = useState(() => {
@@ -269,15 +272,18 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     });
   }, [boardId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const loadBoards = useCallback(() => {
+    api('GET', '/api/boards')
+      .then((r) => setBoardList(r.boards))
+      .catch(() => {});
+  }, []);
   const loadClips = useCallback(() => {
     if (isMaster())
       api('GET', '/api/clips')
         .then((r) => setClips(r.clips))
         .catch(() => {});
-    api('GET', '/api/boards')
-      .then((r) => setBoardList(r.boards))
-      .catch(() => {});
-  }, []);
+    loadBoards();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(loadClips, [loadClips]);
   // Home looks at the whole inbox: its badge counts every saved item and its panel starts on All boards.
   // Other boards count their own. Opening by itself always goes by this board's own items.
@@ -405,17 +411,18 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     return () => ro.disconnect();
   }, []);
 
-  // Jump to ?focus=<card> once it has been measured.
+  // Jump to ?focus=<card> once it is there. On a big board one that is off screen isn't drawn, so not
+  // measured either: then go by its own place, or its column's.
   useEffect(() => {
     const id = pendingFocus.current;
-    if (!id || !loaded) return;
-    const r = rects.current.get(id);
-    if (!r) return;
+    const card = S.current.cards[id];
+    if (!card || !loaded) return;
+    const r = rects.current.get(id) || rectOf(S.current.cards[card.column_id] || card);
     pendingFocus.current = null;
     const c = canvasRef.current.getBoundingClientRect();
     setView((v) => ({ ...v, x: c.width / 2 - (r.x + r.w / 2) * v.s, y: c.height / 2 - (r.y + r.h / 2) * v.s }));
     setSel(new Set([id]));
-  }, [rectsVersion, loaded]);
+  }, [rectsVersion, loaded, cards]);
 
   const zoomAt = useCallback((cx, cy, factor) => {
     const r = canvasRef.current.getBoundingClientRect();
@@ -552,8 +559,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     [applyCards, applyArrows, pushUndo, notify, load]
   );
 
+  // finish: optional, awaited before the request and answers the patches to send. For a move to another
+  // board: the cards leave the screen at once, their place there is looked up meanwhile.
+  // Answers true once the server has saved it.
   const patchCards = useCallback(
-    async (patches, undo) => {
+    async (patches, undo, finish) => {
       if (!patches.length) return;
       if (patches.some((p) => S.current.cards[p.id] && !mayPatch(S.current.cards[p.id], p))) return notify(canAdd() ? NOT_YOURS : VIEW_ONLY);
       const leaving = new Set(patches.filter((p) => p.board_id && p.board_id !== boardId).map((p) => p.id));
@@ -575,8 +585,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       if (undo) pushUndo(undo);
       await Promise.allSettled(patches.map((p) => creating.current.get(p.id)).filter(Boolean));
       try {
-        const r = await api('PATCH', '/api/cards', { cards: patches });
+        const r = await api('PATCH', '/api/cards', { cards: finish ? await finish(patches) : patches });
         applyCards(r.cards);
+        return true;
       } catch (e) {
         notify(e);
         load();
@@ -1335,16 +1346,68 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     setView({ s, x: (el.clientWidth - (x2 - x1) * s) / 2 - x1 * s, y: (el.clientHeight - (y2 - y1) * s) / 2 - y1 * s });
   }, []);
 
+  // Move cards to another board, below everything on it (land.js). back: their patches for undo, with the
+  // place and column they come from. widths: their own widths (id -> { w }), when they are drawn at another one.
+  const moving = useRef(null);
+  const moveCards = useCallback(
+    (back, target, widths) => {
+      const cs = S.current.cards;
+      const items = back
+        .filter((b) => cs[b.id])
+        .map((b) => {
+          const c = cs[b.id];
+          const r = rectOf(c);
+          const out = !!(b.column_id && cs[b.column_id]);
+          const at = c.column_id ? r : c; // a card in a column has no place of its own
+          return { card: c, x: at.x, y: at.y, w: out ? (widths?.get(c.id)?.w ?? c.w) || DEFAULT_W[c.type] : r.w, h: r.h, out };
+        });
+      if (!items.length) return;
+      const ids = new Set(items.map((it) => it.card.id));
+      for (const c of Object.values(cs)) if (ids.has(c.column_id)) ids.add(c.id);
+      // The server drops an arrow when only one of its cards moves away.
+      const cut = Object.values(S.current.arrows).filter((a) => ids.has(a.from_card) !== ids.has(a.to_card));
+      const files = S.current.files;
+      const earlier = moving.current;
+      let title = '';
+      const saved = patchCards(
+        items.map((it) => ({ id: it.card.id, board_id: target, column_id: null })),
+        async () => {
+          const moved = await saved;
+          await patchCards(back);
+          if (moved) await Promise.all(cut.map((a) => createArrow(a.from_card, a.to_card, { record: false, id: a.id, label: a.label, color: a.color, data: a.data })));
+          load(); // arrows and stacked cards that came along
+        },
+        async (patches) => {
+          await earlier; // so two quick moves don't take the same place
+          const board = await api('GET', `/api/boards/${encodeURIComponent(target)}?files=1`);
+          title = board.board.title || 'Untitled';
+          const at = landing(items, files, board);
+          return patches.map((p) => ({ ...p, ...at.get(p.id) }));
+        }
+      );
+      moving.current = saved;
+      saved.then((ok) => {
+        if (!ok) return;
+        const name = title.length > 60 ? title.slice(0, 60) + '…' : title;
+        notify(`Moved ${items.length} card${items.length > 1 ? 's' : ''} to “${name}”`, { label: 'Open', run: () => (location.hash = `#/b/${target}?focus=${items[0].card.id}`) });
+      });
+    },
+    [patchCards, createArrow, load, notify]
+  );
+
   const moveToBoard = useCallback(
     (ids, target) => {
       const cs = S.current.cards;
       const top = ids.filter((id) => cs[id] && !(cs[id].column_id && ids.includes(cs[id].column_id)));
-      const back = top.map((id) => ({ id, board_id: boardId, x: cs[id].x, y: cs[id].y, column_id: cs[id].column_id ?? null, sort: cs[id].sort }));
-      patchCards(top.map((id, i) => ({ id, board_id: target, column_id: null, x: 40 + i * 24, y: 40 + i * 24 })), () => patchCards(back));
-      notify(`Moved ${top.length} card${top.length > 1 ? 's' : ''}`);
+      moveCards(top.map((id) => ({ id, board_id: boardId, x: cs[id].x, y: cs[id].y, column_id: cs[id].column_id ?? null, sort: cs[id].sort })), target);
     },
-    [boardId, patchCards, notify]
+    [boardId, moveCards]
   );
+  const openMoveTo = (ids) => {
+    setPop(null);
+    setMoveIds(ids);
+    loadBoards();
+  };
 
   // ---------- clipboard ----------
   const copySelection = useCallback(
@@ -1496,9 +1559,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     }
     setColorOpen(false);
     setCtx({ x: cx, y: cy, ids, at: { x: Math.round(at.x), y: Math.round(at.y) } });
-    api('GET', '/api/boards')
-      .then((r) => setBoardList(r.boards))
-      .catch(() => {});
+    loadBoards();
   };
   const closeMenu = useCallback(() => setCtx(null), []);
 
@@ -1522,24 +1583,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const own = ids.every((id) => owns(cs[id]));
     const movable = canMove(ids);
     const many = ids.length > 1 ? ` ${ids.length} cards` : '';
-    // A board can't go into itself or anything inside it.
-    const excluded = new Set();
-    const exclude = (id) => {
-      excluded.add(id);
-      for (const b of boardList) if (b.parent_id === id && !excluded.has(b.id)) exclude(b.id);
-    };
-    for (const id of ids) if (cs[id]?.type === 'board') exclude(cs[id].data.boardId);
-    const tree = (parent) =>
-      boardList
-        .filter((b) => b.parent_id === parent && !excluded.has(b.id))
-        .map((b) => {
-          const sub = tree(b.id);
-          return { label: b.title || 'Untitled', icon: 'board', disabled: b.id === boardId, onClick: () => moveToBoard(ids, b.id), submenu: sub.length ? sub : undefined };
-        });
-    const home = boardList.find((b) => b.id === 'root');
-    const moveItems = boardList.length
-      ? [{ label: home?.title || 'Home', icon: 'home', disabled: boardId === 'root', onClick: () => moveToBoard(ids, 'root'), submenu: tree('root') }]
-      : [{ label: 'Loading…', disabled: true }];
     const child = single?.type === 'board' && !DEMO ? boardList.find((b) => b.id === single.data.boardId) : null;
     const opens = single && ['board', 'link', 'image', 'file'].includes(single.type);
     return [
@@ -1555,7 +1598,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       canAdd() && { label: 'Paste', icon: 'paste', shortcut: 'Ctrl+V', onClick: () => pasteAt(at) },
       canAdd() && { label: 'Duplicate', icon: 'duplicate', shortcut: 'Ctrl+D', onClick: () => duplicate(ids) },
       own && { separator: true },
-      movable && { label: 'Move to board', icon: 'board', submenu: moveItems },
+      movable && { label: 'Move to board', icon: 'moveTo', onClick: () => openMoveTo(ids) },
       own && { label: 'Colour', icon: 'palette', submenu: COLORS.map((c) => ({ label: c.label, swatch: c.id, onClick: () => setColor(c.id, ids) })) },
       own && { label: 'Bring to front', icon: 'front', onClick: () => bringToFront(ids) },
       own && { label: 'Send to back', icon: 'back', onClick: () => sendToBack(ids) },
@@ -1788,7 +1831,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           }
           zHigh.current = Math.max(zHigh.current, z);
           if (Object.keys(lifted).length) setCards((p) => ({ ...p, ...lifted }));
-          const start = new Map(ids.map((id) => [id, lifted[id] ? { x: lifted[id].x, y: lifted[id].y } : { x: cs[id].x, y: cs[id].y }]));
+          const start = new Map(ids.map((id) => [id, lifted[id] ? { x: lifted[id].x, y: lifted[id].y, w: cs[id].w } : { x: cs[id].x, y: cs[id].y, w: cs[id].w }]));
           gesture.current = { type: 'drag', ids, origin, start, sx: g.sx, sy: g.sy, hasColumn: ids.some((id) => cs[id].type === 'column') };
           setDragIds(new Set(ids));
           setEditing(null);
@@ -1863,11 +1906,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
             });
             patchCards(patches, () => patchCards(back));
           } else if (h?.boardId) {
-            patchCards(
-              g.ids.map((id, i) => ({ id, board_id: h.boardId, column_id: null, x: 40 + i * 24, y: 40 + i * 24 })),
-              () => patchCards(back)
-            );
-            notify(`Moved ${g.ids.length} card${g.ids.length > 1 ? 's' : ''}`);
+            moveCards(back, h.boardId, g.start);
           } else {
             patchCards(
               g.ids.map((id) => ({ id, x: cs[id].x, y: cs[id].y, z: cs[id].z, column_id: null })),
@@ -2492,12 +2531,14 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     setPop((p) => (p?.kind === kind ? null : { kind, top: Math.max(8, r.top - w.top), left: r.right - w.left + 8, bottom: w.bottom - r.top + 8 }));
   };
   const act = (label, icon, onClick, extra = {}) => (
-    <button key={label} className={'tool act' + (extra.on ? ' on' : '') + (extra.pop && pop?.kind === extra.pop ? ' open' : '')} onClick={onClick} data-tip={extra.tip || label} aria-label={extra.aria || label} aria-pressed={extra.pressed}>
+    <button key={label} className={'tool act' + (extra.cls ? ' ' + extra.cls : '') + (extra.on ? ' on' : '') + (extra.pop && pop?.kind === extra.pop ? ' open' : '')} onClick={onClick} data-tip={extra.tip || label} aria-label={extra.aria || label} aria-pressed={extra.pressed}>
       {typeof icon === 'string' ? <Icon name={icon} size={22} /> : icon}
       <span>{label}</span>
     </button>
   );
   const selCards = [...sel].map((id) => cards[id]).filter(Boolean);
+  // On a phone the actions of a picture fill the bar: there "Move to board" is the first row under More.
+  const fullBar = single?.type === 'image' && !single.column_id && owns(single);
   const labelState = {};
   for (const c of selCards) for (const l of c.data.labels || []) labelState[l] = (labelState[l] || 0) + 1;
   for (const l of Object.keys(labelState)) labelState[l] = labelState[l] === selCards.length ? 'all' : 'some';
@@ -2551,6 +2592,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const tidy = selCards.every(mayArrange);
     if (tidy) out.push(act('Labels', 'tag', openPop('labels'), { pop: 'labels', tip: 'Labels (searchable)' }));
     if (tidy && selCards.filter((c) => !c.column_id).length > 1) out.push(act('Arrange', 'grid', openPop('arrange'), { pop: 'arrange', aria: 'Arrange', tip: 'Arrange: tidy grid, group by label, pack tight, even image sizes' }));
+    if (selCards.length && canMove([...sel])) out.push(act('Move', 'moveTo', () => openMoveTo([...sel]), { aria: 'Move to board', tip: 'Move to another board', cls: fullBar && 'tool-extra' }));
     out.push(act('More', 'dots', openPop('more'), { pop: 'more', aria: 'More actions', tip: 'More' }));
     return out;
   }
@@ -2566,7 +2608,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       ) : (
         <button
           key={label}
-          className={'pop-row' + (extra.danger ? ' danger' : '')}
+          className={'pop-row' + (extra.cls ? ' ' + extra.cls : '') + (extra.danger ? ' danger' : '')}
           onClick={() => {
             close();
             onClick();
@@ -2633,6 +2675,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       const ids = [...sel];
       const own = selCards.every(owns);
       const rows = [];
+      if (fullBar && canMove(ids)) rows.push(row('Move to board', 'moveTo', () => openMoveTo(ids), { cls: 'pop-phone' }));
       if (single?.type === 'image') {
         const f = files[single.data.fileId];
         rows.push(
@@ -2758,6 +2801,19 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         <div className="action-pop" style={{ '--pop-top': pop.top + 'px', '--pop-left': pop.left + 'px', '--pop-bottom': pop.bottom + 'px' }} onPointerDown={(e) => e.stopPropagation()}>
           {popContent()}
         </div>
+      )}
+      {moveIds && (
+        <MoveTo
+          boards={boardList}
+          here={boardId}
+          moving={new Set(moveIds.filter((id) => cards[id]?.type === 'board').map((id) => cards[id].data.boardId))}
+          count={moveIds.filter((id) => !moveIds.includes(cards[id]?.column_id)).length}
+          onMove={(target) => {
+            setMoveIds(null);
+            moveToBoard(moveIds, target);
+          }}
+          onClose={() => setMoveIds(null)}
+        />
       )}
       {imgEdit && cards[imgEdit] && (
         <ImageEditor
