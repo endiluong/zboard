@@ -16,20 +16,12 @@ const GAP = 12;
 // can kill the tab); computers at 2×.
 const DPR = Math.min(typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0 ? 1.5 : 2, typeof devicePixelRatio === 'number' ? devicePixelRatio : 1);
 
-export default function PdfReader({ file, onClose }) {
-  const [ready, setReady] = useState(false);
-  const [doc, setDoc] = useState(null); // { numPages, ratios: [h/w per page] }
+// The file, read in parts by pdf.js through openPdfSource (see pdf.js for why not by pdf.js itself).
+function usePdfSource(file) {
+  const [source, setSource] = useState(null);
   const [libError, setLibError] = useState(null);
   const [error, setError] = useState(null);
-  const [zoom, setZoom] = useState(1);
-  const [fitW, setFitW] = useState(0);
-  const [near, setNear] = useState(() => new Set([1]));
-  const [current, setCurrent] = useState(1);
-  const scroller = useRef(null);
-  const pageEls = useRef(new Map());
-
-  // The file, read in parts by pdf.js through openPdfSource (see pdf.js for why not by pdf.js itself).
-  const [source, setSource] = useState(null);
+  const [got, setGot] = useState(0); // bytes of the file read so far
   useEffect(() => {
     let live = true;
     let tr = null;
@@ -44,7 +36,6 @@ export default function PdfReader({ file, onClose }) {
             tr = t;
             if (!live) return t.abort();
             setSource(t);
-            setReady(true);
           },
           (e) => live && setError(e)
         ),
@@ -55,35 +46,15 @@ export default function PdfReader({ file, onClose }) {
       tr?.abort();
     };
   }, [file.id]);
+  return { source, ready: !!source, libError, error, setError, got };
+}
 
-  // Still nothing after a while (a very slow connection, or a browser pdf.js can't run in): say so
-  // and offer the file itself, which the phone's own viewer can open. It keeps trying meanwhile.
-  const [slow, setSlow] = useState(false);
-  const [got, setGot] = useState(0); // bytes of the file read so far
-  useEffect(() => {
-    if (doc || error || libError) return;
-    const t = setTimeout(() => setSlow(true), 15000);
-    return () => clearTimeout(t);
-  }, [doc, error, libError]);
-
-  // Page width that fits the screen (up to a comfortable reading width on a computer).
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    const measure = () => {
-      const pad = parseFloat(getComputedStyle(el).paddingLeft) + parseFloat(getComputedStyle(el).paddingRight);
-      setFitW(Math.max(0, Math.min(el.clientWidth - pad, 900)));
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  const width = Math.round(fitW * zoom);
-
+// The page count and page shapes, for the scroll height: page 1's for every page to start with; a page
+// with another shape corrects its own when it is drawn (onPageLoad). Asking for every page up front
+// would make pdf.js download parts of all of them, which a big file read in pieces shouldn't do.
+function usePdfDoc() {
+  const [doc, setDoc] = useState(null); // { numPages, ratios: [h/w per page] }
   const onLoad = useCallback(async (pdf) => {
-    // Page shapes, for the scroll height: page 1's for every page to start with; a page with another
-    // shape corrects its own when it is drawn (onPageLoad). Asking for every page up front would make
-    // pdf.js download parts of all of them, which a big file read in pieces shouldn't do.
     try {
       const first = (await pdf.getPage(1)).getViewport({ scale: 1 });
       setDoc({ numPages: pdf.numPages, ratios: Array.from({ length: pdf.numPages }, () => first.height / first.width) });
@@ -99,10 +70,15 @@ export default function PdfReader({ file, onClose }) {
       return { ...d, ratios };
     });
   }, []);
+  return { doc, onLoad, onPageLoad };
+}
 
-  // Which pages are within a screen of the view (drawn), and which one fills most of it (the counter).
+// Which pages are within a screen of the view (drawn), and which one fills most of it (the counter).
+function usePageWatch(scroller, pageEls, numPages) {
+  const [near, setNear] = useState(() => new Set([1]));
+  const [current, setCurrent] = useState(1);
   useEffect(() => {
-    if (!doc) return;
+    if (!numPages) return;
     const root = scroller.current;
     const shown = new Map();
     const io = new IntersectionObserver(
@@ -133,7 +109,82 @@ export default function PdfReader({ file, onClose }) {
       io.disconnect();
       io2.disconnect();
     };
-  }, [doc?.numPages]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [numPages]); // eslint-disable-line react-hooks/exhaustive-deps
+  return { near, current };
+}
+
+// Width of the scroller's content box (up to max), followed as it changes.
+function useFitWidth(scroller, max) {
+  const [fitW, setFitW] = useState(0);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    const measure = () => {
+      const pad = parseFloat(getComputedStyle(el).paddingLeft) + parseFloat(getComputedStyle(el).paddingRight);
+      setFitW(Math.max(0, Math.min(el.clientWidth - pad, max)));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [max]); // eslint-disable-line react-hooks/exhaustive-deps
+  return fitW;
+}
+
+// The pages, each a box of its final size from the start (so the scroll height is right), drawn only
+// near the view.
+function pageList({ doc, width, gap, near, pageEls, onPageLoad, dpr }) {
+  const pages = [];
+  if (!doc) return pages;
+  for (let n = 1; n <= doc.numPages; n++) {
+    const h = Math.round(width * doc.ratios[n - 1]);
+    pages.push(
+      <div
+        key={n}
+        className="pdf-page"
+        data-page={n}
+        ref={(el) => (el ? pageEls.current.set(n, el) : pageEls.current.delete(n))}
+        style={{ width, height: h, marginBottom: gap }}
+      >
+        {/* Under the page: shows until the page's picture is drawn over it. */}
+        <span className="pdf-spin pdf-page-spin" aria-hidden="true" />
+        {near.has(n) && width > 0 && (
+          <Page pageNumber={n} width={width} devicePixelRatio={dpr} loading="" renderTextLayer renderAnnotationLayer onLoadSuccess={onPageLoad} onRenderError={() => {}} />
+        )}
+      </div>
+    );
+  }
+  return pages;
+}
+
+// startPage: the page to open at (from the reader inside the card).
+export default function PdfReader({ file, startPage = 1, onClose }) {
+  const { source, ready, libError, error, setError, got } = usePdfSource(file);
+  const { doc, onLoad, onPageLoad } = usePdfDoc();
+  const [zoom, setZoom] = useState(1);
+  const scroller = useRef(null);
+  const pageEls = useRef(new Map());
+  const { near, current } = usePageWatch(scroller, pageEls, doc?.numPages);
+
+  // Still nothing after a while (a very slow connection, or a browser pdf.js can't run in): say so
+  // and offer the file itself, which the phone's own viewer can open. It keeps trying meanwhile.
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (doc || error || libError) return;
+    const t = setTimeout(() => setSlow(true), 15000);
+    return () => clearTimeout(t);
+  }, [doc, error, libError]);
+
+  // Page width that fits the screen (up to a comfortable reading width on a computer).
+  const fitW = useFitWidth(scroller, 900);
+  const width = Math.round(fitW * zoom);
+
+  // Opened from the card at a later page: go there once the pages have their places.
+  const started = useRef(startPage <= 1);
+  useLayoutEffect(() => {
+    if (started.current || !doc || !width) return;
+    started.current = true;
+    pageEls.current.get(Math.min(startPage, doc.numPages))?.scrollIntoView({ block: 'start' });
+  }, [doc, width, startPage]);
 
   // Keep the same spot in the document when zooming.
   const zoomTo = useCallback(
@@ -212,27 +263,7 @@ export default function PdfReader({ file, onClose }) {
 
   const name = file.name || 'Document.pdf';
 
-  const pages = [];
-  if (doc) {
-    for (let n = 1; n <= doc.numPages; n++) {
-      const h = Math.round(width * doc.ratios[n - 1]);
-      pages.push(
-        <div
-          key={n}
-          className="pdf-page"
-          data-page={n}
-          ref={(el) => (el ? pageEls.current.set(n, el) : pageEls.current.delete(n))}
-          style={{ width, height: h, marginBottom: GAP }}
-        >
-          {/* Under the page: shows until the page's picture is drawn over it. */}
-          <span className="pdf-spin pdf-page-spin" aria-hidden="true" />
-          {near.has(n) && width > 0 && (
-            <Page pageNumber={n} width={width} devicePixelRatio={DPR} loading="" renderTextLayer renderAnnotationLayer onLoadSuccess={onPageLoad} onRenderError={() => {}} />
-          )}
-        </div>
-      );
-    }
-  }
+  const pages = pageList({ doc, width, gap: GAP, near, pageEls, onPageLoad, dpr: DPR });
 
   return createPortal(
     <div
@@ -314,5 +345,43 @@ export default function PdfReader({ file, onClose }) {
       </div>
     </div>,
     document.body
+  );
+}
+
+// A PDF read inside its card on the board (Cards.jsx), so the rest of the board stays usable. Pages
+// fit the card's width; they are drawn sharper as the board is zoomed in (scale), up to 3×.
+// onPage(n): the page that fills most of it, for the card's counter and for opening full screen there.
+export function CardPdf({ file, scale = 1, onPage }) {
+  const { source, ready, libError, error, setError } = usePdfSource(file);
+  const { doc, onLoad, onPageLoad } = usePdfDoc();
+  const scroller = useRef(null);
+  const pageEls = useRef(new Map());
+  const { near, current } = usePageWatch(scroller, pageEls, doc?.numPages);
+  const width = Math.round(useFitWidth(scroller, 4000));
+  const dpr = Math.min(3, Math.max(1, DPR * Math.min(scale, 2)));
+  useEffect(() => {
+    if (doc) onPage?.(current, doc.numPages);
+  }, [current, doc?.numPages]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const msg = (text) => <div className="card-reader-msg">{text}</div>;
+  const opening = (
+    <div className="card-reader-msg" role="status">
+      <span className="pdf-spin pdf-page-spin card-reader-spin" aria-hidden="true" />
+    </div>
+  );
+  return (
+    <div className="card-reader-scroll scrolls pdf-in-card" ref={scroller} tabIndex={0} aria-label={`Reading ${file.name || 'PDF'}`}>
+      {libError ? (
+        msg("Couldn't load the PDF reader.")
+      ) : error && !doc ? (
+        msg("This PDF can't be shown.")
+      ) : ready ? (
+        <Document file={source} options={PDF_OPTIONS} onLoadSuccess={onLoad} onLoadError={setError} loading={opening} error={msg("This PDF can't be shown.")} externalLinkTarget="_blank" className="pdf-doc">
+          {pageList({ doc, width, gap: 6, near, pageEls, onPageLoad, dpr })}
+        </Document>
+      ) : (
+        opening
+      )}
+    </div>
   );
 }

@@ -46,7 +46,7 @@
 
 <table>
   <tr><td width="34%">🖼️ <b>Boards full of pictures</b></td><td>Drop in images, notes, to-dos, links, colours and drawings, then arrange them freely. Boards go inside boards, as deep as you like.</td></tr>
-  <tr><td>📄 <b>PDFs and videos too</b></td><td>A PDF shows its first page and opens in a reader that loads page by page. A video shows a frame and its length, and streams instead of downloading, even at 1–2 GB.</td></tr>
+  <tr><td>📄 <b>PDFs, notes files and videos too</b></td><td>A PDF shows its first page and opens in a reader that loads page by page. A Markdown or text file shows its beginning and opens in a clean reading view. Either can also be read right inside its card. A video shows a frame and its length, and streams instead of downloading, even at 1–2 GB.</td></tr>
   <tr><td>📱 <b>On every screen</b></td><td>The same boards on your PC, phone and tablet, kept in sync live. On a phone it installs like an app, with touch gestures and a camera button.</td></tr>
   <tr><td>🧩 <b>Save from anywhere</b></td><td>The <b>ZBoard Clipper</b> extension puts a Save button on every picture on the web, and you pick the board right there.</td></tr>
   <tr><td>🔒 <b>Yours, at home</b></td><td>One Node process with SQLite on your own machine. No account, no cloud service, nothing shared.</td></tr>
@@ -127,6 +127,11 @@ Open a PDF and it reads like a document: fit to width, zoom, jump to a page. It 
 parts of the file for the pages on screen are fetched, so a 100 MB PDF opens about as fast as a small one, and a
 PDF you opened in the last 7 days opens again without downloading anything. Open a video and it plays full
 screen, **streaming**: only the part being played is downloaded, and jumping ahead fetches just that part.
+
+Markdown (`.md`, `.markdown`) and text (`.txt`) files work the same way: the card shows the beginning of the
+file, rendered, and Read opens it like an editor's Markdown preview, with tables, task lists, code in colour,
+quotes, links and pictures. **Read here** on a PDF or text card opens it inside the card instead, scrolling on
+its own while the rest of the board stays usable; a button there opens full screen at the same page.
 
 <table>
   <tr>
@@ -246,6 +251,17 @@ flowchart TB
   screen, zooms, jumps to a page and draws only the pages near the screen. It reads the file in parts with
   range requests, each retried if it stalls, and keeps the parts it read in the browser for 7 days (500 MB
   at most). Browsers too old for the reader open the PDF in their own viewer.
+- **Markdown and text files** (`.md`, `.markdown`, `.txt`): the card shows the first 3 KB, rendered. Read
+  (double-click) opens a full-screen reader: GitHub-flavoured Markdown (marked) with code coloured by
+  highlight.js, both downloaded only the first time such a file is shown. Files over 2 MB aren't drawn; they
+  offer Download. Anyone who may add cards may upload one, so the HTML is cleaned (DOMPurify) as if it were
+  hostile: no scripts, event handlers, styles, frames or forms; links only to http(s) and mailto, opening in
+  a new tab; pictures only from http(s), without a referrer. The server still serves the file itself as text
+  with `nosniff` and a sandbox policy.
+- **Read here**: a PDF or text card's Read here button (also in the right-click and More menus) opens it
+  inside the card, one at a time, like a video. It scrolls with the wheel, keys or a finger without moving the
+  board; drag the card by its name strip. Its full-screen button opens the reader at the same page or place;
+  ✕ or Esc closes it.
 - **Videos**: the card shows a frame, ▶ and the length. ▶ plays it inside the card, so you can write
   notes beside it; its full-screen button and double-click open the big player, which has a button back to the
   board. Both carry on from the same moment. Playing uses the browser's own player (native
@@ -253,8 +269,8 @@ flowchart TB
   an iPhone's HEVC video may not play in Chrome on Windows, and then it offers to open in a new window.
 - **Uploads**: anything up to `MAX_UPLOAD_MB`. Files over 5 MB go up in checksummed 5 MB pieces that resume
   after a closed page or a lost connection, sending only what's missing. A failed upload shows a red card;
-  tap it to choose the file again. Unfinished uploads are dropped after 7 days. Other files (ZIP, …) show
-  their type and size and download when opened.
+  tap it to choose the file again. Unfinished uploads are dropped after 7 days. Other files (ZIP, CSV, …)
+  show their type and size and download when opened.
 - **Phone**: touch gestures, camera button, installs from the home screen (PWA). Pictures show the card's
   colour while they load and retry by themselves on a weak connection; previews you've seen are kept on the
   device.

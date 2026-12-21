@@ -10,6 +10,8 @@
   },
   "dependencies": {
     "dompurify": "^3.4.17",
+    "highlight.js": "11.13.0",
+    "marked": "18.4.2",
     "pdfjs-dist": "5.4.296",
     "perfect-freehand": "1.2.2",
     "react": "^18.3.1",
