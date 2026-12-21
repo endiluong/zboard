@@ -4212,6 +4212,443 @@ button.move-fold:hover {
   border-radius: 5px;
 }
 
+/* ---------- Markdown and text files: card preview, reading in the card, full-screen reader ---------- */
+/* The card shows the beginning of the file, drawn small like a page, fading out at the bottom. */
+.file-text-tile {
+  display: block;
+  aspect-ratio: 4 / 5;
+  overflow: hidden;
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+}
+.text-preview {
+  position: absolute;
+  inset: 0;
+  padding: 10px 12px;
+  overflow: hidden;
+  font-size: 9.5px;
+  pointer-events: none; /* the card is dragged and opened from anywhere on it */
+  -webkit-mask-image: linear-gradient(#000 70%, transparent);
+  mask-image: linear-gradient(#000 70%, transparent);
+}
+.text-preview > :first-child > :first-child,
+.text-in-card > .md-doc > :first-child {
+  margin-top: 0;
+}
+.text-preview-none {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--ink-2);
+}
+.file-badge.is-text {
+  background: #5a6b7d;
+}
+/* "Read here", on a PDF's or text file's picture. */
+.file-read {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-radius: 14px;
+  background: rgba(35, 34, 31, 0.72);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.file-read:hover {
+  background: rgba(35, 34, 31, 0.9);
+}
+/* The reader inside a card: in place of the picture, the same size, scrolling on its own. */
+.card-reader {
+  position: relative;
+  aspect-ratio: 4 / 5;
+  overflow: hidden;
+  border-radius: var(--radius) var(--radius) 0 0;
+  border-bottom: 1px solid var(--line);
+  background: #fff;
+}
+.card-reader-scroll {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y; /* a finger scrolls it; the board (touch-action: none) doesn't pan */
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: auto;
+  outline: none;
+}
+.card-reader-scroll:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.pdf-in-card {
+  padding: 6px;
+  background: var(--c-grey);
+}
+.pdf-in-card .pdf-page {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+.text-in-card {
+  padding: 12px 14px 16px;
+  font-size: 13px;
+}
+.card-reader-msg {
+  padding: 18px 14px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-2);
+  text-align: center;
+}
+.card-reader-msg a {
+  color: var(--accent);
+  font-weight: 600;
+}
+.card-reader-spin {
+  position: static;
+  margin: 30px auto 0;
+}
+
+/* Rendered Markdown (markdown.js), sized in em so the card preview, the card reader and the full-screen
+   reader share it. GitHub-like, in ZBoard's colours. */
+.md-doc {
+  color: var(--ink);
+  line-height: 1.6;
+  overflow-wrap: break-word;
+}
+.md-doc > * {
+  max-width: 100%;
+}
+.md-doc h1,
+.md-doc h2,
+.md-doc h3,
+.md-doc h4,
+.md-doc h5,
+.md-doc h6 {
+  margin: 1.4em 0 0.6em;
+  line-height: 1.25;
+  font-weight: 700;
+}
+.md-doc h1 {
+  font-size: 1.85em;
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid var(--line);
+}
+.md-doc h2 {
+  font-size: 1.4em;
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid var(--line);
+}
+.md-doc h3 {
+  font-size: 1.18em;
+}
+.md-doc h4 {
+  font-size: 1em;
+}
+.md-doc h5,
+.md-doc h6 {
+  font-size: 0.9em;
+  color: var(--ink-2);
+}
+.md-doc p,
+.md-doc ul,
+.md-doc ol,
+.md-doc blockquote,
+.md-doc pre,
+.md-doc table,
+.md-doc details {
+  margin: 0 0 1em;
+}
+.md-doc ul,
+.md-doc ol {
+  padding-left: 1.7em;
+}
+.md-doc li + li,
+.md-doc li > ul,
+.md-doc li > ol {
+  margin-top: 0.25em;
+}
+.md-doc li > ul,
+.md-doc li > ol {
+  margin-bottom: 0;
+}
+/* Task lists: the tick in the bullet's place. */
+.md-doc li:has(> input[type='checkbox']:first-child) {
+  list-style: none;
+}
+.md-doc li > input[type='checkbox']:first-child {
+  appearance: none;
+  -webkit-appearance: none;
+  margin: 0 0.45em 0 -1.4em;
+  vertical-align: -0.12em;
+  width: 1em;
+  height: 1em;
+  border: 1.5px solid #b9b5ab;
+  border-radius: 3px;
+  background: #fff;
+}
+/* Drawn, not the browser's disabled (greyed-out) tick. */
+.md-doc li > input[type='checkbox']:checked:first-child {
+  border-color: var(--accent);
+  background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% no-repeat;
+}
+.md-doc a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.md-doc strong {
+  font-weight: 700;
+}
+.md-doc hr {
+  height: 2px;
+  margin: 1.6em 0;
+  border: 0;
+  background: var(--line);
+}
+.md-doc blockquote {
+  padding: 0 1em;
+  color: #5d5a53;
+  border-left: 0.25em solid #d6d3cb;
+}
+.md-doc img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+}
+.md-doc code,
+.md-doc kbd,
+.md-doc pre {
+  font-family: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace;
+}
+.md-doc :not(pre) > code {
+  padding: 0.15em 0.4em;
+  border-radius: 4px;
+  background: #efede7;
+  font-size: 0.87em;
+}
+.md-doc pre {
+  padding: 0.9em 1em;
+  overflow: auto;
+  border-radius: 6px;
+  background: #f6f8fa;
+  border: 1px solid #e6e8eb;
+  font-size: 0.85em;
+  line-height: 1.5;
+}
+.md-doc pre code {
+  white-space: pre;
+}
+.md-doc table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow: auto;
+  border-collapse: collapse;
+}
+.md-doc th,
+.md-doc td {
+  padding: 0.4em 0.8em;
+  border: 1px solid var(--line);
+}
+.md-doc th {
+  font-weight: 700;
+  background: #f7f6f2;
+}
+.md-doc tr:nth-child(2n) td {
+  background: #fbfaf8;
+}
+.md-doc summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+/* A .txt file: as written, wrapped, in the reading font. */
+.md-doc .txt-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* Code colours (highlight.js classes), GitHub's light theme. */
+.hljs-doctag,
+.hljs-keyword,
+.hljs-meta .hljs-keyword,
+.hljs-template-tag,
+.hljs-template-variable,
+.hljs-type,
+.hljs-variable.language_ {
+  color: #cf222e;
+}
+.hljs-title,
+.hljs-title.class_,
+.hljs-title.class_.inherited__,
+.hljs-title.function_ {
+  color: #8250df;
+}
+.hljs-attr,
+.hljs-attribute,
+.hljs-literal,
+.hljs-meta,
+.hljs-number,
+.hljs-operator,
+.hljs-variable,
+.hljs-selector-attr,
+.hljs-selector-class,
+.hljs-selector-id {
+  color: #0550ae;
+}
+.hljs-regexp,
+.hljs-string,
+.hljs-meta .hljs-string {
+  color: #0a3069;
+}
+.hljs-built_in,
+.hljs-symbol {
+  color: #953800;
+}
+.hljs-comment,
+.hljs-code,
+.hljs-formula {
+  color: #6e7781;
+}
+.hljs-name,
+.hljs-quote,
+.hljs-selector-tag,
+.hljs-selector-pseudo {
+  color: #116329;
+}
+.hljs-section {
+  color: #0550ae;
+  font-weight: 700;
+}
+.hljs-bullet {
+  color: #953800;
+}
+.hljs-emphasis {
+  font-style: italic;
+}
+.hljs-strong {
+  font-weight: 700;
+}
+.hljs-addition {
+  color: #116329;
+  background-color: #dafbe1;
+}
+.hljs-deletion {
+  color: #82071e;
+  background-color: #ffebe9;
+}
+
+/* Full screen: one readable column on a light page. */
+.text-reader {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--ink);
+}
+.text-reader.text-loading {
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  color: var(--ink-2);
+}
+.text-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: calc(6px + env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left));
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.text-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+.text-btn:hover {
+  background: var(--bg);
+}
+.text-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.text-scroll {
+  flex: 1;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 24px 16px calc(32px + env(safe-area-inset-bottom));
+  outline: none;
+}
+.text-paper {
+  -webkit-tap-highlight-color: transparent;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 40px 56px 56px;
+  background: var(--panel);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  font-size: 16px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.text-paper > :first-child {
+  margin-top: 0;
+}
+.text-msg {
+  margin: 18vh auto 0;
+  max-width: 340px;
+  text-align: center;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.text-msg a {
+  color: var(--accent);
+  font-weight: 600;
+}
+.text-spin {
+  border-color: rgba(0, 0, 0, 0.1);
+  border-top-color: rgba(0, 0, 0, 0.45);
+}
+@media (max-width: 600px) {
+  .text-scroll {
+    padding: 0 0 env(safe-area-inset-bottom);
+  }
+  .text-paper {
+    padding: 20px 18px 40px;
+    border-radius: 0;
+    box-shadow: none;
+    min-height: 100%;
+  }
+}
+
 /* ---------- roles ---------- */
 .view-only {
   padding-top: 12px;

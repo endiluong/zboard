@@ -198,3 +198,58 @@ export function makePdf(pages, height = 792) {
   out += `trailer\n<< /Size ${objs.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(out, 'latin1');
 }
+
+// Upload a file through the API (logged in as api()); returns the stored file.
+export async function upload(name, type, data) {
+  await api('GET', '/api/me');
+  const fd = new FormData();
+  fd.append('file', new Blob([data], { type }), name);
+  return (await (await fetch(BASE + '/api/upload', { method: 'POST', headers: { cookie: api.cookie }, body: fd })).json()).file;
+}
+
+// A made-up Markdown guide with what GitHub-flavoured Markdown has: headings, a table, a task list,
+// code with a language, a quote, a link, a rule and (imageUrl) a picture by URL.
+export function guideMd(imageUrl) {
+  return `# Painting a 28 mm knight
+
+A short guide for a first miniature: base coat, wash, layers and a varnish.
+
+## What you need
+
+| Paint        | Use                 | Drops |
+| ------------ | ------------------- | ----: |
+| Iron grey    | armour base coat    |     2 |
+| Nuln-style wash | recesses         |     1 |
+| Silver       | edge highlights     |     1 |
+| Ivory        | face and hands      |     2 |
+
+## Steps
+
+- [x] Clean the mould lines and prime the model grey
+- [x] Base coat the armour, two thin coats
+- [ ] Wash the recesses and let it dry for **20 minutes**
+- [ ] Edge highlight with silver
+
+> Thin your paints: two drops of paint to one drop of water. Milk, not yoghurt.
+
+### Mixing table as code
+
+\`\`\`js
+// Ratio of paint to water for each layer
+const layers = { base: 2 / 1, glaze: 1 / 4 };
+function drops(layer, paint) {
+  return Math.round(paint / layers[layer]);
+}
+console.log(drops('glaze', 2)); // 8 drops of water
+\`\`\`
+
+\`\`\`yaml
+palette: wet
+brush: size 1, synthetic
+\`\`\`
+
+---
+
+${imageUrl ? `![Swatch of the armour grey](${imageUrl})\n\n` : ''}Read more on [thinning paint](https://example.com/thinning) and keep the \`wet palette\` covered.
+`;
+}

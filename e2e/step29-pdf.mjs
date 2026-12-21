@@ -79,8 +79,9 @@ fd.append('file', new Blob([makePdf(1)], { type: 'application/pdf' }), 'one page
 const up = await (await fetch(BASE + '/api/upload', { method: 'POST', headers: { cookie: api.cookie }, body: fd })).json();
 await api('POST', `/api/boards/${board}/cards`, { cards: [{ type: 'file', x: 400, y: 80, data: { fileId: up.file.id } }] });
 // 4. Any other file: a tile with its type.
+// (A .txt or .md shows a preview of its text instead: step47.)
 const fd2 = new FormData();
-fd2.append('file', new Blob(['hello'], { type: 'text/plain' }), 'notes.txt');
+fd2.append('file', new Blob(['hello'], { type: 'text/csv' }), 'notes.csv');
 const txt = await (await fetch(BASE + '/api/upload', { method: 'POST', headers: { cookie: api.cookie }, body: fd2 })).json();
 await api('POST', `/api/boards/${board}/cards`, { cards: [{ type: 'file', x: 700, y: 80, data: { fileId: txt.file.id } }] });
 await page.reload();
@@ -88,8 +89,8 @@ await page.waitForSelector('.card-file');
 await page.waitForFunction((id) => document.querySelectorAll('.card-file .file-page img[data-img="loaded"]').length >= 2, null, { timeout: 15000 }).catch(() => {});
 check((await api('GET', `/api/files/${up.file.id}/info`)).file.pages === 1, 'a PDF with no preview gets one drawn when the board shows it');
 check((await page.locator('.card-file .file-page img[data-img="loaded"]').count()) === 2, 'both PDFs show their first page');
-const txtCard = page.locator('.card-file', { hasText: 'notes.txt' });
-check((await txtCard.locator('.file-ext').innerText()) === 'TXT' && /TXT · 5 B/.test(await txtCard.locator('.file-facts').innerText()), 'another file shows a tile with its type and size');
+const txtCard = page.locator('.card-file', { hasText: 'notes.csv' });
+check((await txtCard.locator('.file-ext').innerText()) === 'CSV' && /CSV · 5 B/.test(await txtCard.locator('.file-facts').innerText()), 'another file shows a tile with its type and size');
 
 // 5. Found by file name.
 const found = (await api('GET', '/api/search?q=guide')).results;

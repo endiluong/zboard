@@ -66,6 +66,7 @@ const PATHS = {
   caption: 'M4 4h16v11H4z M7 19h10',
   crop: 'M6 2v14h14 M2 6h14v14',
   download: 'M12 4v11 M7 10l5 5 5-5 M4 20h16',
+  book: 'M3 5.5C5.5 4.3 8.8 4.3 12 6.5c3.2-2.2 6.5-2.2 9-1v13c-2.5-1.2-5.8-1.2-9 1-3.2-2.2-6.5-2.2-9-1z M12 6.5v13',
   replace: 'M4 8h13l-3-3 M20 16H7l3 3',
   rotateLeft: 'M3 4v6h6 M3.5 10A8.5 8.5 0 1 1 6 17',
   rotateRight: 'M21 4v6h-6 M20.5 10A8.5 8.5 0 1 0 18 17',

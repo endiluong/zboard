@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, Suspense, lazy, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_W, cardFileId, hostOf, isWebLink, sanitize, uid } from './util.js';
 import { canAdd, owns } from './role.js';
 import { Icon } from './icons.jsx';
@@ -8,9 +8,13 @@ import { LabelChips, fitLabels } from './Labels.jsx';
 import { rotatedImgStyle } from './ImageEditor.jsx';
 import { inkFor } from './Cover.jsx';
 import { colorName } from './colorNames.js';
-import { isPdf } from './pdf.js';
+import { PDF_SUPPORTED, isPdf } from './pdf.js';
 import { formatDuration, isVideo, videoUrl } from './video.js';
 import { formatBytes } from './Menu.jsx';
+import { TEXT_MAX, isMarkdown, isText, useTextHtml } from './text.js';
+
+// A PDF read inside its card: with pdf.js, loaded only when it is first used (PdfReader.jsx).
+const CardPdf = lazy(() => import('./PdfReader.jsx').then((m) => ({ default: m.CardPdf })));
 
 const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
@@ -335,11 +339,85 @@ function CardVideo({ card, file, start, actions }) {
   );
 }
 
-function FileBody({ card, editing, selected, inColumn, file, actions, lowRes, labelFit, playing }) {
+// The beginning of a Markdown or text file, drawn on its card (text.js reads only its first few KB).
+function TextPreview({ file }) {
+  const { html, error } = useTextHtml(file, true);
+  return (
+    <div className={'text-preview md-doc' + (isMarkdown(file) ? '' : ' is-txt')} aria-hidden="true">
+      {html ? <div dangerouslySetInnerHTML={{ __html: html }} /> : error ? <div className="text-preview-none">{(file.ext || '').replace('.', '').toUpperCase() || 'TEXT'}</div> : null}
+    </div>
+  );
+}
+
+// A Markdown or text file read inside its card, scrollable on its own (the board doesn't pan under it).
+// at: a ref the scroll position is kept in, as a fraction, so full screen opens at the same place.
+function CardText({ file, at }) {
+  const { html, error, big } = useTextHtml(file);
+  const download = (
+    <a href={`/files/${file.id}?original=1`} download={file.name || 'file'} target="_blank" rel="noopener noreferrer">
+      Download
+    </a>
+  );
+  return (
+    <div
+      className="card-reader-scroll scrolls text-in-card"
+      tabIndex={0}
+      aria-label={`Reading ${file.name || 'file'}`}
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        at.current = el.scrollHeight > el.clientHeight ? el.scrollTop / (el.scrollHeight - el.clientHeight) : 0;
+      }}
+    >
+      {big ? (
+        <div className="card-reader-msg">
+          Too big to show here ({formatBytes(file.size)}; up to {formatBytes(TEXT_MAX)}). {download}
+        </div>
+      ) : error ? (
+        <div className="card-reader-msg">This file can&apos;t be shown. {download}</div>
+      ) : html == null ? (
+        <div className="card-reader-msg" role="status">
+          <span className="pdf-spin pdf-page-spin card-reader-spin" aria-hidden="true" />
+        </div>
+      ) : (
+        <div className={'md-doc' + (isMarkdown(file) ? '' : ' is-txt')} dangerouslySetInnerHTML={{ __html: html }} />
+      )}
+    </div>
+  );
+}
+
+// A PDF, Markdown or text file open inside its card (one at a time, like a video: Board.jsx `clip`).
+// It takes the place of the card's picture, the same size, so the card doesn't jump. Drag the card by its
+// name strip; ✕ or Escape closes it.
+function CardReader({ file, pdf, box, scale, page, at }) {
+  return (
+    <div className={'card-reader' + (pdf ? ' is-pdf' : '')} style={box}>
+      {pdf ? (
+        <Suspense fallback={<div className="card-reader-msg" />}>
+          <CardPdf file={file} scale={scale} onPage={(n, of) => page.set(n, of)} />
+        </Suspense>
+      ) : (
+        <CardText file={file} at={at} />
+      )}
+    </div>
+  );
+}
+
+function FileBody({ card, editing, selected, inColumn, file, actions, lowRes, labelFit, playing, settledS }) {
   const d = card.data;
   const fileId = d.fileId;
   const pdf = isPdf(file);
   const video = !pdf && isVideo(file);
+  const text = !pdf && !video && isText(file);
+  // Read here: never for a PDF in a browser too old for pdf.js (pdf.js, PDF_SUPPORTED).
+  const canRead = (pdf && PDF_SUPPORTED) || text;
+  const reading = canRead && playing?.read;
+  // Where the reader in the card is, for its counter and to open full screen at the same place.
+  const [pageNow, setPageNow] = useState(null); // { n, of }
+  const textAt = useRef(0);
+  useEffect(() => {
+    if (!reading) setPageNow(null);
+    textAt.current = 0;
+  }, [reading]);
   useEffect(() => {
     if (fileId && !file) actions.ensureFile(fileId);
   }, [fileId, file, actions]);
@@ -347,16 +425,35 @@ function FileBody({ card, editing, selected, inColumn, file, actions, lowRes, la
     if ((pdf || video) && !file.width) actions.ensurePreview(fileId, video);
   }, [pdf, video, file?.width, fileId, actions]);
   const ext = (file?.ext || '').replace('.', '').toUpperCase().slice(0, 5) || 'FILE';
-  const kind = pdf ? ' is-pdf' : video ? ' is-video' : '';
-  const facts = [pdf ? (file.pages ? `${file.pages} page${file.pages === 1 ? '' : 's'}` : 'PDF') : video ? formatDuration(file.duration) || 'Video' : ext, file?.size ? formatBytes(file.size) : null]
+  const kind = pdf ? ' is-pdf' : video ? ' is-video' : text ? ' is-text' : '';
+  const facts = [
+    pdf ? (reading && pageNow ? `Page ${pageNow.n} of ${pageNow.of}` : file.pages ? `${file.pages} page${file.pages === 1 ? '' : 's'}` : 'PDF') : video ? formatDuration(file.duration) || 'Video' : ext,
+    file?.size ? formatBytes(file.size) : null,
+  ]
     .filter(Boolean)
     .join(' · ');
+  const pageBox = pdf && file.width ? { aspectRatio: `${file.width} / ${Math.min(file.height, file.width * MAX_TALL.pdf)}` } : null;
+  const readHere = canRead && (
+    <button className="file-read" onClick={() => actions.readInCard(card.id)} aria-label="Read here" data-tip="Read here, in the card">
+      <Icon name="book" size={15} />
+      <span>Read here</span>
+    </button>
+  );
   return (
     <>
       {video && playing ? (
         <CardVideo card={card} file={file} start={playing} actions={actions} />
+      ) : reading ? (
+        <CardReader
+          file={file}
+          pdf={pdf}
+          box={pageBox || (pdf ? { aspectRatio: '3 / 4' } : null)}
+          scale={settledS}
+          page={{ set: (n, of) => setPageNow((p) => (p?.n === n && p?.of === of ? p : { n, of })) }}
+          at={textAt}
+        />
       ) : (pdf || video) && file.width ? (
-        <div className="img-wrap file-page" style={{ aspectRatio: `${file.width} / ${Math.min(file.height, file.width * (pdf ? MAX_TALL.pdf : MAX_TALL.video))}`, backgroundColor: file.color || '#ffffff' }}>
+        <div className="img-wrap file-page" style={{ ...(pageBox || { aspectRatio: `${file.width} / ${Math.min(file.height, file.width * MAX_TALL.video)}` }), backgroundColor: file.color || '#ffffff' }}>
           {/* ?v: a redrawn preview gets a new address, so no cache shows the old one. */}
           <SafeImg src={`/files/${fileId}/${sizeName(lowRes)}?v=${file.width}x${file.height}`} alt={file.name || ''} draggable={false} loading="lazy" decoding="async" />
           {video && (
@@ -367,11 +464,19 @@ function FileBody({ card, editing, selected, inColumn, file, actions, lowRes, la
               {file.duration > 0 && <span className="file-duration">{formatDuration(file.duration)}</span>}
             </>
           )}
+          {readHere}
+          <LabelChips labels={d.labels} fit={labelFit} />
+        </div>
+      ) : text ? (
+        <div className="file-tile file-text-tile">
+          <TextPreview file={file} />
+          {readHere}
           <LabelChips labels={d.labels} fit={labelFit} />
         </div>
       ) : (
         <div className={'file-tile' + kind}>
           <span className="file-ext">{ext}</span>
+          {pdf && readHere}
           <LabelChips labels={d.labels} fit={labelFit} />
         </div>
       )}
@@ -381,12 +486,16 @@ function FileBody({ card, editing, selected, inColumn, file, actions, lowRes, la
           <span className="file-name">{file?.name || 'File'}</span>
           <span className="file-facts">{facts}</span>
         </span>
-        {video && playing && (
+        {((video && playing) || reading) && (
           <span className="file-video-btns">
-            <button onClick={() => actions.playFull(card.id)} aria-label="Full screen" data-tip="Full screen">
+            <button
+              onClick={() => (reading ? actions.readFull(card.id, pdf ? { page: pageNow?.n || 1 } : { at: textAt.current }) : actions.playFull(card.id))}
+              aria-label="Full screen"
+              data-tip="Full screen"
+            >
               <Icon name="fit" size={16} />
             </button>
-            <button onClick={() => actions.stopVideo()} aria-label="Stop video" data-tip="Stop">
+            <button onClick={() => actions.closeClip()} aria-label={reading ? 'Close reader' : 'Stop video'} data-tip={reading ? 'Close (Esc)' : 'Stop'}>
               <Icon name="x" size={16} />
             </button>
           </span>

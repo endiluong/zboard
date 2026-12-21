@@ -22,6 +22,7 @@ import { cachedBoard, fetchBoard, prefetchBoard, remember } from './boardCache.j
 import { Icon } from './icons.jsx';
 import { PDF_SUPPORTED, fileUrl, isPdf, makePdfPreview } from './pdf.js';
 import { isVideo, makeVideoPreview } from './video.js';
+import { isText } from './text.js';
 import VideoPlayer from './VideoPlayer.jsx';
 import { formatBytes } from './Menu.jsx';
 import { DEMO } from './demo.js';
@@ -32,8 +33,12 @@ import UploadCard from './UploadCard.jsx';
 // server copy, read in pieces (a phone can't comfortably hold 80 MB in memory).
 const PREVIEW_FROM_MEMORY = 20 * 1024 * 1024;
 
-// The PDF reader and pdf.js load only when a PDF is opened.
+// The PDF reader and pdf.js load only when a PDF is opened; the Markdown reader, its parser and
+// highlighter only when a .md or .txt file is.
 const PdfReader = lazy(() => import('./PdfReader.jsx'));
+const TextReader = lazy(() => import('./TextReader.jsx'));
+// Files that open in a reader (full screen, or inside their card) rather than downloading.
+const readable = (f) => (isPdf(f) && PDF_SUPPORTED) || isText(f);
 import { COLORS, DEFAULT_W, byId, cardFileId, clamp, htmlText, isImageFile, isUrl, isWebLink, sortBetween, textToHtml, uid } from './util.js';
 
 const MIN_S = 0.1;
@@ -132,9 +137,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const [tempArrow, setTempArrow] = useState(null);
   const [ghost, setGhost] = useState(null);
   const [lightbox, setLightbox] = useState(null);
-  const [reader, setReader] = useState(null); // fileId of the PDF open in the reader
+  const [reader, setReader] = useState(null); // the PDF or text file open full screen: { fileId, page, at }
   const [player, setPlayer] = useState(null); // the video playing full screen: { cardId, fileId, at, paused }
-  const [clip, setClip] = useState(null); // the video playing inside its card (one at a time): { cardId, at, paused }
+  const [clip, setClip] = useState(null); // what is open inside a card (one at a time): a video { cardId, at, paused } or a reader { cardId, read: true }
   const [uploads, setUploads] = useState([]); // files on their way up, shown as placeholder cards
   const uploadAborts = useRef(new Map());
   const [toast, setToast] = useState(null);
@@ -161,7 +166,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const [rectsVersion, setRectsVersion] = useState(0);
 
   const S = useRef({});
-  S.current = { cards, arrows, files, view, sel, selArrow, editing, drawing };
+  S.current = { cards, arrows, files, view, sel, selArrow, editing, drawing, clip };
 
   // Top bar: the cached board's name and path at once. On leaving, remember the board as it is
   // now, so coming back never flashes an older copy.
@@ -1059,7 +1064,13 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       },
       playInCard: (id) => setClip({ cardId: id, at: 0, paused: false }),
       playFull,
-      stopVideo: () => setClip(null),
+      // A PDF or text file read inside its card, and from there full screen at the same page or place.
+      readInCard: (id) => setClip({ cardId: id, read: true }),
+      readFull: (id, where) => {
+        setReader({ fileId: S.current.cards[id].data.fileId, ...where });
+        setClip(null);
+      },
+      closeClip: () => setClip(null),
       // A PDF or video that has no picture yet (added another way): this browser draws it.
       ensurePreview: async (fileId, video) => {
         if (!canAdd()) return;
@@ -1094,6 +1105,18 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     setDrawing({ cardId: c.id, kind: 'ink', frame, strokes: ink ? mapStrokes(ink.strokes, frame.w / (ink.vw || 1000), frame.x, frame.y) : [] });
   }, []);
 
+  // Anything that isn't read or played downloads. target=_blank: in the home-screen app on an iPhone the
+  // file opens over the app (with Done) instead of replacing it with no way back; computers just download.
+  const downloadFile = (f) => {
+    const a = document.createElement('a');
+    a.href = fileUrl(f.id);
+    a.download = f.name || 'file';
+    a.target = '_blank';
+    a.rel = 'noopener';
+    a.click();
+  };
+
+  const closeReader = useCallback(() => setReader(null), []);
   const openCard = useCallback((c) => {
     if (!c) return;
     if (c.type === 'drawing') return openDrawing(c);
@@ -1109,17 +1132,10 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       // A browser that can't run pdf.js gets the PDF in its own viewer, in a new window (over the app
       // with a Done button when ZBoard runs from the home screen). The reader is never mounted then,
       // so nothing flashes first.
-      if (isPdf(f) && PDF_SUPPORTED) return setReader(c.data.fileId);
+      if (readable(f)) return setReader({ fileId: c.data.fileId });
       if (isPdf(f)) return void window.open(fileUrl(c.data.fileId), '_blank', 'noopener');
       if (isVideo(f)) return playFull(c.id);
-      // Anything else downloads. target=_blank: in the home-screen app on an iPhone the file opens
-      // over the app (with Done) instead of replacing it with no way back; computers just download.
-      const a = document.createElement('a');
-      a.href = fileUrl(c.data.fileId);
-      a.download = f?.name || 'file';
-      a.target = '_blank';
-      a.rel = 'noopener';
-      a.click();
+      downloadFile(f || { id: c.data.fileId });
     }
   }, [openDrawing, onInfo]);
 
@@ -1585,8 +1601,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const many = ids.length > 1 ? ` ${ids.length} cards` : '';
     const child = single?.type === 'board' && !DEMO ? boardList.find((b) => b.id === single.data.boardId) : null;
     const opens = single && ['board', 'link', 'image', 'file'].includes(single.type);
+    const readFile = single?.type === 'file' && readable(S.current.files[single.data.fileId]) && S.current.files[single.data.fileId];
     return [
-      single && (opens || own) && { label: opens ? 'Open' : 'Edit', icon: opens ? 'open' : 'edit', shortcut: opens ? 'Dbl-click' : 'Enter', onClick: () => (opens ? openCard(single) : startEdit(single.id)) },
+      single && (opens || own) && { label: readFile ? 'Read' : opens ? 'Open' : 'Edit', icon: opens ? 'open' : 'edit', shortcut: opens ? 'Dbl-click' : 'Enter', onClick: () => (opens ? openCard(single) : startEdit(single.id)) },
+      readFile && { label: 'Read here', icon: 'book', onClick: () => actions.readInCard(single.id) },
+      readFile && { label: 'Download', icon: 'download', onClick: () => downloadFile(readFile) },
       single && own && opens && single.type !== 'image' && single.type !== 'file' && { label: single.type === 'board' ? 'Rename' : 'Edit link', icon: 'edit', shortcut: 'Enter', onClick: () => startEdit(single.id) },
       own && single?.type === 'board' && { label: 'Change cover', icon: 'palette', onClick: () => setCoverFor(single.id) },
       isMaster() && child && { label: child.clipper ? 'Hide from Clipper list' : 'Show in Clipper list', icon: 'inbox', onClick: () => setInClipper(child, !child.clipper).catch(notify) },
@@ -1677,7 +1696,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         }
         else if (handle === 'move') g = { type: 'maybe-drag', ids: S.current.sel.has(id) ? [...S.current.sel] : [id], sx: e.clientX, sy: e.clientY };
         else g = { type: 'arrow', from: id };
-      } else if (t.closest('input, textarea, select, button, a, video, [contenteditable="true"], .float-bar, .format-bar')) {
+      } else if (t.closest('input, textarea, select, button, a, video, .card-reader, [contenteditable="true"], .float-bar, .format-bar')) {
         return;
       } else if (t.closest('.tag-chip')) {
         e.preventDefault(); // keep focus in the search box that is about to open
@@ -1959,7 +1978,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       return;
     }
     const t = e.target;
-    if (t.closest('input, textarea, select, button, a, video, [contenteditable="true"], .float-bar, .format-bar, .ctx-menu')) {
+    if (t.closest('input, textarea, select, button, a, video, .card-reader, [contenteditable="true"], .float-bar, .format-bar, .ctx-menu')) {
       touchG.current = null;
       return;
     }
@@ -2107,7 +2126,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       if (id) {
         const c = S.current.cards[id];
         if (!c || S.current.editing === c.id) return;
-        if (e.target.closest('input, textarea, button, a, video')) return;
+        if (e.target.closest('input, textarea, button, a, video, .card-reader')) return;
         if (c.type === 'board' && owns(c) && e.target.closest('.board-title')) startEdit(c.id); // double-click the name to rename
         else if (c.type === 'board' || c.type === 'image' || c.type === 'file' || c.type === 'drawing') openCard(c);
         else if (c.type === 'link' && c.data.url) openCard(c);
@@ -2144,6 +2163,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         if (typing) {
           e.target.blur();
           setEditing(null);
+        } else if (S.current.clip?.read) {
+          setClip(null); // the reader inside a card
+          if (e.target.closest?.('.card-reader')) e.target.blur();
         } else {
           setSel(EMPTY);
           setSelArrow(null);
@@ -2155,6 +2177,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       if (typing || lightbox || e.target.closest?.('[role="dialog"]')) return;
       // A video in its card that was just clicked: Space plays and pauses it, the arrows seek.
       if (e.target.closest?.('video') && /^( |Arrow.*)$/.test(e.key)) return;
+      // The reader inside a card that was just clicked: the keys scroll and copy its text.
+      if (e.target.closest?.('.card-reader')) return;
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
       const { sel, selArrow, cards } = S.current;
@@ -2203,7 +2227,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       }
     };
     const copyOrCut = (e) => {
-      if (e.target.closest?.('input, textarea, [contenteditable="true"]') || !S.current.sel.size) return;
+      if (e.target.closest?.('input, textarea, [contenteditable="true"], .card-reader, .text-reader') || !S.current.sel.size) return;
       clipEventAt.current = Date.now();
       const clip = copySelection(e.type === 'cut');
       if (!clip) return;
@@ -2575,7 +2599,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     if (single && !own) {
       // Somebody else's card: it can be looked at.
       if (t === 'board' || t === 'link' || t === 'image') out.push(act('Open', 'open', () => openCard(single)));
-      else if (t === 'file') out.push(act(isPdf(files[single.data.fileId]) ? 'Read' : 'Download', isPdf(files[single.data.fileId]) ? 'open' : 'download', () => openCard(single)));
+      else if (t === 'file') out.push(act(readable(files[single.data.fileId]) ? 'Read' : 'Download', readable(files[single.data.fileId]) ? 'open' : 'download', () => openCard(single)));
     } else if (single) {
       if (t === 'board') out.push(act('Open', 'open', () => openCard(single)), act('Cover', 'image', () => setCoverFor((f) => (f ? null : single.id)), { tip: 'Cover: icon, text and colour' }));
       else if (t === 'link') out.push(act('Open', 'open', () => openCard(single)), act('Edit', 'edit', () => startEdit(single.id), { aria: 'Edit link', tip: 'Edit link (Enter)' }));
@@ -2583,8 +2607,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         if (!single.column_id) out.push(act('Draw on', 'draw', () => openInk(single), { aria: 'Draw on image', tip: 'Draw on image' }));
         out.push(act('Edit', 'crop', () => setImgEdit(single.id), { aria: 'Edit image', tip: 'Crop and rotate' }), act('Caption', 'caption', () => actions.editCard(single.id), { tip: 'Caption (searchable)' }));
       } else if (t === 'file') {
-        const pdf = isPdf(files[single.data.fileId]);
-        out.push(act(pdf ? 'Read' : 'Download', pdf ? 'open' : 'download', () => openCard(single), { tip: pdf ? 'Read (double-click)' : 'Download' }), act('Caption', 'caption', () => actions.editCard(single.id), { tip: 'Caption (searchable)' }));
+        const read = readable(files[single.data.fileId]);
+        out.push(act(read ? 'Read' : 'Download', read ? 'open' : 'download', () => openCard(single), { tip: read ? 'Read (double-click)' : 'Download' }), act('Caption', 'caption', () => actions.editCard(single.id), { tip: 'Caption (searchable)' }));
       } else if (t === 'drawing') out.push(act('Edit', 'draw', () => openDrawing(single), { aria: 'Edit drawing', tip: 'Edit drawing (double-click)' }));
       else out.push(act('Edit', 'edit', () => startEdit(single.id), { tip: 'Edit (Enter)' }));
     }
@@ -2691,7 +2715,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       }
       if (single?.type === 'file') {
         const f = files[single.data.fileId];
-        if (isPdf(f)) rows.push(row('Read', 'open', () => openCard(single)));
+        if (readable(f)) rows.push(row('Read', 'open', () => openCard(single)), row('Read here', 'book', () => actions.readInCard(single.id)));
         rows.push(row('Download', 'download', null, { href: fileUrl(single.data.fileId), download: f?.name || 'file' }));
       }
       rows.push(
@@ -2959,9 +2983,13 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         />
       )}
 
-      {reader && files[reader] && (
-        <Suspense fallback={<div className="pdf-reader pdf-loading">Opening…</div>}>
-          <PdfReader file={files[reader]} onClose={() => setReader(null)} />
+      {reader && files[reader.fileId] && (
+        <Suspense fallback={<div className={isPdf(files[reader.fileId]) ? 'pdf-reader pdf-loading' : 'text-reader text-loading'}>Opening…</div>}>
+          {isPdf(files[reader.fileId]) ? (
+            <PdfReader file={files[reader.fileId]} startPage={reader.page} onClose={() => setReader(null)} />
+          ) : (
+            <TextReader file={files[reader.fileId]} at={reader.at} onClose={closeReader} />
+          )}
         </Suspense>
       )}
 
