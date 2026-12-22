@@ -146,9 +146,12 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const resizing = useBoard((s) => s.resizing, { board: engine }); // ids of the cards whose handle is pulled
   const viewNow = () => engine.getTransient().view;
   const view = viewNow(); // not the state's: a render in the middle of a pan must see where the board is now
-  const [painter] = useState(() => drawView(engine, { world: () => worldRef.current, dots: () => dotsRef.current, grid: GRID }));
-  useLayoutEffect(painter.paint); // after every render, before the browser draws it
-  useEffect(() => painter.stop, [painter]);
+  const painter = useRef(null);
+  useLayoutEffect(() => {
+    painter.current = drawView(engine, { world: () => worldRef.current, dots: () => dotsRef.current, grid: GRID });
+    return painter.current.stop;
+  }, [engine]);
+  useLayoutEffect(() => painter.current.paint()); // after every render, before the browser draws it
   const [sel, setSel] = useState(EMPTY);
   const [selArrow, setSelArrow] = useState(null);
   const [arrowLabel, setArrowLabel] = useState(false); // label box open in the arrow bar
