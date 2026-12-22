@@ -35,3 +35,8 @@ test('what cannot be checked is an error in a package', () => {
 test('a package without rules is an error', () => {
   expect(one('packages/board-new/src/a.ts', '')).toHaveLength(1);
 });
+
+test("a comment can't bring the DOM's types back", () => {
+  expect(one('packages/board-core/src/a.ts', `/// <reference lib="dom" />\nexport const a = 1;`)).toHaveLength(1);
+  expect(one('packages/board-core/src/a.ts', `// see <reference> below\nexport const a = '/// <reference lib="dom" />';`)).toEqual([]);
+});

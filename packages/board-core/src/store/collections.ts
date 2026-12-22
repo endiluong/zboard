@@ -2,11 +2,15 @@
 // store can skip telling anyone, and a new one otherwise. What didn't change is reused, not copied.
 import type { BoardElement, Patch, Rect, SelectMode } from '../types.ts';
 
-// Every field counts, also ones of the app's own that the core knows nothing about.
-function sameElement(a: BoardElement | undefined, b: BoardElement) {
-  if (!a) return false;
-  const keys = Object.keys(b) as (keyof BoardElement)[];
-  return keys.length === Object.keys(a).length && keys.every((k) => k in a && a[k] === b[k]);
+// The same content, also in objects and lists inside: a reload from the server makes new ones of everything.
+function sameContent(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false;
+  // Plain data only. Anything else (a Date, a Map) counts as changed: its content isn't in its keys.
+  const kind = Object.getPrototypeOf(a);
+  if (kind !== Object.getPrototypeOf(b) || (kind !== Object.prototype && kind !== Array.prototype && kind !== null)) return false;
+  const keys = Object.keys(b);
+  return keys.length === Object.keys(a).length && keys.every((k) => Object.hasOwn(a, k) && sameContent(a[k as never], b[k as never]));
 }
 
 /** The board after loading it again: elements that come back as they were keep their object. */
@@ -14,7 +18,7 @@ export function replaced(elements: ReadonlyMap<string, BoardElement>, list: read
   const next = new Map<string, BoardElement>();
   for (const el of list) {
     const old = elements.get(el.id);
-    next.set(el.id, sameElement(old, el) ? old! : el);
+    next.set(el.id, old && sameContent(old, el) ? old : el); // every field counts, also the app's own
   }
   const ids = [...elements.keys()];
   const same = next.size === ids.length && [...next.values()].every((el, i) => el === elements.get(ids[i]!));

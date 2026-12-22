@@ -167,3 +167,25 @@ test('undo runs the newest step first, keeps only the last steps, and drops one 
   await expect(board.undo.undo()).rejects.toThrow('server said no');
   expect(await board.undo.undo()).toBe(false);
 });
+
+test('a reload with the same content in objects of the app is no change', () => {
+  const load = (html: string) => [{ ...el('a'), data: { html, labels: ['x', { deep: 1 }] } } as BoardElement];
+  const board = createBoard({ elements: load('one') });
+  const before = board.getState().elements;
+  let told = 0;
+  board.subscribe(() => told++);
+  board.setElements(load('one'));
+  expect(told).toBe(0);
+  expect(board.getState().elements).toBe(before);
+  board.setElements(load('two'));
+  expect(told).toBe(1);
+});
+
+test("a view that isn't made of numbers is ignored", () => {
+  const board = createBoard({ view: { x: NaN, y: 0, s: 1 } });
+  expect(board.getState().view).toEqual({ x: 0, y: 0, s: 1 });
+  board.setView({ x: 5, y: 6, s: 2 });
+  board.setView({ x: 5, y: Infinity, s: 2 });
+  board.setView({ x: 5, y: 6, s: NaN });
+  expect(board.getState().view).toEqual({ x: 5, y: 6, s: 2 });
+});

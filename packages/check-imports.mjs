@@ -20,8 +20,11 @@ export const MAY_IMPORT = {
 // import ... from 'x', export ... from 'x', import 'x' and import('x'), read by Vite's own parser, so text
 // in strings and comments can't be taken for an import or hide one. null: import(something computed).
 function importsOf(file, code) {
-  const { module, errors } = parseSync(file, code);
+  const { module, errors, comments } = parseSync(file, code);
   if (errors.length) throw new Error(errors[0].message);
+  // One such line brings the DOM's or Node's types back for the whole package, past its tsconfig.
+  const directive = comments.find((c) => c.type === 'Line' && /^\/\s*<reference\b/.test(c.value));
+  if (directive) throw new Error(`//${directive.value.trim()} is not allowed`);
   const fixed = [...module.staticImports, ...module.staticExports.flatMap((e) => e.entries)].filter((e) => e.moduleRequest).map((e) => e.moduleRequest.value);
   const dynamic = module.dynamicImports.map(({ moduleRequest: { start, end } }) => /^(['"`])([^'"`$]*)\1$/.exec(code.slice(start, end))?.[2] ?? null);
   return [...new Set([...fixed, ...dynamic])];
@@ -63,7 +66,7 @@ function sources(root, dir) {
   if (!fs.existsSync(at)) return [];
   return fs
     .readdirSync(at, { recursive: true, withFileTypes: true })
-    .filter((f) => f.isFile() && /\.(m?[jt]s|[jt]sx|vue)$/.test(f.name))
+    .filter((f) => f.isFile() && /\.(m?[jt]s|[jt]sx)$/.test(f.name)) // .vue files need their <script> cut out first: with board-vue
     .map((f) => path.join(f.parentPath, f.name));
 }
 

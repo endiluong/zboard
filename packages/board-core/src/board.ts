@@ -5,18 +5,20 @@ import { createUndo } from './store/undo.ts';
 import type { Board, BoardElement, BoardOptions, View } from './types.ts';
 import { clampScale } from './viewport/index.ts';
 
+const START: View = { x: 0, y: 0, s: 1 };
 const EMPTY: ReadonlySet<string> = new Set();
 
 /** One board. Make a new one per board id, so undo and selection never carry over to another board. */
 export function createBoard(options: BoardOptions = {}): Board {
   const limits = limitsFrom(options.limits);
   const undo = createUndo(options.undoLimit ?? DEFAULT_UNDO_LIMIT);
-  const within = ({ x, y, s }: View): View => ({ x, y, s: clampScale(s, limits) });
+  // A view that isn't made of numbers would lose the board for good: the old one stays.
+  const within = ({ x, y, s }: View, old: View): View => ([x, y, s].every(Number.isFinite) ? { x, y, s: clampScale(s, limits) } : old);
 
   const store = createStore({
     elements: replaced(new Map(), options.elements ?? []),
     rects: new Map(),
-    view: within(options.view ?? { x: 0, y: 0, s: 1 }),
+    view: within(options.view ?? START, START),
     selection: EMPTY,
   });
 
@@ -40,7 +42,7 @@ export function createBoard(options: BoardOptions = {}): Board {
     },
     setView(view) {
       const old = store.get().view;
-      const next = within(view);
+      const next = within(view, old);
       if (next.x !== old.x || next.y !== old.y || next.s !== old.s) store.update({ view: next });
     },
 

@@ -1,5 +1,6 @@
-// When things happen: every tuned number of the input code, with its reason. Apps can override them.
-// The values are zboard's own (web/src/Board.jsx); nothing reads them until the gestures move here.
+// When things happen: every tuned number of the input code, with its reason. The values are
+// zboard's own (web/src/Board.jsx); nothing reads them, and nothing can override them, until the gestures that
+// need them move here.
 export interface Timings {
   hold: number;
   holdEmpty: number;
