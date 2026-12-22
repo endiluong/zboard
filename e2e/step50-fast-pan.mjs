@@ -1,7 +1,9 @@
 // Engine step 3: panning moves the board without a React render per step (web/src/Board.jsx, useFastPan).
 // Checks what that could leave behind: the dots, the bars that float over the board, cards coming into
 // view, the saved view, renders and zooms in the middle of a pan, and the layer redraw after a zoom.
-// It passes on the old render-every-step code too. Needs a server on ZB_URL.
+// The fast path itself: React commits are counted through a stub devtools hook, and a short pan (wheel,
+// middle button, one finger from empty board and from a card) must commit nothing until it ends. The
+// old render-every-step code fails those checks. Needs a server on ZB_URL.
 import { api, BASE, check, done, launch, login, sleep } from './lib.mjs';
 
 await api('GET', '/api/me');
@@ -20,8 +22,28 @@ await api('POST', `/api/boards/${big}/cards`, {
   cards: Array.from({ length: 900 }, (_, i) => ({ type: 'note', x: (i % 30) * 280, y: Math.floor(i / 30) * 200, w: 240, data: { html: `<p>note ${i}</p>` } })),
 });
 
+// React DOM reports every commit to a devtools hook if one exists before it loads: a stub counts them.
+const countCommits = () => {
+  window.__commits = 0;
+  window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
+    isDisabled: false,
+    supportsFiber: true,
+    renderers: new Map(),
+    inject: () => 1,
+    checkDCE() {},
+    onScheduleFiberRoot() {},
+    onCommitFiberRoot() {
+      window.__commits++;
+    },
+    onCommitFiberUnmount() {},
+    onPostCommitFiberRoot() {},
+  };
+};
+
 const browser = await launch();
-const { page } = await login(browser);
+const { page, context } = await login(browser);
+await context.addInitScript(countCommits); // from the next load on: open() reloads
+const commits = () => page.evaluate(() => window.__commits);
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 const open = async (id) => {
@@ -78,6 +100,53 @@ await page.mouse.up({ button: 'middle' });
 check(moved(v1, await view(), 0, 0), 'drag pan: let go back at the start, the board is there at once');
 await sleep(300);
 check(moved(v1, await view(), 0, 0), 'drag pan: and stays there');
+
+// ---------- no React render during a pan ----------
+check((await commits()) > 0, 'the commit counter sees React commits', String(await commits()));
+await page.mouse.move(700, 700);
+await sleep(400);
+v0 = await view();
+let c0 = await commits();
+for (let i = 0; i < 8; i++) await page.mouse.wheel(6, 3);
+let during = (await commits()) - c0;
+check(moved(v0, await view(), -48, -24), 'short wheel pan: the board moved');
+check(during === 0, 'short wheel pan: no React commit while it pans', `${during} commits`);
+await sleep(700); // PAN_IDLE (120 ms), then the save 300 ms after that render
+check((await commits()) - c0 >= 1, 'short wheel pan: React renders once it has stopped');
+s = await saved(small);
+v1 = await view();
+check(s && s.x === v1.x && s.y === v1.y, 'short wheel pan: and the view is saved', JSON.stringify(s));
+await page.mouse.down({ button: 'middle' });
+await page.mouse.move(705, 705);
+c0 = await commits();
+for (let i = 2; i <= 10; i++) await page.mouse.move(700 + i * 5, 700 + i * 5);
+during = (await commits()) - c0;
+check(moved(v1, await view(), 50, 50), 'middle-drag pan: the board moved');
+check(during === 0, 'middle-drag pan: no React commit while the button is held', `${during} commits`);
+await page.mouse.move(700, 700);
+await page.mouse.up({ button: 'middle' });
+await sleep(400);
+
+// ---------- a reload right after a pan keeps it ----------
+v0 = await view();
+for (let i = 0; i < 5; i++) await page.mouse.wheel(-10, -6);
+await sleep(30);
+v1 = await view();
+await page.reload();
+await page.waitForSelector('.world [data-card-id]');
+await sleep(300);
+check(moved(v0, v1, 50, 30) && moved(v1, await view(), 0, 0), 'a reload 30 ms after a wheel pan opens the board where the pan ended', JSON.stringify([v0, v1, await view()]));
+// Another board opened soon after a pan: the pan is still there on the way back.
+for (let i = 0; i < 5; i++) await page.mouse.wheel(10, 6);
+await sleep(30);
+v1 = await view();
+await page.goto(`${BASE}/#/b/${big}`);
+await page.waitForSelector('.world [data-card-id]');
+await page.goBack();
+await page.waitForSelector(`[data-card-id="${note.id}"]`);
+await sleep(300);
+check(moved(v1, await view(), 0, 0), 'opening another board right after a pan, then coming back, keeps the pan', JSON.stringify([v1, await view()]));
+await open(small);
 
 // ---------- a zoom in the middle of a pan ----------
 v0 = await view();
@@ -179,6 +248,60 @@ const b = await onScreen();
 check(moved(v1, await view(), 0, 0), 'reload opens the board where the pan ended');
 // A reload may draw one more row: cards it hasn't measured yet count as taller than they are.
 check(a.drawn.length < 400 && a.drawn.every((c) => b.drawn.includes(c)), 'no cards from along the way are left drawn', `${a.drawn.length}, then ${b.drawn.length}`);
+
+// ---------- one finger (CDP touch, tablet size) ----------
+{
+  const tctx = await browser.newContext({ viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  await tctx.addInitScript(countCommits);
+  const tp = await tctx.newPage();
+  tp.on('pageerror', (e) => errors.push(e.message));
+  await tp.goto(BASE + '/');
+  await tp.fill('input[type=password]', 'testpw');
+  await tp.click('button[type=submit]');
+  await tp.waitForSelector('.canvas');
+  await tp.goto(`${BASE}/#/b/${small}`);
+  await tp.reload();
+  await tp.waitForSelector(`[data-card-id="${note.id}"]`);
+  await sleep(600);
+  const cdp = await tctx.newCDPSession(tp);
+  const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+  const tview = () => tp.evaluate(() => {
+    const m = new DOMMatrix(document.querySelector('.world').style.transform);
+    return { x: m.e, y: m.f, s: m.a };
+  });
+  const tcommits = () => tp.evaluate(() => window.__commits);
+  // A quick swipe (well under the 280 ms hold that would pick the card up) from a point.
+  const swipe = async (from, dx, dy) => {
+    const v0 = await tview();
+    await touch('touchStart', [{ x: from.x, y: from.y, id: 0 }]);
+    await touch('touchMove', [{ x: from.x + dx / 10, y: from.y + dy / 10, id: 0 }]);
+    const c0 = await tcommits();
+    for (let i = 2; i <= 10; i++) await touch('touchMove', [{ x: from.x + (dx * i) / 10, y: from.y + (dy * i) / 10, id: 0 }]);
+    // The fast path paints on the next animation frame; still well inside PAN_IDLE, finger down.
+    await tp.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+    const v1 = await tview();
+    const during = (await tcommits()) - c0;
+    await touch('touchEnd', []);
+    await sleep(400);
+    return { v0, v1, during, v2: await tview() };
+  };
+  const cv = await tp.locator('.canvas').boundingBox();
+  const nb = await tp.locator(`[data-card-id="${note.id}"]`).boundingBox();
+  // Empty board: below the note, away from the bars.
+  const emptyPt = { x: nb.x + nb.width / 2, y: Math.min(nb.y + nb.height + 150, cv.y + cv.height - 200) };
+  let r = await swipe(emptyPt, 60, 80);
+  check(moved(r.v0, r.v1, 60, 80) && moved(r.v1, r.v2, 0, 0), 'one finger on empty board pans, and the board stays there', JSON.stringify(r));
+  check(r.during === 0, 'one-finger pan from empty board: no React commit while it pans', `${r.during} commits`);
+  check(!(await tp.locator('.ctx-menu').count()) && !(await tp.locator('.card.selected').count()), 'and nothing is opened or selected');
+  const nb2 = await tp.locator(`[data-card-id="${note.id}"]`).boundingBox();
+  const noteX = (await api('GET', `/api/boards/${small}`)).cards.find((x) => x.id === note.id).x;
+  r = await swipe({ x: nb2.x + 30, y: nb2.y + 15 }, -70, 40);
+  check(moved(r.v0, r.v1, -70, 40) && moved(r.v1, r.v2, 0, 0), 'a quick one-finger swipe that starts on a card pans the board', JSON.stringify(r));
+  check(r.during === 0, 'one-finger pan from a card: no React commit while it pans', `${r.during} commits`);
+  const nb3 = await tp.locator(`[data-card-id="${note.id}"]`).boundingBox();
+  check(near(nb3.x - nb2.x, -70) && (await api('GET', `/api/boards/${small}`)).cards.find((x) => x.id === note.id).x === noteX && !(await tp.locator('.card.selected').count()), 'and the card rides along, not moved or selected');
+  await tctx.close();
+}
 
 check(!errors.length, 'no page errors', errors.join(' | '));
 await browser.close();

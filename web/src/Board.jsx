@@ -12,6 +12,7 @@ import { setInClipper } from './clipper.js';
 import ImageEditor from './ImageEditor.jsx';
 import FarSnapshot from './FarSnapshot.jsx';
 import { bornOrder, stackOrder } from './stack.js';
+import { CULL_AFTER, GRID, cullKeyAt, dotsAt, useFastPan } from './fastpan.js';
 import { packTight } from './pack.js';
 import LabelPicker from './Labels.jsx';
 import ColorPicker from './ColorPicker.jsx';
@@ -43,7 +44,6 @@ import { COLORS, DEFAULT_W, byId, cardFileId, clamp, htmlText, isImageFile, isUr
 
 const MIN_S = 0.1;
 const MAX_S = 4;
-const GRID = 24;
 const EMPTY = new Set();
 // What to say when a password may not do something. The server refuses it as well.
 const VIEW_ONLY = 'This password can only look';
@@ -73,96 +73,6 @@ function loadView(id) {
     if (v && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.s)) return v;
   } catch {}
   return null;
-}
-
-// Big boards render only cards near the screen. The window snaps to 600-screen-px tiles,
-// so panning re-renders the card layer only when it crosses a tile edge.
-const CULL_AFTER = 150;
-const TILE = 600;
-function cullKeyAt(view, size, count) {
-  if (count <= CULL_AFTER) return 'all';
-  // Tiles are sized for the zoom rounded down to a power of two, so zooming only changes the set
-  // of rendered cards when an edge crosses a tile or the zoom passes a doubling, not every step.
-  const tile = TILE / 2 ** Math.floor(Math.log2(view.s));
-  const i0 = Math.floor(-view.x / view.s / tile) - 1;
-  const j0 = Math.floor(-view.y / view.s / tile) - 1;
-  const i1 = Math.ceil((size.w - view.x) / view.s / tile) + 1;
-  const j1 = Math.ceil((size.h - view.y) / view.s / tile) + 1;
-  return `${tile.toFixed(4)}:${i0}:${j0}:${i1}:${j1}`;
-}
-
-// The dots are their own GPU layer: panning slides it by less than one gap, so nothing is repainted. As a
-// background of .canvas they were redrawn over the whole screen on every frame, which was nearly all the
-// drawing work of a pan (~11 ms a frame without a GPU, on a 1366x1024 screen at 2x). Far out the gap doubles
-// (24, 48, 96... world px), so it stays 17-34 px on screen instead of running together into plain grey.
-function dotsAt(view) {
-  const gapPx = GRID * 2 ** Math.max(0, Math.round(-Math.log2(view.s))) * view.s;
-  const scale = gapPx / GRID;
-  const mod = (v) => ((v % gapPx) + gapPx) % gapPx;
-  return { scale, transform: `translate(${mod(view.x) - gapPx}px, ${mod(view.y) - gapPx}px) scale(${scale})` };
-}
-
-// Fast path for panning: the board's view, moved without a React render per step.
-// - `live.current` is always the newest view. Handlers and renders alike read the view there.
-// - `setView` (zoom, pinch, jumps) renders every step.
-// - `panTo` moves the world and the dots straight in the DOM, at most once per animation frame, and renders
-//   only when `needsRender` says so, or once the pan ends (`endPan`) or has been still for PAN_IDLE ms: the
-//   wheel has no "end" event.
-// Only `paint` writes the two transforms, so React and the fast path can't leave each other's old value there.
-const PAN_IDLE = 120;
-function useFastPan(initial, worldRef, dotsRef) {
-  const live = useRef(null);
-  if (!live.current) live.current = initial();
-  const [, render] = useState(live.current); // the last view asked to be rendered
-  const painted = useRef(null);
-  const frame = useRef(0);
-  const idle = useRef(0); // timer; set while a pan has steps React hasn't seen
-  const needsRender = useRef(null); // (view) => bool, set by Board on every render
-
-  const paint = useCallback(() => {
-    const v = live.current;
-    if (painted.current === v) return;
-    painted.current = v;
-    worldRef.current.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.s})`;
-    dotsRef.current.style.transform = dotsAt(v).transform;
-  }, [worldRef, dotsRef]);
-  useLayoutEffect(paint); // after every render, before the browser draws it
-
-  const setView = useCallback((next) => {
-    clearTimeout(idle.current);
-    idle.current = 0;
-    cancelAnimationFrame(frame.current); // the render paints it, together with the new size of the dots
-    frame.current = 0;
-    live.current = typeof next === 'function' ? next(live.current) : next;
-    render(live.current);
-  }, []);
-  const endPan = useCallback(() => {
-    if (idle.current) setView(live.current);
-  }, [setView]);
-  const panTo = useCallback(
-    (x, y) => {
-      const v = { ...live.current, x, y };
-      if (needsRender.current(v)) return setView(v);
-      live.current = v;
-      if (!frame.current)
-        frame.current = requestAnimationFrame(() => {
-          frame.current = 0;
-          paint();
-        });
-      clearTimeout(idle.current);
-      idle.current = setTimeout(endPan, PAN_IDLE);
-    },
-    [paint, setView, endPan]
-  );
-  useEffect(
-    () => () => {
-      cancelAnimationFrame(frame.current);
-      clearTimeout(idle.current);
-    },
-    []
-  );
-  const isPanning = useCallback(() => !!idle.current, []);
-  return { live, setView, panTo, endPan, isPanning, needsRender };
 }
 
 // extra: on a phone-width bar these sit under "More" so the rest fit without scrolling.
@@ -397,14 +307,28 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     }
   }, [focus]);
 
+  // The view is saved 300 ms after it settles, and at once when the page is hidden or closed (reload,
+  // tab close, app switch) and when the board goes away (another board opened: Board is keyed by board).
+  // It saves live.current, so a pan React hasn't rendered yet (the fast path) is kept too.
+  const saveView = useCallback(() => {
+    try {
+      localStorage.setItem('zb:view:' + boardId, JSON.stringify(live.current));
+    } catch {}
+  }, [boardId, live]);
   useEffect(() => {
-    const t = setTimeout(() => {
-      try {
-        localStorage.setItem('zb:view:' + boardId, JSON.stringify(view));
-      } catch {}
-    }, 300);
+    const t = setTimeout(saveView, 300);
     return () => clearTimeout(t);
-  }, [view, boardId]);
+  }, [view, saveView]);
+  useEffect(() => {
+    const hidden = () => document.visibilityState === 'hidden' && saveView();
+    window.addEventListener('pagehide', saveView);
+    document.addEventListener('visibilitychange', hidden);
+    return () => {
+      window.removeEventListener('pagehide', saveView);
+      document.removeEventListener('visibilitychange', hidden);
+      saveView();
+    };
+  }, [saveView]);
 
   // ---------- geometry ----------
   const toWorld = useCallback((cx, cy) => {
@@ -2571,6 +2495,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   }, [arrows, rectsVersion, tempArrow, selArrow]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Arrow bar floats above the selected arrow's middle.
+  // Overlays below are placed on screen from `view`, outside the world layer. During a fast pan React
+  // doesn't render, so each one that is drawn must also be listed in `followsView` further down, or it
+  // stays put while the board moves and jumps when the pan ends.
   const selA = selArrow ? arrows[selArrow] : null;
   let arrowBar = null;
   if (selA && rects.current.get(selA.from_card) && rects.current.get(selA.to_card)) {
