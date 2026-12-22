@@ -398,17 +398,19 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   useLayoutEffect(() => {
     if (!resizing.size) return;
     const canvas = canvasRef.current;
-    gesture.current = { type: 'resize', ids: [...resizing] };
     canvas.classList.add('gesturing');
-    return () => {
-      gesture.current = null;
-      canvas.classList.remove('gesturing');
-    };
+    // Another finger may be dragging a card meanwhile: that gesture (gesture.current) goes on.
+    return () => gesture.current || canvas.classList.remove('gesturing');
   }, [resizing]);
+  // Another device may change the card meanwhile: a pull that is cancelled goes back to the card as it is now.
+  useLayoutEffect(() => {
+    engine.applyPatches([...resizing].filter((id) => cards[id]).map((id) => ({ id, w: cards[id].w || DEFAULT_W[cards[id].type] })));
+  }, [engine, resizing, cards]);
   useLayoutEffect(() => {
     const g = gesture.current;
-    measure(g?.type === 'drag' || g?.type === 'resize' ? new Set(g.ids) : null);
-  }, [cards, measure]);
+    const busy = [...(g?.type === 'drag' ? g.ids : []), ...engine.getState().resizing];
+    measure(busy.length ? new Set(busy) : null);
+  }, [cards, measure, engine]);
 
   // The board content is always its own GPU layer (.world has will-change: transform), so panning
   // just moves pixels instead of repainting every visible card, which at high zoom costs ~85 ms a
@@ -425,7 +427,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const el = worldRef.current;
     if (!el) return;
     const settle = () => {
-      if (gesture.current || touchG.current || isPanning()) {
+      if (gesture.current || engine.getState().resizing.size || touchG.current || isPanning()) {
         redrawTimer.current = setTimeout(settle, 200);
         return;
       }
@@ -1750,7 +1752,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         if (!e.shiftKey) setSel(EMPTY);
         g = { type: 'box', sx: e.clientX, sy: e.clientY, base };
       }
-      beginRef.current(g);
+      beginRef.current(g, e.pointerId);
     },
     [lightbox]
   );
@@ -1821,12 +1823,13 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
 
   // Track one pointer gesture until release (window listeners, so drops anywhere count).
   const beginRef = useRef(null);
-  beginRef.current = (g0) => {
+  beginRef.current = (g0, pointerId) => {
     // A card that can't be moved: dragging it moves the board instead.
     if (g0.type === 'maybe-drag' && !canMove(g0.ids)) g0 = { type: 'pan', sx: g0.sx, sy: g0.sy, vx: live.current.x, vy: live.current.y };
     gesture.current = g0;
     canvasRef.current?.classList.add('gesturing'); // lets drags pass over playing videos
       const move = (ev) => {
+        if (ev.pointerId !== pointerId) return; // another finger, e.g. on a resize handle
         pointer.current = { x: ev.clientX, y: ev.clientY };
         const g = gesture.current;
         if (!g) return;
@@ -1901,7 +1904,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       };
 
       const up = (ev) => {
-        canvasRef.current?.classList.remove('gesturing');
+        if (ev.pointerId !== pointerId) return;
+        if (!engine.getState().resizing.size) canvasRef.current?.classList.remove('gesturing');
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', up);
         window.removeEventListener('pointercancel', up);
@@ -2027,7 +2031,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         setSel(new Set([id]));
         if (S.current.editing) document.activeElement?.blur?.();
         const p = touches.current.get(e.pointerId) || { x: base.sx, y: base.sy };
-        beginRef.current({ type: 'maybe-drag', ids: [id], sx: p.x, sy: p.y });
+        beginRef.current({ type: 'maybe-drag', ids: [id], sx: p.x, sy: p.y }, e.pointerId);
       }, 280);
     } else {
       const g = { ...base, type: 'hold-empty' };
@@ -2130,7 +2134,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const onToolDown = (kind, e) => {
     if (e.button !== 0) return;
     e.preventDefault();
-    beginRef.current({ type: 'tool', kind, sx: e.clientX, sy: e.clientY, moved: false });
+    beginRef.current({ type: 'tool', kind, sx: e.clientX, sy: e.clientY, moved: false }, e.pointerId);
   };
 
   const onDoubleClick = useCallback(

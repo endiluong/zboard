@@ -1,7 +1,7 @@
 // Resizing a card by its handle: the card, its frame and its arrows follow the pointer while it moves,
 // the new width is saved once on release, undo brings the old one back, and a cancelled pull changes nothing.
 // Needs a server on ZB_URL started from an empty data dir. SHOT_DIR (optional) gets screenshots.
-import { api, BASE, check, done, launch, login, sleep } from './lib.mjs';
+import { api, BASE, center, check, done, launch, login, sleep } from './lib.mjs';
 
 const labels = ['Chewie', 'PDF Tutorials', 'Video Tutorials', 'atmosphere', 'global illumination'];
 const { cards } = await api('POST', '/api/boards/root/cards', {
@@ -129,6 +129,58 @@ const heldW = (await box(labelled)).width;
 await page.mouse.up();
 await sleep(400);
 check(near(heldW, (await box(labelled)).width), 'a card with many labels does not jump on release', `${heldW} -> ${(await box(labelled)).width}`);
+
+// Another device makes it wider while it is held, then the pull is cancelled: the newer width stays.
+at = await grab(labelled);
+await pull(at, 40);
+await api('PATCH', '/api/cards', { cards: [{ id: labelled.id, w: 700 }] });
+await sleep(600);
+await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, pointerType: 'mouse' })));
+await frames();
+check(near((await box(labelled)).width, 350) && (await saved(labelled)) === 700, 'a width changed elsewhere during a cancelled pull stays', String((await box(labelled)).width));
+await page.mouse.up();
+
+// Touch: one finger holds a handle while another picks up and moves a second card. Whichever lifts first,
+// both changes are kept.
+const phone = await login(browser, { width: 1000, height: 800 }, { hasTouch: true });
+phone.page.on('pageerror', (e) => errors.push(e.message));
+await phone.page.waitForSelector(`[data-card-id="${target.id}"]`);
+await phone.page.evaluate(() => localStorage.setItem('zb:view:root', JSON.stringify({ x: 0, y: 0, s: 0.5 })));
+const cdp = await phone.context.newCDPSession(phone.page);
+const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([id, x, y]) => ({ id, x, y })) });
+for (const first of ['resize', 'drag']) {
+  await phone.page.reload();
+  await phone.page.waitForSelector(`[data-card-id="${target.id}"]`);
+  await sleep(700);
+  const was = (await api('GET', '/api/boards/root')).cards;
+  const n0 = was.find((c) => c.id === note.id);
+  const t0 = was.find((c) => c.id === target.id);
+  const nb = await phone.page.locator(`[data-card-id="${note.id}"]`).boundingBox();
+  await phone.page.touchscreen.tap(nb.x + 20, nb.y + 8);
+  await sleep(400);
+  const h = await center(phone.page.locator(`[data-handle-for="${note.id}"] [data-handle="resize"]`));
+  const t = await center(phone.page.locator(`[data-card-id="${target.id}"]`));
+  const [one, two] = [(dx) => [1, h.x + dx, h.y], (dy) => [2, t.x, t.y + dy]];
+  await touch('touchStart', [one(0)]);
+  await touch('touchMove', [one(10)]);
+  await touch('touchStart', [one(10), two(0)]);
+  await sleep(450); // held long enough to pick the card up
+  for (const d of [15, 30, 40]) {
+    await touch('touchMove', [one(10 + d / 2), two(d)]);
+    await sleep(30);
+  }
+  await touch('touchMove', first === 'resize' ? [two(40)] : [one(30)]); // a finger that isn't listed is lifted
+  await sleep(100);
+  await touch('touchMove', first === 'resize' ? [two(50)] : [one(40)]);
+  await sleep(50);
+  await touch('touchEnd', []);
+  await sleep(600);
+  const now = (await api('GET', '/api/boards/root')).cards;
+  const [w, y] = [now.find((c) => c.id === note.id).w - n0.w, now.find((c) => c.id === target.id).y - t0.y];
+  const stuck = await phone.page.locator('.card.dragging').count();
+  const want = first === 'resize' ? [60, 100] : [80, 80];
+  check(near(w, want[0], 3) && near(y, want[1], 3) && !stuck, `two fingers, the ${first} let go first: both changes are kept`, JSON.stringify({ w, y, stuck }));
+}
 
 check(!errors.length, 'no page errors', errors.join());
 await browser.close();
