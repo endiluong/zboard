@@ -6,6 +6,9 @@
 // Shift-click through a handle (step35:132-137), double-click a board title renames (step10:75), double-click
 // an arrow edits its label (step11:94-95), double tap edits a note (step3:98-105), the wheel scrolls the
 // in-card reader without panning the board (step48:80-91), pinch zooms (step3:53-72).
+// step3, step35 and step48 are linked as checks of boards-and-cards.md next to this script; step5, step10
+// and step11 are not (each has a failure of its own on this branch), so what they hold is not guarded on
+// canvas changes until they are fixed and linked.
 import { api, BASE, PASSWORD, check, done, guideMd, launch, login, sleep, upload } from './lib.mjs';
 
 await api('GET', '/api/me');
