@@ -1,5 +1,7 @@
 // Speed bench for the online demo build: open it with ?bench=1 (see docs/perf-baseline.md).
-// Loaded only then (main.jsx imports it on demand), so the normal app never carries it.
+// Loaded only then (main.jsx imports it on demand). The normal app build drops the demo branch
+// (vite.config.js sets __ZB_DEMO__ to false); Rollup still writes an unused bench-*.js file there,
+// which nothing references, loads or caches.
 //
 // It seeds a board of made-up notes and generated pictures in this browser's own demo server
 // (nothing goes over the network), opens it in the real app, then plays scripted input with
@@ -157,16 +159,24 @@ async function picturePool(count) {
 async function seed() {
   const key = `zb:bench:board:${N}:${IMAGES}`;
   const total = N + IMAGES;
-  const old = lsGet(key);
-  if (old) {
-    const d = await api('GET', `/api/boards/${old}`).catch(() => null);
-    if (d && d.cards.length === total) return { boardId: old, seeded: false, ms: 0 };
+  // Saved as soon as the board is made ({ boardId, cardId }), so a seed cut short (reload, closed tab)
+  // is found here and its partial board deleted instead of left behind next to a new one.
+  let old = lsGet(key);
+  if (typeof old === 'string') old = { boardId: old }; // saved by an earlier version of this page
+  if (old?.boardId) {
+    const d = await api('GET', `/api/boards/${old.boardId}`).catch(() => null);
+    if (d && d.cards.length === total) return { boardId: old.boardId, seeded: false, ms: 0 };
+    if (d && old.cardId) {
+      status('deleting an unfinished bench board');
+      await api('POST', '/api/cards/delete', { ids: [old.cardId] }).catch(() => {});
+    }
   }
   const t0 = performance.now();
   const pics = await picturePool(IMAGES);
   status('making the board');
   const made = await api('POST', '/api/boards/root/cards', { type: 'board', title: `Bench ${N} notes, ${IMAGES} images`, x: 40 + Math.random() * 400, y: 40 + Math.random() * 300 });
   const boardId = made.card.data.boardId;
+  lsSet(key, { boardId, cardId: made.card.id });
   // Pictures spread evenly among the notes, in a square-ish grid.
   const cols = Math.ceil(Math.sqrt(total));
   const r = rng(N * 31 + IMAGES);
@@ -189,7 +199,6 @@ async function seed() {
     status(`adding cards ${i}/${total}`);
     await api('POST', `/api/boards/${boardId}/cards`, { cards: all.slice(i, i + BATCH) });
   }
-  lsSet(key, boardId);
   return { boardId, seeded: true, ms: performance.now() - t0 };
 }
 
@@ -213,8 +222,10 @@ function pointer(type, el, x, y, o = {}) {
 const at = (x, y) => document.elementsFromPoint(x, y).find((el) => !el.closest('.zb-bench')) || document.body;
 
 // Calls step(p) once per animation frame for ms (p goes 0 → 1), recording every frame's length.
-// frames.work: per frame, the main-thread time from the input to the end of the work it queued
-// (event handlers and React's render and commit; not style, layout or paint). A message posted
+// frames.work: per frame, the main-thread time from the input to the end of the work it queued:
+// event handlers, React's render and commit, and any style and layout the app forces in between
+// (Board's measure() reads offsetWidth and friends in a layout effect during the commit). The
+// browser's own style, layout and paint for the frame come after and are not in it. A message posted
 // after the input runs after React's own scheduled render task, which input renders don't split.
 async function timed(ms, step) {
   const frames = [];
@@ -393,7 +404,10 @@ const TESTS = [
       pointer('pointermove', document.body, x1, y1);
       pointer('pointerup', document.body, x1, y1);
       await settle();
-      return { card, selected: document.querySelectorAll('.world .sel-frame').length };
+      const selected = document.querySelectorAll('.world .sel-frame').length;
+      seen.selected = selected;
+      if (selected !== 100) throw new Error(`the box selected ${selected} cards, not 100`);
+      return { card, selected };
     },
     run: async ({ card }) => {
       const x0 = card.r.left + card.r.width / 2;
@@ -444,14 +458,29 @@ const TESTS = [
   },
 ];
 
+// Did the gesture really do its job? Read from what watch() saw; a test that moved nothing (or too
+// little) is a failed test, not a fast one.
+const CHECKS = {
+  pan: () => (seen.panned ?? 0) >= 1000 || `panned only ${Math.round(seen.panned ?? 0)} px`,
+  zoom: () => (seen.zoomMin ?? 1) <= 0.2 || `zoomed down to only ${Math.round((seen.zoomMin ?? 1) * 100)}%`,
+  pinch: () => (seen.pinchMax ?? 1) >= 2.5 || `pinched up to only ${Math.round((seen.pinchMax ?? 1) * 100)}%`,
+  'drag 1': () => (seen.drag1 ?? 0) >= 100 || `moved only ${Math.round(seen.drag1 ?? 0)} px`,
+  'drag 100': () => (seen.drag100 ?? 0) >= 100 || `moved only ${Math.round(seen.drag100 ?? 0)} px`,
+  resize: () => (seen.resized ?? 0) >= 100 || `widened only ${Math.round(seen.resized ?? 0)} px`,
+};
+
 // ---------- numbers ----------
-// "Over 16.7 ms" allows 0.5 ms for timer jitter: a frame on time at 60 Hz reads 16.6-16.9 ms.
+// The target (owner's decision): 60 Hz on every device, so 95% of frames under 16.7 ms and our own
+// work (js95) under 2 ms. "Over 16.7 ms" allows 0.5 ms for timer jitter: a frame on time at 60 Hz
+// reads 16.6-16.9 ms.
+const BUDGET = 16.7;
+const JS_TARGET = 2;
 const JITTER = 0.5;
 function stats(frames) {
   const s = [...frames].sort((a, b) => a - b);
   const pick = (p) => (s.length ? s[Math.min(s.length - 1, Math.floor(s.length * p))] : NaN);
   const over = (ms) => (s.length ? (100 * s.filter((f) => f > ms + JITTER).length) / s.length : NaN);
-  return { frames: s.length, p50: pick(0.5), p95: pick(0.95), p99: pick(0.99), max: s.length ? s[s.length - 1] : NaN, over16: over(16.7), over8: over(8.3) };
+  return { frames: s.length, p50: pick(0.5), p95: pick(0.95), p99: pick(0.99), max: s.length ? s[s.length - 1] : NaN, over16: over(BUDGET) };
 }
 // The screen's refresh rate from idle animation frames (median), rounded to a usual rate.
 async function refreshRate() {
@@ -486,24 +515,25 @@ function report(r) {
   const lines = [
     `ZBoard bench · ${new Date(r.at).toISOString().slice(0, 16).replace('T', ' ')} UTC`,
     `Board: ${r.n} notes + ${r.images} images (${r.n + r.images} cards), ${r.seed.seeded ? `seeded in ${(r.seed.ms / 1000).toFixed(1)} s` : 'seed reused'}`,
-    `Open board → first paint: ${Math.round(r.openMs)} ms`,
+    `Open board → first paint (warm: app code loaded, board just fetched): ${Math.round(r.openMs)} ms`,
     `Device: ${r.device.platform} · screen ${r.device.screen} @${r.device.dpr}x · window ${r.device.viewport}${r.device.cores ? ` · ${r.device.cores} cores` : ''}${r.device.memoryGb ? ` · ${r.device.memoryGb} GB` : ''}`,
-    `Refresh: ~${r.refresh.hz} Hz (measured ${r.refresh.raw.toFixed(1)}), frame budget ${(1000 / r.refresh.hz).toFixed(1)} ms`,
+    `Refresh: ~${r.refresh.hz} Hz (measured ${r.refresh.raw.toFixed(1)}) · target: 95% of frames under ${BUDGET} ms (60 Hz), js95 under ${JS_TARGET} ms`,
     `Memory: ${r.memory}`,
     `UA: ${r.device.ua}`,
     '',
-    `${pad('test', 9)}${lpad('frames', 7)}${lpad('p50', 7)}${lpad('p95', 7)}${lpad('p99', 7)}${lpad('max', 7)}${lpad('>16.7', 7)}${lpad('>8.3', 7)}${lpad('js50', 7)}${lpad('js95', 7)}`,
+    `${pad('test', 9)}${lpad('frames', 7)}${lpad('p50', 7)}${lpad('p95', 7)}${lpad('p99', 7)}${lpad('max', 7)}${lpad('>16.7', 7)}${lpad('js50', 7)}${lpad('js95', 7)}`,
   ];
   for (const t of r.tests) {
-    if (t.error) lines.push(`${pad(t.name, 9)} failed: ${t.error}`);
-    else lines.push(`${pad(t.name, 9)}${lpad(t.frames, 7)}${lpad(f1(t.p50), 7)}${lpad(f1(t.p95), 7)}${lpad(f1(t.p99), 7)}${lpad(f1(t.max), 7)}${lpad(f1(t.over16) + '%', 7)}${lpad(f1(t.over8) + '%', 7)}${lpad(f1(t.js50), 7)}${lpad(f1(t.js95), 7)}`);
+    if (t.error) lines.push(`${pad(t.name, 9)} FAILED: ${t.error}`);
+    else lines.push(`${pad(t.name, 9)}${lpad(t.frames, 7)}${lpad(f1(t.p50), 7)}${lpad(f1(t.p95), 7)}${lpad(f1(t.p99), 7)}${lpad(f1(t.max), 7)}${lpad(f1(t.over16) + '%', 7)}${lpad(f1(t.js50), 7)}${lpad(f1(t.js95), 7)}`);
   }
-  lines.push('(ms per frame; >16.7 / >8.3: share of frames longer than that, +0.5 ms for timer jitter;');
-  lines.push(' js50 / js95: main-thread JS per frame for the input and React, without layout and paint)');
+  lines.push('(ms per frame; >16.7: share of frames longer than that, +0.5 ms for timer jitter;');
+  lines.push(' js50 / js95: main-thread work per frame from the input up to React\'s commit, including any');
+  lines.push(' style and layout the app forces there; not the browser\'s own layout and paint after it)');
   const sn = r.seen;
   const fx = (v, k = 1, u = '') => (v == null ? '-' : Math.round(v * k) + u);
   lines.push(
-    `Checks: pan ${fx(sn.panned, 1, ' px')} · zoom down to ${fx(sn.zoomMin, 100, '%')} · pinch up to ${fx(sn.pinchMax, 100, '%')} · drag 1 ${fx(sn.drag1, 1, ' px')} · drag 100 ${fx(sn.drag100, 1, ' px')} (${r.tests.find((t) => t.name === 'drag 100')?.note || '-'}) · resize +${fx(sn.resized, 1, ' px')}`
+    `Checks: pan ${fx(sn.panned, 1, ' px')} · zoom down to ${fx(sn.zoomMin, 100, '%')} · pinch up to ${fx(sn.pinchMax, 100, '%')} · drag 1 ${fx(sn.drag1, 1, ' px')} · drag 100 ${fx(sn.drag100, 1, ' px')} (${sn.selected ?? '-'} selected) · resize +${fx(sn.resized, 1, ' px')}`
   );
   return lines.join('\n');
 }
@@ -516,6 +546,7 @@ async function openBoard(root, boardId) {
   const t0 = performance.now();
   root.render(createElement(App));
   for (let i = 0; i < 3000 && !document.querySelector('.world [data-card-id]'); i++) await sleep(5);
+  if (!document.querySelector('.world [data-card-id]')) throw new Error(`no card drawn ${Math.round(performance.now() - t0)} ms after opening the board`);
   await frame();
   await frame();
   return performance.now() - t0;
@@ -539,6 +570,8 @@ async function bench(root) {
       const prep = t.prep ? await t.prep() : {};
       await settle();
       const frames = await t.run(prep);
+      const ok = CHECKS[t.name]?.() ?? true;
+      if (ok !== true) throw new Error(ok);
       const js = stats(frames.work || []);
       const out = { name: t.name, ...stats(frames), js50: js.p50, js95: js.p95 };
       if (prep.selected != null) out.note = `${prep.selected} selected`;
@@ -548,7 +581,7 @@ async function bench(root) {
     }
     await settle();
   }
-  return { at: Date.now(), n: N, images: IMAGES, seed: seedInfo, openMs, refresh, memory: memory(), device: device(), tests, seen };
+  return { at: Date.now(), n: N, images: IMAGES, seed: seedInfo, openMs, refresh, memory: memory(), device: device(), tests, seen, failed: tests.filter((t) => t.error).map((t) => t.name) };
 }
 
 export async function runBench(root) {
@@ -559,7 +592,7 @@ export async function runBench(root) {
       const result = await bench(root);
       state.result = result;
       state.text = report(result);
-      status('done');
+      status(result.failed.length ? `done, but failed: ${result.failed.join(', ')}` : 'done');
       const pre = panel.querySelector('pre');
       pre.textContent = state.text;
       pre.hidden = false;

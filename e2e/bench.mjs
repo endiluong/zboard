@@ -7,7 +7,12 @@
 //                                 browser: open ?bench=1 there; Ctrl+C to stop). See docs/perf-baseline.md.
 // Env: DEMO_DIR (another build), BENCH_PORT (default 4250), PW (playwright-core path), PW_CHANNEL.
 // With runs > 1 the page is reloaded for each run (the seeded board is kept) and the median of each
-// number is printed at the end.
+// number is printed at the end, with the Checks line and how many cards each run selected.
+// Exit code 1 if any run failed or any gesture didn't do its job (the page marks such a test FAILED:
+// too little movement, or a box that didn't select exactly 100 cards); failed runs are named, and
+// left out of the medians. lib.mjs launches Edge by default; on Linux/WSL without Edge run it as
+//   PW=$PWD/e2e/node_modules/playwright-core PW_CHANNEL=chromium node --require $PWD/.zeview/helpers/zv-pw-wsl.cjs e2e/bench.mjs n=1000 runs=3
+// (the preload adds --disable-gpu, without which headless Chromium in WSL fires no animation frames).
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -48,6 +53,7 @@ if (serveOnly) {
 
 const browser = await launch();
 const results = [];
+const failures = []; // one line per failed run or test; any of them makes the exit code 1
 try {
   const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
   const page = await ctx.newPage();
@@ -56,8 +62,15 @@ try {
     await page.goto(url);
     await page.waitForFunction(() => window.__bench?.done, null, { timeout: 15 * 60 * 1000, polling: 500 });
     const b = await page.evaluate(() => ({ text: window.__bench.text, result: window.__bench.result, error: window.__bench.error }));
-    if (b.error) throw new Error(b.error);
+    if (b.error) {
+      // The whole run failed (seeding, or the board never drew a card): keep going, so the other runs show.
+      console.log(`--- run ${i + 1} of ${runs}: FAILED: ${b.error} ---\n`);
+      failures.push(`run ${i + 1}: ${b.error}`);
+      results.push(null);
+      continue;
+    }
     console.log(`--- run ${i + 1} of ${runs} (headless Chromium, not a real device) ---\n${b.text}\n`);
+    for (const t of b.result.tests) if (t.error) failures.push(`run ${i + 1}, ${t.name}: ${t.error}`);
     results.push(b.result);
   }
 } finally {
@@ -65,27 +78,42 @@ try {
   server.close();
 }
 
-if (results.length > 1) {
+const ok = results.filter(Boolean);
+if (runs > 1 && ok.length) {
   const med = (xs) => {
     const s = xs.filter(Number.isFinite).sort((a, b) => a - b);
     return s.length ? s[Math.floor((s.length - 1) / 2)] : NaN;
   };
   const f = (v) => (Number.isFinite(v) ? v.toFixed(1) : '-');
-  const r0 = results[0];
-  console.log(`--- median of ${results.length} runs: n=${r0.n}, images=${r0.images}, headless Chromium ---`);
-  console.log(`open → first paint: ${Math.round(med(results.map((r) => r.openMs)))} ms`);
-  const cols = ['frames', 'p50', 'p95', 'p99', 'max', 'over16', 'over8', 'js50', 'js95'];
-  console.log(['test'.padEnd(9), ...cols.map((c) => (c === 'over16' ? '>16.7' : c === 'over8' ? '>8.3' : c).padStart(7))].join(''));
+  const r0 = ok[0];
+  console.log(`--- median of ${runs} runs: n=${r0.n}, images=${r0.images}, headless Chromium ---`);
+  if (ok.length < runs) console.log(`FAILED runs: ${runs - ok.length} of ${runs} (left out of every median below)`);
+  console.log(`open → first paint (warm): ${Math.round(med(ok.map((r) => r.openMs)))} ms`);
+  const cols = ['frames', 'p50', 'p95', 'p99', 'max', 'over16', 'js50', 'js95'];
+  console.log(['test'.padEnd(9), ...cols.map((c) => (c === 'over16' ? '>16.7' : c).padStart(7))].join(''));
   for (const t of r0.tests) {
-    const all = results.map((r) => r.tests.find((x) => x.name === t.name)).filter((x) => x && !x.error);
-    if (!all.length) {
-      console.log(`${t.name.padEnd(9)} failed`);
+    const mine = ok.map((r) => r.tests.find((x) => x.name === t.name));
+    const good = mine.filter((x) => x && !x.error);
+    const bad = mine.filter((x) => x?.error);
+    const tail = bad.length ? `   FAILED in ${bad.length} of ${ok.length} runs: ${[...new Set(bad.map((x) => x.error))].join('; ')}` : '';
+    if (!good.length) {
+      console.log(`${t.name.padEnd(9)} FAILED${tail}`);
       continue;
     }
     const row = cols.map((c) => {
-      const v = med(all.map((x) => x[c]));
+      const v = med(good.map((x) => x[c]));
       return (c === 'frames' ? String(v) : c.startsWith('over') ? f(v) + '%' : f(v)).padStart(7);
     });
-    console.log(t.name.padEnd(9) + row.join(''));
+    console.log(t.name.padEnd(9) + row.join('') + tail);
   }
+  const sm = (k, mul = 1) => {
+    const v = med(ok.map((r) => r.seen[k]));
+    return Number.isFinite(v) ? Math.round(v * mul) : '-';
+  };
+  console.log(`Checks (median): pan ${sm('panned')} px · zoom down to ${sm('zoomMin', 100)}% · pinch up to ${sm('pinchMax', 100)}% · drag 1 ${sm('drag1')} px · drag 100 ${sm('drag100')} px · resize +${sm('resized')} px`);
+  console.log(`Selected for drag 100, per run: ${ok.map((r) => r.seen.selected ?? '-').join(', ')}`);
 }
+if (failures.length) {
+  console.log(`\nBENCH FAILED (${failures.length}):\n  ${failures.join('\n  ')}`);
+  process.exitCode = 1;
+} else console.log('\nBENCH OK: every run and every gesture check passed');
