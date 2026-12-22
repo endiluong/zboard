@@ -146,6 +146,51 @@ await page.goBack();
 await page.waitForSelector(`[data-card-id="${note.id}"]`);
 await sleep(300);
 check(moved(v1, await view(), 0, 0), 'opening another board right after a pan, then coming back, keeps the pan', JSON.stringify([v1, await view()]));
+
+// ---------- an idle tab never writes over a view another tab saved later ----------
+// Two tabs share localStorage. Tab A (page) sits still; tab B pans afterwards. Then A switches board,
+// reloads and is closed: each of those used to write A's older view over B's.
+await sleep(700); // A's own last save is done
+const vA = await view();
+const sameXY = (a, b) => !!a && !!b && near(a.x, b.x, 0.01) && near(a.y, b.y, 0.01);
+const panB = async (tab, dx, dy) => {
+  await tab.mouse.move(700, 700);
+  for (let i = 0; i < 6; i++) await tab.mouse.wheel(dx, dy);
+  await sleep(700);
+  return tab.evaluate(() => {
+    const m = new DOMMatrix(document.querySelector('.world').style.transform);
+    return { x: m.e, y: m.f, s: m.a };
+  });
+};
+const tabB = await context.newPage();
+tabB.on('pageerror', (e) => errors.push(e.message));
+await tabB.goto(`${BASE}/#/b/${small}`);
+await tabB.waitForSelector(`[data-card-id="${note.id}"]`);
+await sleep(400);
+let vB = await panB(tabB, -20, -15);
+check(!sameXY(vB, vA) && sameXY(await saved(small), vB), 'two tabs: tab B pans and its view is saved', JSON.stringify([vA, vB]));
+await page.goto(`${BASE}/#/b/${big}`);
+await page.waitForSelector('.world [data-card-id]');
+check(sameXY(await saved(small), vB), "two tabs: idle tab A opening another board leaves B's saved view", JSON.stringify([await saved(small), vB]));
+await page.goBack();
+await page.waitForSelector(`[data-card-id="${note.id}"]`);
+await sleep(400);
+check(moved(vB, await view(), 0, 0), "two tabs: back on the board, tab A opens at B's view");
+vB = await panB(tabB, 15, 10); // B moves again; A, idle, now holds an older view
+await page.reload();
+await page.waitForSelector(`[data-card-id="${note.id}"]`);
+await sleep(400);
+check(sameXY(await saved(small), vB) && moved(vB, await view(), 0, 0), "two tabs: reloading idle tab A keeps B's newer view, and A opens there", JSON.stringify([await saved(small), vB, await view()]));
+vB = await panB(tabB, -10, 10);
+const tabC = await context.newPage(); // an idle third tab, closed
+await tabC.goto(`${BASE}/#/b/${small}`);
+await tabC.waitForSelector(`[data-card-id="${note.id}"]`);
+await sleep(400);
+vB = await panB(tabB, 10, -10);
+await tabC.close({ runBeforeUnload: true });
+await sleep(300);
+check(sameXY(await saved(small), vB), "two tabs: closing an idle tab keeps B's newer view", JSON.stringify([await saved(small), vB]));
+await tabB.close();
 await open(small);
 
 // ---------- a zoom in the middle of a pan ----------

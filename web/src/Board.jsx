@@ -309,10 +309,17 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
 
   // The view is saved 300 ms after it settles, and at once when the page is hidden or closed (reload,
   // tab close, app switch) and when the board goes away (another board opened: Board is keyed by board).
-  // It saves live.current, so a pan React hasn't rendered yet (the fast path) is kept too.
+  // It saves live.current, so a pan React hasn't rendered yet (the fast path) is kept too. Only a view
+  // this tab moved to is written: every pan or zoom makes a new view object, so one that is still the
+  // object last saved (or loaded) is skipped. An idle tab that is closed, reloaded or hidden never
+  // writes over a view another tab saved since.
+  const savedView = useRef(live.current);
   const saveView = useCallback(() => {
+    const v = live.current;
+    if (v === savedView.current) return;
+    savedView.current = v;
     try {
-      localStorage.setItem('zb:view:' + boardId, JSON.stringify(live.current));
+      localStorage.setItem('zb:view:' + boardId, JSON.stringify(v));
     } catch {}
   }, [boardId, live]);
   useEffect(() => {
@@ -2500,18 +2507,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   // stays put while the board moves and jumps when the pan ends.
   const selA = selArrow ? arrows[selArrow] : null;
   let arrowBar = null;
-  if (selA && rects.current.get(selA.from_card) && rects.current.get(selA.to_card)) {
-    const r1 = rects.current.get(selA.from_card);
-    const r2 = rects.current.get(selA.to_card);
-    const p1 = edgePoint(r1, r2.x + r2.w / 2, r2.y + r2.h / 2);
-    const p2 = edgePoint(r2, r1.x + r1.w / 2, r1.y + r1.h / 2);
-    arrowBar = {
-      a: selA,
-      st: arrowStyle(selA),
-      x: clamp(((p1.x + p2.x) / 2) * view.s + view.x, 160, Math.max(160, canvasSize.w - 160)),
-      y: Math.max(56, ((p1.y + p2.y) / 2) * view.s + view.y - 14),
-    };
-  }
+  // The selected arrow's actions live in the side panel, so nothing here is placed from `view`.
+  if (selA && rects.current.get(selA.from_card) && rects.current.get(selA.to_card)) arrowBar = { a: selA, st: arrowStyle(selA) };
 
   // Cover picker sits under its board card, kept on screen.
   const coverCard = coverFor && cards[coverFor]?.child?.id ? cards[coverFor] : null;
