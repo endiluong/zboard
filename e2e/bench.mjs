@@ -89,6 +89,7 @@ if (runs > 1 && ok.length) {
   console.log(`--- median of ${runs} runs: n=${r0.n}, images=${r0.images}, headless Chromium ---`);
   if (ok.length < runs) console.log(`FAILED runs: ${runs - ok.length} of ${runs} (left out of every median below)`);
   console.log(`open → first paint (warm): ${Math.round(med(ok.map((r) => r.openMs)))} ms`);
+  console.log(`with no input: js50 ${f(med(ok.map((r) => r.refresh.idle50)))}, js95 ${f(med(ok.map((r) => r.refresh.idle95)))} ms`);
   const cols = ['frames', 'p50', 'p95', 'p99', 'max', 'over16', 'js50', 'js95'];
   console.log(['test'.padEnd(9), ...cols.map((c) => (c === 'over16' ? '>16.7' : c).padStart(7))].join(''));
   for (const t of r0.tests) {
