@@ -23,6 +23,9 @@ const AUTO = q.get('auto') !== '0';
 // Grid cells: notes are 240 wide and at most ~3 lines, pictures 240×180.
 const CELL_W = 280;
 const CELL_H = 260;
+const CARD_W = 240;
+const GRID_COLS = Math.ceil(Math.sqrt(N + IMAGES));
+const FULL_ROWS = Math.floor((N + IMAGES) / GRID_COLS); // the last row may be short
 const PIC_W = 400;
 const PIC_H = 300;
 
@@ -165,10 +168,11 @@ async function seed() {
   let old = lsGet(key);
   if (old?.boardId) {
     const d = await api('GET', `/api/boards/${old.boardId}`).catch(() => null);
-    // Reused only if every card is still on its grid cell: a board moved by hand (or by the drift an
-    // older bench caused, releasing before the last move was drawn) is made again.
-    const onGrid = (c) => c.x % CELL_W === 0 && c.y % CELL_H === 0;
-    if (d && d.cards.length === total && d.cards.every(onGrid)) return { boardId: old.boardId, seeded: false, ms: 0 };
+    // Reused only if every card is still as seeded: on its grid cell (a board moved by hand, or by the
+    // drift an older bench caused, releasing before the last move was drawn, is made again), and at its
+    // seeded size (a run cut short between the resize and putting the width back leaves a wide card).
+    const asSeeded = (c) => c.x % CELL_W === 0 && c.y % CELL_H === 0 && c.w === CARD_W && c.h == null;
+    if (d && d.cards.length === total && d.cards.every(asSeeded)) return { boardId: old.boardId, seeded: false, ms: 0 };
     if (d && old.cardId) {
       status('deleting an old or unfinished bench board');
       await api('POST', '/api/cards/delete', { ids: [old.cardId] }).catch(() => {});
@@ -181,19 +185,18 @@ async function seed() {
   const boardId = made.card.data.boardId;
   lsSet(key, { boardId, cardId: made.card.id });
   // Pictures spread evenly among the notes, in a square-ish grid.
-  const cols = Math.ceil(Math.sqrt(total));
   const r = rng(N * 31 + IMAGES);
   const every = IMAGES ? total / IMAGES : Infinity;
   let note = 0;
   let pic = 0;
   const all = [];
   for (let i = 0; i < total; i++) {
-    const x = (i % cols) * CELL_W;
-    const y = Math.floor(i / cols) * CELL_H;
+    const x = (i % GRID_COLS) * CELL_W;
+    const y = Math.floor(i / GRID_COLS) * CELL_H;
     const isPic = pic < IMAGES && (note >= N || i >= Math.floor(pic * every + every / 2) - 1);
-    if (isPic) all.push({ type: 'image', x, y, w: 240, data: { fileId: pics[pic++] } });
+    if (isPic) all.push({ type: 'image', x, y, w: CARD_W, data: { fileId: pics[pic++] } });
     else {
-      all.push({ type: 'note', x, y, w: 240, color: COLORS[Math.floor(r() * COLORS.length)], data: { html: noteHtml(r, note) } });
+      all.push({ type: 'note', x, y, w: CARD_W, color: COLORS[Math.floor(r() * COLORS.length)], data: { html: noteHtml(r, note) } });
       note++;
     }
   }
@@ -219,8 +222,6 @@ function pointer(type, el, x, y, o = {}) {
   const init = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 1, pointerType: 'mouse', isPrimary: true, ...o };
   el.dispatchEvent(new PointerEvent(type, init));
 }
-// The element under a screen point, skipping this panel.
-const at = (x, y) => document.elementsFromPoint(x, y).find((el) => !el.closest('.zb-bench')) || document.body;
 
 // Calls step(p) once per animation frame for ms (p goes 0 → 1), recording every frame's length, then
 // end() (the release) in the frame after the last step, and goes on recording frame lengths for END_MS
@@ -310,24 +311,18 @@ async function zoomTo(s) {
   }
 }
 
-// A card element of the given type near the centre of the screen, with its screen box.
-function cardNearCenter(type) {
+// A card element of the given type (and passing ok) near the centre of the screen, with its screen box.
+function cardNearCenter(type, ok = () => true) {
   const c = center();
   let best = null;
   for (const el of document.querySelectorAll(type ? `.world .card-${type}[data-card-id]` : '.world [data-card-id]')) {
     const r = el.getBoundingClientRect();
     if (r.width < 20 || r.left < c.r.left || r.top < c.r.top || r.right > c.r.right || r.bottom > c.r.bottom) continue;
+    if (!ok(el)) continue;
     const d = Math.hypot(r.left + r.width / 2 - c.x, r.top + r.height / 2 - c.y);
     if (!best || d < best.d) best = { el, r, d };
   }
   return best;
-}
-// Point on the empty board just above-left of a card (cards sit on a grid with gaps).
-function gapNear(card) {
-  const x = card.r.left - 14;
-  const y = card.r.top - 14;
-  const el = at(x, y);
-  return el.closest('[data-card-id], .sel-frame, button, .toolbar, .float-bar') ? null : { x, y, el };
 }
 // Escape on the board clears the selection (no empty spot needed, so it works on any screen size).
 // Returns how many cards are still selected after it, normally 0.
@@ -424,17 +419,25 @@ const TESTS = [
   },
   {
     name: 'drag 100',
+    // Not a failure: a board this small has no such block to drag.
+    skip: () => (GRID_COLS < 10 || FULL_ROWS < 10) && `needs a full 10 × 10 block of cards; this board has ${N + IMAGES} cards (${GRID_COLS} columns, ${FULL_ROWS} full rows)`,
     prep: async () => {
       // At 50% enough cards are near; select a 10 × 10 block with a box from a gap (it may reach off screen).
+      // The block starts at the card nearest the centre, or further left or up when the grid ends before
+      // 10 more columns or rows. That corner can be off screen too, so the press goes to the board itself.
       await zoomTo(0.5);
       await settle();
-      const card = cardNearCenter(null);
-      const g = card && gapNear(card);
-      if (!g) throw new Error('no gap to start a box from');
+      const card = cardNearCenter(null, (el) => px(el, 'top') < FULL_ROWS * CELL_H); // not in a short last row
+      if (!card) throw new Error('no card on screen');
       const s = viewOf().s;
+      const past = (prop, cell, count) => Math.max(0, Math.round(px(card.el, prop) / cell) - (count - 10));
+      const g = {
+        x: card.r.left - 14 - past('left', CELL_W, GRID_COLS) * CELL_W * s,
+        y: card.r.top - 14 - past('top', CELL_H, FULL_ROWS) * CELL_H * s,
+      };
       const x1 = g.x + (10 * CELL_W - 30) * s;
       const y1 = g.y + (10 * CELL_H - 30) * s;
-      pointer('pointerdown', g.el, g.x, g.y);
+      pointer('pointerdown', canvas(), g.x, g.y);
       pointer('pointermove', document.body, (g.x + x1) / 2, (g.y + y1) / 2);
       pointer('pointermove', document.body, x1, y1);
       pointer('pointerup', document.body, x1, y1);
@@ -446,6 +449,7 @@ const TESTS = [
         const n = (prop) => new Set(els.map((el) => el?.style[prop])).size;
         throw new Error(`the box selected ${selected} cards (${n('top')} rows × ${n('left')} columns), not 100 (box from ${Math.round(g.x)},${Math.round(g.y)} at ${Math.round(s * 100)}%)`);
       }
+      if (!document.querySelector(`.world .sel-frame[data-handle-for="${CSS.escape(card.el.dataset.cardId)}"]`)) throw new Error('the card to drag is not in the block');
       return { card, selected };
     },
     run: async ({ card }) => {
@@ -605,6 +609,7 @@ function report(r) {
   ];
   for (const t of r.tests) {
     if (t.error) lines.push(`${pad(t.name, 9)} FAILED: ${t.error}`);
+    else if (t.skipped) lines.push(`${pad(t.name, 9)} skipped: ${t.skipped}`);
     else lines.push(`${pad(t.name, 9)}${lpad(t.frames, 7)}${lpad(f1(t.p50), 7)}${lpad(f1(t.p95), 7)}${lpad(f1(t.p99), 7)}${lpad(f1(t.max), 7)}${lpad(f1(t.over16) + '%', 7)}${lpad(f1(t.js50), 7)}${lpad(f1(t.js95), 7)}${lpad(f1(t.endMax), 8)}`);
   }
   lines.push('(ms per frame; >16.7: share of frames longer than that, +0.5 ms for timer jitter;');
@@ -654,6 +659,11 @@ async function bench(root) {
   const tests = [];
   seen = {};
   for (const t of TESTS) {
+    const skipped = t.skip?.();
+    if (skipped) {
+      tests.push({ name: t.name, skipped });
+      continue;
+    }
     status(`running: ${t.name}`);
     let prep = {};
     let frames = null;
