@@ -3,10 +3,12 @@
 // the server's data layer (server/src/db.js) in the browser on SQLite compiled to WebAssembly.
 // Usage (from web/): node demo/build.mjs [base]   base defaults to /zboard/ (the Pages address).
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import react from '@vitejs/plugin-react';
+import { packageSource } from '../packages.mjs';
 import { pdfAssets } from '../pdf-assets.mjs';
 
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -27,15 +29,16 @@ const browserServer = {
 // A classic (non-module) service worker has no import.meta.url; it locates files from its own address.
 const workerMeta = { name: 'zboard-demo-meta', resolveImportMeta: (prop) => (prop === 'url' ? 'self.location.href' : null) };
 
+// Every build here goes through this, as they don't load vite.config.js.
+export const demoBuild = ({ plugins = [], ...config }) => build({ root: web, configFile: false, ...config, plugins: [packageSource(), ...plugins] });
+
 export async function buildDemo({ quiet = false } = {}) {
   fs.rmSync(out, { recursive: true, force: true });
   const logLevel = quiet ? 'warn' : 'info';
 
   // 1. The app, served under the base path, flagged as the demo.
-  await build({
-    root: web,
+  await demoBuild({
     base,
-    configFile: false,
     logLevel,
     plugins: [react(), pdfAssets()],
     define: { __ZB_DEMO__: 'true' },
@@ -44,9 +47,7 @@ export async function buildDemo({ quiet = false } = {}) {
   fs.rmSync(path.join(out, 'sw.js'), { force: true }); // the real app's offline cache isn't used here
 
   // 2. The service worker with the in-browser server.
-  await build({
-    root: web,
-    configFile: false,
+  await demoBuild({
     logLevel,
     publicDir: false,
     plugins: [browserServer, workerMeta],
@@ -57,7 +58,7 @@ export async function buildDemo({ quiet = false } = {}) {
       minify: true,
     },
   });
-  fs.copyFileSync(path.join(web, 'node_modules/@sqlite.org/sqlite-wasm/dist/sqlite3.wasm'), path.join(out, 'sqlite3.wasm'));
+  fs.copyFileSync(createRequire(import.meta.url).resolve('@sqlite.org/sqlite-wasm/sqlite3.wasm'), path.join(out, 'sqlite3.wasm'));
 
   // 3. Install as an app from the Pages address; no Jekyll processing on Pages.
   const manifest = JSON.parse(fs.readFileSync(path.join(web, 'public/manifest.webmanifest'), 'utf8'));
@@ -70,9 +71,7 @@ export async function buildDemo({ quiet = false } = {}) {
 
 // Same server code, bundled for Node, so demo/test.mjs can check the routes without a browser.
 export async function buildBackendForNode(file) {
-  await build({
-    root: web,
-    configFile: false,
+  await demoBuild({
     logLevel: 'warn',
     publicDir: false,
     plugins: [browserServer],

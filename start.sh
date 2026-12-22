@@ -40,7 +40,8 @@ fi
 echo "Installing server packages…"
 (cd server && npm ci --no-audit --no-fund --loglevel=error)
 echo "Installing and building the web app…"
-(cd web && npm ci --no-audit --no-fund --loglevel=error && npm run build --silent >/dev/null)
+npm ci --workspace web --no-audit --no-fund --loglevel=error
+npm run build --workspace web --silent >/dev/null
 
 port=$(sed -n 's/^PORT=//p' .env | tr -d '[:space:]')
 port=${port:-3000}

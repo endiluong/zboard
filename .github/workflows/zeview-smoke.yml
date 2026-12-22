@@ -5,7 +5,7 @@ name: Zeview runner check
 
 on:
   pull_request:
-    paths: ['.zeview/**', 'e2e/lib.mjs', 'e2e/package.json', '.github/workflows/zeview*.yml']
+    paths: ['.zeview/**', 'e2e/lib.mjs', 'e2e/package.json', 'package.json', 'package-lock.json', '.github/workflows/zeview*.yml']
   workflow_dispatch:
 
 permissions:

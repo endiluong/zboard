@@ -1,8 +1,11 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { DEFAULT_LIMITS, bornOrder, boundsOf, createBoard, edgePoint, fit, intersects, packTight, pinch, stackOrder, toWorld as worldAt, zoomAt as zoomedAt } from '@scope/board-core';
+import { boxIn, drawResize, sendPointer } from '@scope/board-dom';
+import { useBoard, useBoardEvent } from '@scope/board-react';
 import { api, openEvents, uploadFile, uploadFiles, uploadLimit } from './api.js';
 import { PIECE, cancelUpload, getJobs, onFinished, repickUpload, resumeUploads, retryUpload, startUpload, subscribe } from './uploads.js';
 import { bootDone } from './boot.js';
-import { CardView, SelectionFrame, youtubeId } from './Cards.jsx';
+import { CardView, SelectionFrame, shownWidth, youtubeId } from './Cards.jsx';
 import ImageViewer from './ImageViewer.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import MoveTo from './MoveTo.jsx';
@@ -11,9 +14,8 @@ import CoverPicker from './Cover.jsx';
 import { setInClipper } from './clipper.js';
 import ImageEditor from './ImageEditor.jsx';
 import FarSnapshot from './FarSnapshot.jsx';
-import { bornOrder, stackOrder } from './stack.js';
+import { createCardIndex, placeOf } from './cardIndex.js';
 import { CULL_AFTER, GRID, cullKeyAt, dotsAt, useFastPan } from './fastpan.js';
-import { packTight } from './pack.js';
 import LabelPicker from './Labels.jsx';
 import ColorPicker from './ColorPicker.jsx';
 import DrawLayer from './Draw.jsx';
@@ -42,8 +44,6 @@ const TextReader = lazy(() => import('./TextReader.jsx'));
 const readable = (f) => (isPdf(f) && PDF_SUPPORTED) || isText(f);
 import { COLORS, DEFAULT_W, byId, cardFileId, clamp, htmlText, isImageFile, isUrl, isWebLink, sortBetween, textToHtml, uid } from './util.js';
 
-const MIN_S = 0.1;
-const MAX_S = 4;
 const EMPTY = new Set();
 // What to say when a password may not do something. The server refuses it as well.
 const VIEW_ONLY = 'This password can only look';
@@ -97,16 +97,6 @@ function arrowStyle(a) {
   return { start: !!d.start, end: d.end !== false, dashed: !!d.dashed, weight, width: ARROW_WEIGHTS[weight] };
 }
 
-function edgePoint(r, tx, ty) {
-  const cx = r.x + r.w / 2;
-  const cy = r.y + r.h / 2;
-  const dx = tx - cx;
-  const dy = ty - cy;
-  if (!dx && !dy) return { x: cx, y: cy };
-  const k = Math.min(Math.abs(r.w / 2 / (dx || 1e-9)), Math.abs(r.h / 2 / (dy || 1e-9)));
-  return { x: cx + dx * Math.min(k, 1), y: cy + dy * Math.min(k, 1) };
-}
-
 export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved, onClipCount }) {
   // A board fetched ahead or seen before draws at once; load() below refreshes it from the server.
   const [cached] = useState(() => cachedBoard(boardId));
@@ -135,7 +125,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const [box, setBox] = useState(null);
   const [hint, setHint] = useState(null);
   const [dragIds, setDragIds] = useState(EMPTY);
-  const [resizing, setResizing] = useState(null); // card id while its resize handle is pulled
   const [lift, setLift] = useState(null); // { id, v }: a card held on a touch screen (styles.css, [data-lift])
   const [tempArrow, setTempArrow] = useState(null);
   const [ghost, setGhost] = useState(null);
@@ -189,7 +178,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const fileInput = useRef(null);
   const cameraInput = useRef(null);
   const rects = useRef(new Map());
-  const undoStack = useRef([]);
+  // The board engine. It keeps the undo steps and resizes cards; the rest of the board moves into it step by
+  // step. Until then it knows only the card being resized, and nothing of the selection, so only the card
+  // whose handle is pulled gets another width.
+  const [engine] = useState(() => createBoard({ host: { hitAt: (e) => ({ kind: 'handle', id: cardIdAt(e.target), handle: 'resize' }) } }));
+  const resizing = useBoard((s) => s.resizing, { board: engine }); // ids of the cards whose handle is pulled
   const fresh = useRef(new Set());
   const creating = useRef(new Map());
   const gesture = useRef(null);
@@ -340,8 +333,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   // ---------- geometry ----------
   const toWorld = useCallback((cx, cy) => {
     const r = canvasRef.current.getBoundingClientRect();
-    const v = live.current;
-    return { x: (cx - r.left - v.x) / v.s, y: (cy - r.top - v.y) / v.s };
+    return worldAt(live.current, { x: cx - r.left, y: cy - r.top });
   }, []);
   const centerWorld = useCallback(() => {
     const r = canvasRef.current.getBoundingClientRect();
@@ -351,25 +343,19 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   // Card rectangles in world units, measured from offsets (never on pan). Cards culled off
   // screen keep their last size and follow their card's place; while dragging, only the dragged cards are measured again.
   const measureFrame = useRef(0);
+  const cardNode = (id) => worldRef.current.querySelector(`[data-card-id="${CSS.escape(id)}"]`);
   const measure = useCallback((only) => {
     const world = worldRef.current;
     if (!world) return;
     const m = new Map(rects.current);
-    const els = only ? [...only].map((id) => world.querySelector(`[data-card-id="${CSS.escape(id)}"]`)).filter(Boolean) : world.querySelectorAll('[data-card-id]');
+    const els = only ? [...only].map(cardNode).filter(Boolean) : world.querySelectorAll('[data-card-id]');
     let changed = false;
     for (const el of els) {
-      let x = 0;
-      let y = 0;
-      let e = el;
-      while (e && e !== world) {
-        x += e.offsetLeft;
-        y += e.offsetTop;
-        e = e.offsetParent;
-      }
       const id = el.dataset.cardId;
       const old = m.get(id);
-      if (old && old.x === x && old.y === y && old.w === el.offsetWidth && old.h === el.offsetHeight) continue;
-      m.set(id, { x, y, w: el.offsetWidth, h: el.offsetHeight });
+      const box = boxIn(world, el);
+      if (old && old.x === box.x && old.y === box.y && old.w === box.w && old.h === box.h) continue;
+      m.set(id, box);
       changed = true;
     }
     if (!only) {
@@ -391,15 +377,40 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     setRectsVersion((v) => v + 1);
   }, []);
   // Measured rectangle, or a guess for a card that was never on screen.
+  const [cardIndex] = useState(createCardIndex);
   const rectOf = (c) => rects.current.get(c.id) || { x: c.x, y: c.y, w: c.w || DEFAULT_W[c.type], h: 200 };
   const scheduleMeasure = useCallback(() => {
     cancelAnimationFrame(measureFrame.current);
     measureFrame.current = requestAnimationFrame(() => measure());
   }, [measure]);
+  // While a handle is pulled its card's width goes straight into the page, once per frame; `cards` gets it on
+  // release. Measuring moves the frame and the arrows along.
+  const stopResize = useRef(null);
+  useEffect(() => {
+    const shown = (id, w) => (S.current.cards[id] ? shownWidth(S.current.cards[id], w) : w);
+    const stop = drawResize(engine, { nodeOf: cardNode, shownWidth: shown, onDraw: measure });
+    return () => {
+      stop();
+      stopResize.current?.();
+    };
+  }, [engine, measure]);
+  useLayoutEffect(() => engine.setView(view), [engine, view]); // the scale a pull is counted at
+  useLayoutEffect(() => {
+    if (!resizing.size) return;
+    const canvas = canvasRef.current;
+    canvas.classList.add('gesturing');
+    // Another finger may be dragging a card meanwhile: that gesture (gesture.current) goes on.
+    return () => gesture.current || canvas.classList.remove('gesturing');
+  }, [resizing]);
+  // Another device may change the card meanwhile: a pull that is cancelled goes back to the card as it is now.
+  useLayoutEffect(() => {
+    engine.applyPatches([...resizing].filter((id) => cards[id]).map((id) => ({ id, w: cards[id].w || DEFAULT_W[cards[id].type] })));
+  }, [engine, resizing, cards]);
   useLayoutEffect(() => {
     const g = gesture.current;
-    measure(g?.type === 'drag' || g?.type === 'resize' ? new Set(g.ids || [g.id]) : null);
-  }, [cards, measure]);
+    const busy = [...(g?.type === 'drag' ? g.ids : []), ...engine.getState().resizing];
+    measure(busy.length ? new Set(busy) : null);
+  }, [cards, measure, engine]);
 
   // The board content is always its own GPU layer (.world has will-change: transform), so panning
   // just moves pixels instead of repainting every visible card, which at high zoom costs ~85 ms a
@@ -416,7 +427,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const el = worldRef.current;
     if (!el) return;
     const settle = () => {
-      if (gesture.current || touchG.current || isPanning()) {
+      if (gesture.current || engine.getState().resizing.size || touchG.current || isPanning()) {
         redrawTimer.current = setTimeout(settle, 200);
         return;
       }
@@ -454,13 +465,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
 
   const zoomAt = useCallback((cx, cy, factor) => {
     const r = canvasRef.current.getBoundingClientRect();
-    const px = cx - r.left;
-    const py = cy - r.top;
-    setView((v) => {
-      const s = clamp(v.s * factor, MIN_S, MAX_S);
-      const k = s / v.s;
-      return { s, x: px - (px - v.x) * k, y: py - (py - v.y) * k };
-    });
+    setView((v) => zoomedAt(v, { x: cx - r.left, y: cy - r.top }, factor, DEFAULT_LIMITS));
   }, []);
   const zoomCenter = useCallback(
     (factor) => {
@@ -489,10 +494,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   }, [zoomAt, panTo]);
 
   // ---------- writes ----------
-  const pushUndo = useCallback((fn) => {
-    undoStack.current.push(fn);
-    if (undoStack.current.length > 100) undoStack.current.shift();
-  }, []);
+  const pushUndo = engine.undo.push;
 
   // Highest z handed out so far, including ones not rendered yet: two cards made before the next render
   // (two uploads finishing together) would otherwise get the same z and stack in no particular order.
@@ -673,11 +675,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     [applyArrows, pushUndo, notify]
   );
 
+  useBoardEvent('commit', ({ patches, before }) => patchCards(patches, () => patchCards(before)), { board: engine });
+
   const undo = useCallback(async () => {
-    const fn = undoStack.current.pop();
-    if (!fn) return notify('Nothing to undo');
     try {
-      await fn();
+      if (!(await engine.undo.undo())) notify('Nothing to undo');
     } catch (e) {
       notify(e);
       load();
@@ -1309,7 +1311,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   }, [patchCards, notify]);
 
   // Fit the selection together like a puzzle, from its top-left corner: own sizes, small gaps, as little
-  // empty space as possible (pack.js). Cards that overlap move as one. Selected cards are always drawn,
+  // empty space as possible (packTight). Cards that overlap move as one. Selected cards are always drawn,
   // also off screen, so every one can be measured. A selected picture or file shows an "Add a caption" row
   // that goes away again: .resting hides it meanwhile, or it would leave uneven gaps and false overlaps.
   const arrangeTight = useCallback(() => {
@@ -1371,18 +1373,15 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
 
   const fitAll = useCallback(() => {
     const cs = S.current.cards;
-    const rs = Object.values(cs)
-      .filter((c) => !c.column_id || !cs[c.column_id])
-      .map(rectOf);
-    if (!rs.length) return;
-    const x1 = Math.min(...rs.map((r) => r.x));
-    const y1 = Math.min(...rs.map((r) => r.y));
-    const x2 = Math.max(...rs.map((r) => r.x + r.w));
-    const y2 = Math.max(...rs.map((r) => r.y + r.h));
+    const all = boundsOf(
+      Object.values(cs)
+        .filter((c) => !c.column_id || !cs[c.column_id])
+        .map(rectOf)
+    );
+    if (!all) return;
     const el = canvasRef.current;
-    const pad = 60;
-    const s = clamp(Math.min((el.clientWidth - pad * 2) / (x2 - x1 || 1), (el.clientHeight - pad * 2) / (y2 - y1 || 1)), MIN_S, 1);
-    setView({ s, x: (el.clientWidth - (x2 - x1) * s) / 2 - x1 * s, y: (el.clientHeight - (y2 - y1) * s) / 2 - y1 * s });
+    // Never closer than 100%: a board with one small card isn't blown up.
+    setView(fit(all, { w: el.clientWidth, h: el.clientHeight }, { pad: 60, minScale: DEFAULT_LIMITS.minScale, maxScale: 1 }));
   }, []);
 
   // Move cards to another board, below everything on it (land.js). back: their patches for undo, with the
@@ -1714,10 +1713,12 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         e.preventDefault();
         const handle = t.closest('[data-handle]').dataset.handle;
         if (handle === 'resize') {
-          g = { type: 'resize', id, sx: e.clientX, w0: c.w || DEFAULT_W[c.type] };
-          setResizing(id);
+          if (engine.getState().resizing.size) return; // another finger is pulling one: the engine knows only that card
+          engine.setElements([{ id, type: c.type, x: c.x, y: c.y, w: c.w || DEFAULT_W[c.type], h: null, z: c.z ?? 0, parent: null, order: null }]);
+          stopResize.current = sendPointer(engine, e);
+          return;
         }
-        else if (handle === 'move') g = { type: 'maybe-drag', ids: S.current.sel.has(id) ? [...S.current.sel] : [id], sx: e.clientX, sy: e.clientY };
+        if (handle === 'move') g = { type: 'maybe-drag', ids: S.current.sel.has(id) ? [...S.current.sel] : [id], sx: e.clientX, sy: e.clientY };
         else g = { type: 'arrow', from: id };
       } else if (t.closest('input, textarea, select, button, a, video, .card-reader, [contenteditable="true"], .float-bar, .format-bar')) {
         return;
@@ -1751,7 +1752,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         if (!e.shiftKey) setSel(EMPTY);
         g = { type: 'box', sx: e.clientX, sy: e.clientY, base };
       }
-      beginRef.current(g);
+      beginRef.current(g, e.pointerId);
     },
     [lightbox]
   );
@@ -1822,22 +1823,19 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
 
   // Track one pointer gesture until release (window listeners, so drops anywhere count).
   const beginRef = useRef(null);
-  beginRef.current = (g0) => {
+  beginRef.current = (g0, pointerId) => {
     // A card that can't be moved: dragging it moves the board instead.
     if (g0.type === 'maybe-drag' && !canMove(g0.ids)) g0 = { type: 'pan', sx: g0.sx, sy: g0.sy, vx: live.current.x, vy: live.current.y };
     gesture.current = g0;
     canvasRef.current?.classList.add('gesturing'); // lets drags pass over playing videos
       const move = (ev) => {
+        if (ev.pointerId !== pointerId) return; // another finger, e.g. on a resize handle
         pointer.current = { x: ev.clientX, y: ev.clientY };
         const g = gesture.current;
         if (!g) return;
         const s = live.current.s;
         if (g.type === 'pan') {
           panTo(g.vx + ev.clientX - g.sx, g.vy + ev.clientY - g.sy);
-        } else if (g.type === 'resize') {
-          const w = Math.max(120, Math.round(g.w0 + (ev.clientX - g.sx) / s));
-          setCards((p) => ({ ...p, [g.id]: { ...p[g.id], w } }));
-          g.w = w;
         } else if (g.type === 'arrow') {
           setTempArrow({ from: g.from, ...toWorld(ev.clientX, ev.clientY) });
         } else if (g.type === 'box') {
@@ -1846,11 +1844,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           const a = toWorld(b.x1, b.y1);
           const z = toWorld(b.x2, b.y2);
           const next = new Set(g.base);
-          for (const c of Object.values(S.current.cards)) {
-            if (c.column_id && S.current.cards[c.column_id]) continue;
-            const r = rectOf(c);
-            if (r.x < z.x && r.x + r.w > a.x && r.y < z.y && r.y + r.h > a.y) next.add(c.id);
-          }
+          const area = { x: a.x, y: a.y, w: z.x - a.x, h: z.y - a.y };
+          const { cards: cs, topCards } = S.current;
+          cardIndex.update(topCards, rects.current);
+          const inside = cardIndex.near(area).map((id) => cs[id]).filter((c) => intersects(rectOf(c), area));
+          for (const c of inside.sort(stackOrder)) next.add(c.id);
           setSel(next);
         } else if (g.type === 'maybe-drag') {
           if (Math.hypot(ev.clientX - g.sx, ev.clientY - g.sy) < 4) return;
@@ -1906,14 +1904,14 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       };
 
       const up = (ev) => {
-        canvasRef.current?.classList.remove('gesturing');
+        if (ev.pointerId !== pointerId) return;
+        if (!engine.getState().resizing.size) canvasRef.current?.classList.remove('gesturing');
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', up);
         window.removeEventListener('pointercancel', up);
         const g = gesture.current;
         gesture.current = null;
         if (!g) return;
-        if (g.type === 'resize') setResizing(null);
         if (g.type === 'pan') endPan();
         if (ev.type === 'pointercancel' && g.type === 'tool') {
           setGhost(null);
@@ -1922,8 +1920,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         }
         if (g.type === 'pan' && g.menu && Math.hypot(ev.clientX - g.sx, ev.clientY - g.sy) < 4) {
           openMenuRef.current(ev.clientX, ev.clientY, g.target);
-        } else if (g.type === 'resize' && g.w && g.w !== g.w0) {
-          patchCards([{ id: g.id, w: g.w }], () => patchCards([{ id: g.id, w: g.w0 }]));
         } else if (g.type === 'arrow') {
           setTempArrow(null);
           // A handle counts as its own card (it sits in the frame, outside the card), so a click on it is no arrow.
@@ -2035,7 +2031,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         setSel(new Set([id]));
         if (S.current.editing) document.activeElement?.blur?.();
         const p = touches.current.get(e.pointerId) || { x: base.sx, y: base.sy };
-        beginRef.current({ type: 'maybe-drag', ids: [id], sx: p.x, sy: p.y });
+        beginRef.current({ type: 'maybe-drag', ids: [id], sx: p.x, sy: p.y }, e.pointerId);
       }, 280);
     } else {
       const g = { ...base, type: 'hold-empty' };
@@ -2061,11 +2057,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         const d = Math.hypot(a.x - b.x, a.y - b.y);
         const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
         const r = canvasRef.current.getBoundingClientRect();
-        const v0 = g.v0;
-        const s = clamp((v0.s * d) / g.d0, MIN_S, MAX_S);
-        const wx = (g.m0.x - r.left - v0.x) / v0.s;
-        const wy = (g.m0.y - r.top - v0.y) / v0.s;
-        setView({ s, x: m.x - r.left - wx * s, y: m.y - r.top - wy * s });
+        const inside = (p) => ({ x: p.x - r.left, y: p.y - r.top });
+        setView(pinch({ view: g.v0, fingers: { middle: inside(g.m0), apart: g.d0 } }, { middle: inside(m), apart: d }, DEFAULT_LIMITS));
         return;
       }
       if (e.pointerId !== g.id) return;
@@ -2141,7 +2134,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const onToolDown = (kind, e) => {
     if (e.button !== 0) return;
     e.preventDefault();
-    beginRef.current({ type: 'tool', kind, sx: e.clientX, sy: e.clientY, moved: false });
+    beginRef.current({ type: 'tool', kind, sx: e.clientX, sy: e.clientY, moved: false }, e.pointerId);
   };
 
   const onDoubleClick = useCallback(
@@ -2350,6 +2343,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     topCards.sort(bornOrder);
     return { topCards, kidsOf };
   }, [cards]);
+  S.current.topCards = topCards;
 
   const cullKey = cullKeyAt(view, canvasSize, topCards.length);
   const clipCard = clip?.cardId;
@@ -2361,16 +2355,13 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const shown = useMemo(() => {
     if (cullKey === 'all') return topCards;
     const [tile, i0, j0, i1, j1] = cullKey.split(':').map(Number);
-    const x0 = i0 * tile;
-    const y0 = j0 * tile;
-    const x1 = i1 * tile;
-    const y1 = j1 * tile;
-    return topCards.filter((c) => {
-      if (sel.has(c.id) || editing === c.id || dragIds.has(c.id) || c.id === clipCard || c.id === clipColumn) return true; // a playing video goes on off screen
-      // Its place from the card, only its size as measured: a card that just moved here must show.
-      const r = rects.current.get(c.id) || { w: c.w || DEFAULT_W[c.type], h: 320 };
-      return c.x < x1 && c.x + r.w > x0 && c.y < y1 && c.y + r.h > y0;
-    });
+    const area = { x: i0 * tile, y: j0 * tile, w: (i1 - i0) * tile, h: (j1 - j0) * tile };
+    cardIndex.update(topCards, rects.current);
+    // Its place from the card, only its size as measured: a card that just moved here must show.
+    const near = cardIndex.near(area).filter((id) => intersects(placeOf(cards[id], rects.current.get(id)), area));
+    // Drawn wherever they are. A playing video goes on off screen.
+    const always = [...sel, editing, ...dragIds, clipCard, clipColumn].filter((id) => cards[id] && !(cards[id].column_id && cards[cards[id].column_id]));
+    return [...new Set([...near, ...always])].map((id) => cards[id]).sort(bornOrder); // as topCards
   }, [topCards, cullKey, sel, editing, dragIds, clipCard, clipColumn]);
 
   // Far out, images load the 256 px mini instead of the 800 px thumbnail.
@@ -2386,7 +2377,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   // Cards shown live, not in the far-out picture: the ones being dragged, typed in or resized. Selected
   // cards are painted in the picture like the rest (their frame stays live above it), so a covered card
   // stays covered far out too.
-  const liveIds = useMemo(() => new Set([...dragIds, editing, resizing].filter(Boolean)), [dragIds, editing, resizing]);
+  const liveIds = useMemo(() => new Set([...dragIds, editing, ...resizing].filter(Boolean)), [dragIds, editing, resizing]);
 
   // Watch card sizes. Keyed on which cards are rendered, not their positions, so a drag
   // does not re-subscribe every card on every mouse move.
@@ -2458,14 +2449,14 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       const r1 = rects.current.get(a.from_card);
       const r2 = rects.current.get(a.to_card);
       if (!r1 || !r2) continue;
-      const p1 = edgePoint(r1, r2.x + r2.w / 2, r2.y + r2.h / 2);
-      const p2 = edgePoint(r2, r1.x + r1.w / 2, r1.y + r1.h / 2);
+      const p1 = edgePoint(r1, { x: r2.x + r2.w / 2, y: r2.y + r2.h / 2 });
+      const p2 = edgePoint(r2, { x: r1.x + r1.w / 2, y: r1.y + r1.h / 2 });
       items.push({ a, p1, p2, st: arrowStyle(a) });
     }
     let temp = null;
     if (tempArrow) {
       const r = rects.current.get(tempArrow.from);
-      if (r) temp = { p1: edgePoint(r, tempArrow.x, tempArrow.y), p2: tempArrow };
+      if (r) temp = { p1: edgePoint(r, tempArrow), p2: tempArrow };
     }
     return (
       <svg className="arrows" width="1" height="1">

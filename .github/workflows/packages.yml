@@ -1,0 +1,37 @@
+# Checks the board engine packages (packages/*): import rules, types, unit tests, and that the web app
+# can build with them. The same as `npm run check` on your own machine.
+name: Packages
+
+on:
+  push:
+    branches: [main, main-rework]
+    paths: &paths ['packages/**', 'web/**', 'package.json', 'package-lock.json', '.github/workflows/packages.yml']
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - name: Web app with the packages
+        run: node web/test/packages.mjs
+      - run: npm run build --workspace web

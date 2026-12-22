@@ -1,0 +1,5 @@
+export { DEFAULT_LIMITS, limitsFrom, type Limits } from './limits.ts';
+export { DEFAULT_TIMINGS, type Timings } from './timings.ts';
+
+/** Undo steps kept, as zboard does today. */
+export const DEFAULT_UNDO_LIMIT = 100;

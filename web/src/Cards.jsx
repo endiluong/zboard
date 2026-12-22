@@ -808,7 +808,7 @@ export const CardView = memo(function CardView(props) {
   // shown width changes: card.w is kept, so the card shrinks back when labels are taken off.
   const w = card.w || DEFAULT_W[card.type];
   const labels = card.data?.labels;
-  const labelFit = useMemo(() => (inColumn || card.type === 'column' ? null : fitLabels(labels, w, Math.max(w, LABEL_MAX[card.type] ?? 360), labelPad(card))), [labels, w, inColumn, card.type, card.child?.cover?.kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  const labelFit = useMemo(() => (inColumn ? null : labelFitOf(card, w)), [labels, w, inColumn, card.type, card.child?.cover?.kind]); // eslint-disable-line react-hooks/exhaustive-deps
   const style = inColumn ? bg || undefined : { left: card.x, top: card.y, width: labelFit?.w ?? w, zIndex: editing ? 1e6 + (card.z || 0) : card.z, ...bg };
   const cutout = isCutout(card, props.file);
   const cls = ['card', `card-${card.type}`, cutout && 'cutout', selected && 'selected', editing && 'editing', dragging && 'dragging', live && 'live', cut && 'cut', hidden && (card.type === 'image' ? 'ink-hide' : 'ink-editing'), card.color && !isHex(card.color) && `c-${card.color}`, isHex(card.color) && 'has-bg', inColumn && 'in-column']
@@ -837,6 +837,10 @@ export const CardView = memo(function CardView(props) {
 // a plain board's and a drawing's chips run edge to edge, others sit 10-12 px in.
 const LABEL_MAX = { board: 320, image: 0, file: 0 };
 const labelPad = (card) => (card.type === 'drawing' || (card.type === 'board' && card.child?.cover?.kind !== 'image') ? 0 : 24);
+
+const labelFitOf = (card, w) => (card.type === 'column' ? null : fitLabels(card.data?.labels, w, Math.max(w, LABEL_MAX[card.type] ?? 360), labelPad(card)));
+// How wide a card of width w shows on the board.
+export const shownWidth = (card, w) => labelFitOf(card, w)?.w ?? w;
 
 // A see-through PNG: drawn without a card frame.
 const isCutout = (card, file) => card.type === 'image' && file?.alpha === 1;

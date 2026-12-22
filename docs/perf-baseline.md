@@ -90,7 +90,7 @@ The demo goes to GitHub Pages only from `main`. Until then, build it and serve i
 ```bash
 cd ~/zboard
 git fetch origin && git checkout zoder/engine-2-bench    # or main-rework once merged
-(cd web && npm ci && node demo/build.mjs)                # builds web/dist-demo
+npm ci && (cd web && node demo/build.mjs)                # builds web/dist-demo
 (cd e2e && npm install --no-save --no-package-lock)      # playwright-core, only for the headless run
 node e2e/bench.mjs serve                                 # serves it at http://localhost:4250/zboard/
 ```

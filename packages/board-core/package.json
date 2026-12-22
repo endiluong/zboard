@@ -1,0 +1,13 @@
+{
+  "name": "@scope/board-core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The board engine: state, undo and tuned numbers. No DOM, no framework, no dependencies.",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "zb-source": "./src/index.ts"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "@scope/board-dom",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The board engine in a browser: pointer events in, element sizes in, widths out. No framework.",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "zb-source": "./src/index.ts"
+    }
+  },
+  "dependencies": {
+    "@scope/board-core": "0.0.0"
+  }
+}

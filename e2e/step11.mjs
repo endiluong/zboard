@@ -92,6 +92,7 @@ check((await page.locator(`[data-arrow-id="${arrow.id}"] .arrow-line`).evaluate(
 // Double-clicking an arrow opens the label box (no browser prompt).
 const box2 = await page.locator(`[data-arrow-id="${arrow.id}"] .arrow-hit`).boundingBox();
 await page.mouse.dblclick(box2.x + box2.width / 2, box2.y + box2.height / 2);
+await page.waitForSelector('.arrow-label-input', { timeout: 2000 }).catch(() => {}); // it opens a moment after the click
 check((await page.locator('.arrow-label-input').count()) === 1, 'double-click an arrow to edit its label');
 await page.keyboard.press('Escape');
 
