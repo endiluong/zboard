@@ -222,11 +222,14 @@ function pointer(type, el, x, y, o = {}) {
 const at = (x, y) => document.elementsFromPoint(x, y).find((el) => !el.closest('.zb-bench')) || document.body;
 
 // Calls step(p) once per animation frame for ms (p goes 0 → 1), recording every frame's length.
-// frames.work: per frame, the main-thread time from the input to the end of the work it queued:
-// event handlers, React's render and commit, and any style and layout the app forces in between
-// (Board's measure() reads offsetWidth and friends in a layout effect during the commit). The
-// browser's own style, layout and paint for the frame come after and are not in it. A message posted
-// after the input runs after React's own scheduled render task, which input renders don't split.
+// frames.work: per frame, the main-thread time from the input to the end of the work it queued. The
+// input is sent inside an animation frame callback, so this holds: the event handlers; the browser's
+// own rendering step for that frame (style, layout, paint), which runs before any task; React's
+// render and commit, queued as a task; and any style and layout the app forces there (Board's
+// measure() reads offsetWidth and friends in a layout effect during the commit). Not in it: drawing
+// what React committed, which happens in the next frame. A message posted after the input runs after
+// React's own scheduled render task, which input renders don't split. The idle frames of
+// refreshRate() give the part that is there with no input at all.
 async function timed(ms, step) {
   const frames = [];
   const work = (frames.work = []);
@@ -486,9 +489,10 @@ function stats(frames) {
 async function refreshRate() {
   const f = await timed(1000, () => {});
   const med = stats(f).p50;
+  const idle = stats(f.work);
   const hz = 1000 / med;
   const usual = [30, 48, 50, 60, 72, 75, 90, 100, 120, 144, 165, 240].reduce((a, b) => (Math.abs(b - hz) < Math.abs(a - hz) ? b : a));
-  return { hz: Math.abs(usual - hz) / hz < 0.08 ? usual : Math.round(hz), raw: hz };
+  return { hz: Math.abs(usual - hz) / hz < 0.08 ? usual : Math.round(hz), raw: hz, idle50: idle.p50, idle95: idle.p95 };
 }
 function memory() {
   const m = performance.memory; // Chromium only
@@ -518,6 +522,7 @@ function report(r) {
     `Open board → first paint (warm: app code loaded, board just fetched): ${Math.round(r.openMs)} ms`,
     `Device: ${r.device.platform} · screen ${r.device.screen} @${r.device.dpr}x · window ${r.device.viewport}${r.device.cores ? ` · ${r.device.cores} cores` : ''}${r.device.memoryGb ? ` · ${r.device.memoryGb} GB` : ''}`,
     `Refresh: ~${r.refresh.hz} Hz (measured ${r.refresh.raw.toFixed(1)}) · target: 95% of frames under ${BUDGET} ms (60 Hz), js95 under ${JS_TARGET} ms`,
+    `With no input: js50 ${f1(r.refresh.idle50)}, js95 ${f1(r.refresh.idle95)} ms (the browser's own frame work, part of every js number below)`,
     `Memory: ${r.memory}`,
     `UA: ${r.device.ua}`,
     '',
@@ -528,8 +533,9 @@ function report(r) {
     else lines.push(`${pad(t.name, 9)}${lpad(t.frames, 7)}${lpad(f1(t.p50), 7)}${lpad(f1(t.p95), 7)}${lpad(f1(t.p99), 7)}${lpad(f1(t.max), 7)}${lpad(f1(t.over16) + '%', 7)}${lpad(f1(t.js50), 7)}${lpad(f1(t.js95), 7)}`);
   }
   lines.push('(ms per frame; >16.7: share of frames longer than that, +0.5 ms for timer jitter;');
-  lines.push(' js50 / js95: main-thread work per frame from the input up to React\'s commit, including any');
-  lines.push(' style and layout the app forces there; not the browser\'s own layout and paint after it)');
+  lines.push(' js50 / js95: main-thread work per frame from the input up to React\'s commit: handlers, the');
+  lines.push(' browser\'s rendering step for that frame, React\'s render and commit, and any style and layout');
+  lines.push(' the app forces there; not drawing the commit, which happens in the next frame)');
   const sn = r.seen;
   const fx = (v, k = 1, u = '') => (v == null ? '-' : Math.round(v * k) + u);
   lines.push(
