@@ -29,7 +29,7 @@ demo's server runs inside the browser (`web/demo/sw.js`) and keeps its data in t
    | pan | wheel (trackpad-style) loop, 1500 × 900 px and back, at 100% | 3 s |
    | zoom | Ctrl+wheel at the centre, 100% → 15% → 100% | 3 s |
    | pinch | two touch pointers, 100% → 300% → 100% | 3 s |
-   | drag 1 | one note, a loop of 300 × 300 px and back | 2.5 s |
+   | drag 1 | one note, a loop of 300 × 300 px, dropped 40 px right of and below its start | 2.5 s |
    | drag 100 | a 10 × 10 block, box-selected at 50%, same loop | 2.5 s |
    | resize | one note, +300 px wide, released there (so the release saves it) | 2.5 s |
 
@@ -48,14 +48,23 @@ demo's server runs inside the browser (`web/demo/sw.js`) and keeps its data in t
    of numbers, so a browser that ignored the synthetic input, or a change that broke a gesture, shows
    up. **Copy results** copies it as plain text.
 
-The board ends as it started. Each drag ends where it began, and the release is sent one frame after
+**Saving is checked too.** After each drag and the resize, the bench reads the board back from the demo
+server and fails the test if the server doesn't hold the drop or the new width (it waits up to 5 s for
+it). The screen can't show that: the app draws a change before it is saved. This is why the drags end
+40 screen px from where they began: a saved drop then differs from one that was never sent. Until this
+check the bench dropped the cards at their start, so the numbers below were taken with that older path;
+the loop itself is the same size.
+
+The board ends as it started. After the timed part the cards are dragged back, and the bench checks on
+the server that they are. The release is sent one frame after
 the last move. The bench sends input inside an animation frame, and React renders each move in a task
 after it. Board's release handler saves the positions React last rendered, so a release sent in the
 same frame as the last move would save the move before it and leave the cards a few px off.
-The Checks line shows how far each drop landed from its start, and anything over 0.5 px fails the test.
+The Checks line shows how far each drop landed from where it should, on screen and on the server, and
+anything over 0.5 px fails the test.
 Dragged cards do come to the top of the stack. The resize is put back to its start width after the
 timed part, outside the numbers. Between tests, Escape clears the selection. A test fails if a card
-is still selected after it, or if the width couldn't be put back. A kept board is reused only while
+is still selected after it, or if the cards or the width couldn't be put back. A kept board is reused only while
 every card is still on its grid cell and at its seeded size. Otherwise (moved by hand or by an older
 version of the bench, or left wide by a run cut short during the resize) it is deleted and seeded again.
 On a board without a full 10 × 10 block of cards (under 100 cards, or 101 to 109) drag 100 is skipped
