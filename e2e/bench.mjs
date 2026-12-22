@@ -115,8 +115,12 @@ if (runs > 1 && ok.length) {
     const v = med(ok.map((r) => r.seen[k]));
     return Number.isFinite(v) ? Math.round(v * mul) : '-';
   };
-  console.log(`Checks (median): pan ${sm('panned')} px · zoom down to ${sm('zoomMin', 100)}% · pinch up to ${sm('pinchMax', 100)}% · drag 1 ${sm('drag1')} px · drag 100 ${sm('drag100')} px · resize +${sm('resized')} px`);
+  console.log(`Checks (median): pan ${sm('panned')} px · zoom down to ${sm('zoomMin', 100)}% · pinch up to ${sm('pinchMax', 100)}% · drag 1 ${sm('drag1')} px · drag 100 ${sm('drag100')} px · resize +${sm('resized')} px (saved +${sm('resizeSaved')} px)`);
   console.log(`Selected for drag 100, per run: ${ok.map((r) => r.seen.selected ?? '-').join(', ')}`);
+  // A board is reused only while every card is on its grid cell, so "reused" on every run after the
+  // first means no run left a card moved on the demo server.
+  const px = (v) => (Number.isFinite(v) ? v.toFixed(1) : '-');
+  console.log(`Board per run: ${ok.map((r) => (r.seed.seeded ? 'seeded' : 'reused')).join(', ')} · dropped from start (drag 1 / drag 100), per run: ${ok.map((r) => `${px(r.seen.drag1Off)}/${px(r.seen.drag100Off)}`).join(', ')} px`);
 }
 if (failures.length) {
   console.log(`\nBENCH FAILED (${failures.length}):\n  ${failures.join('\n  ')}`);
