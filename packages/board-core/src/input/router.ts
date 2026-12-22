@@ -7,7 +7,6 @@ import type { createStore } from '../store/store.ts';
 import type { BoardHost, BoardPolicy, PointerInput, Transient } from '../types.ts';
 
 const GESTURES = [resize];
-export const NOTHING: Transient = Object.freeze({ resize: null });
 const NOBODY: ReadonlySet<string> = new Set();
 
 interface Active {
@@ -21,7 +20,7 @@ interface Options {
   limits: Limits;
   policy: BoardPolicy;
   host?: BoardHost;
-  show(transient: Transient): void;
+  show(change: Partial<Transient>): void;
 }
 
 export function createRouter({ store, limits, policy, host, show }: Options) {
@@ -41,7 +40,7 @@ export function createRouter({ store, limits, policy, host, show }: Options) {
     try {
       store.update({ resizing: NOBODY, elements: commit ? patched(elements, commit.patches) : elements }, commit && { type: 'commit', data: commit });
     } finally {
-      show(NOTHING);
+      show({ resize: null });
     }
   }
 

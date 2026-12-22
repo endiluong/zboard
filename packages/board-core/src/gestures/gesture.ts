@@ -11,7 +11,7 @@ export interface GestureContext {
 
 export interface Change {
   /** Shown while the pointer moves, outside the state. */
-  transient?: Transient;
+  transient?: Partial<Transient>;
   /** Applied to the elements and told to the app, which saves it. */
   commit?: BoardEvents['commit'];
 }

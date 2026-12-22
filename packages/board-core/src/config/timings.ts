@@ -1,6 +1,6 @@
 // When things happen: every tuned number of the input code, with its reason. The values are
-// zboard's own (web/src/Board.jsx); nothing reads them, and nothing can override them, until the gestures that
-// need them move here.
+// zboard's own (web/src/Board.jsx); only `panStill` is read so far. The others get their
+// reader, and apps a way to override them, when the gestures that need them move here.
 export interface Timings {
   hold: number;
   holdEmpty: number;
@@ -9,6 +9,7 @@ export interface Timings {
   swipe: number;
   menuSlop: number;
   settle: number;
+  panStill: number;
 }
 
 export const DEFAULT_TIMINGS: Readonly<Timings> = Object.freeze({
@@ -26,4 +27,6 @@ export const DEFAULT_TIMINGS: Readonly<Timings> = Object.freeze({
   menuSlop: 4,
   /** ms without a gesture before the heavy redraw at the new zoom. */
   settle: 350,
+  /** ms. A pan that stands still this long counts as over: a wheel never says it is done. */
+  panStill: 120,
 });

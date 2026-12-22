@@ -24,4 +24,5 @@ export type {
   SelectMode,
   Transient,
   View,
+  WheelInput,
 } from './types.ts';

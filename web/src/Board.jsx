@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { DEFAULT_LIMITS, bornOrder, boundsOf, createBoard, edgePoint, fit, intersects, packTight, pinch, stackOrder, toWorld as worldAt, zoomAt as zoomedAt } from '@scope/board-core';
-import { boxIn, drawResize, sendPointer } from '@scope/board-dom';
+import { DEFAULT_LIMITS, bornOrder, createBoard, edgePoint, intersects, packTight, pinch, stackOrder } from '@scope/board-core';
+import { boxIn, dotsAt, drawResize, drawView, listenWheel, sendPointer } from '@scope/board-dom';
 import { useBoard, useBoardEvent } from '@scope/board-react';
 import { api, openEvents, uploadFile, uploadFiles, uploadLimit } from './api.js';
 import { PIECE, cancelUpload, getJobs, onFinished, repickUpload, resumeUploads, retryUpload, startUpload, subscribe } from './uploads.js';
@@ -15,7 +15,7 @@ import { setInClipper } from './clipper.js';
 import ImageEditor from './ImageEditor.jsx';
 import FarSnapshot from './FarSnapshot.jsx';
 import { createCardIndex, placeOf } from './cardIndex.js';
-import { CULL_AFTER, GRID, cullKeyAt, dotsAt, useFastPan } from './fastpan.js';
+import { CULL_AFTER, cullKeyAt } from './culling.js';
 import LabelPicker from './Labels.jsx';
 import ColorPicker from './ColorPicker.jsx';
 import DrawLayer from './Draw.jsx';
@@ -45,6 +45,7 @@ const readable = (f) => (isPdf(f) && PDF_SUPPORTED) || isText(f);
 import { COLORS, DEFAULT_W, byId, cardFileId, clamp, htmlText, isImageFile, isUrl, isWebLink, sortBetween, textToHtml, uid } from './util.js';
 
 const EMPTY = new Set();
+const GRID = 24; // the dotted background's gap, in world px
 // What to say when a password may not do something. The server refuses it as well.
 const VIEW_ONLY = 'This password can only look';
 const NOT_YOURS = 'This password can only change what it made';
@@ -54,6 +55,15 @@ const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent)
 // The card an element belongs to: the card itself, or the selected card whose frame (and handles) it is
 // part of. The frame sits outside the card in the DOM (Cards.jsx, SelectionFrame).
 const cardIdAt = (el) => el?.closest?.('[data-handle-for]')?.dataset.handleFor ?? el?.closest?.('[data-card-id]')?.dataset.cardId;
+
+// A card as the engine knows it. The same card gives the same object, so handing over a big board again costs
+// little.
+const elements = new WeakMap();
+function elementOf(c) {
+  let el = elements.get(c);
+  if (!el) elements.set(c, (el = { id: c.id, type: c.type, x: c.x, y: c.y, w: c.w || DEFAULT_W[c.type], h: null, z: c.z ?? 0, parent: c.column_id ?? null, order: c.sort ?? null }));
+  return el;
+}
 
 // Copied cards live in localStorage (shared by every tab) and, as application/x-zboard, on the system clipboard.
 const CLIP_KEY = 'zb:clipboard';
@@ -111,8 +121,34 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const panelHoldTimer = useRef(0);
   const worldRef = useRef(null);
   const dotsRef = useRef(null);
-  const { live, setView, panTo, endPan, isPanning, needsRender } = useFastPan(() => loadView(boardId) || { x: 80, y: 40, s: 1 }, worldRef, dotsRef);
-  const view = live.current; // not state: a render in the middle of a pan must see where the board is now
+  const canvasRef = useRef(null);
+  const needsRender = useRef(null); // (view) => bool: a pan step React must see, set on every render
+  // The board engine. It keeps the undo steps, moves the view and resizes cards; the rest of the board moves
+  // into it step by step. It has every card but not the selection, so only the card whose
+  // handle is pulled gets another width.
+  const [engine] = useState(() =>
+    createBoard({
+      view: loadView(boardId) || { x: 80, y: 40, s: 1 },
+      host: {
+        hitAt: (e) => ({ kind: 'handle', id: cardIdAt(e.target), handle: 'resize' }), // the only presses it is given
+        canvasRect() {
+          const el = canvasRef.current;
+          const { left, top } = el.getBoundingClientRect();
+          return { x: left, y: top, w: el.clientWidth, h: el.clientHeight };
+        },
+        wheelScrollsContent: (e) => !!e.target.closest('[contenteditable="true"], textarea, .scrolls'),
+        panNeedsState: (v) => needsRender.current(v),
+        estimateSize: (el) => ({ w: el.w, h: 200 }),
+      },
+    })
+  );
+  useBoard((s) => s.view, { board: engine }); // zooms and jumps render; a pan only when it is over or needsRender says so
+  const resizing = useBoard((s) => s.resizing, { board: engine }); // ids of the cards whose handle is pulled
+  const viewNow = () => engine.getTransient().view;
+  const view = viewNow(); // not the state's: a render in the middle of a pan must see where the board is now
+  const [painter] = useState(() => drawView(engine, { world: () => worldRef.current, dots: () => dotsRef.current, grid: GRID }));
+  useLayoutEffect(painter.paint); // after every render, before the browser draws it
+  useEffect(() => painter.stop, [painter]);
   const [sel, setSel] = useState(EMPTY);
   const [selArrow, setSelArrow] = useState(null);
   const [arrowLabel, setArrowLabel] = useState(false); // label box open in the arrow bar
@@ -174,15 +210,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const c = sel.size === 1 ? cards[[...sel][0]] : null;
     if (c?.type === 'board' && c.data.boardId) prefetchBoard(c.data.boardId);
   }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
-  const canvasRef = useRef(null);
   const fileInput = useRef(null);
   const cameraInput = useRef(null);
   const rects = useRef(new Map());
-  // The board engine. It keeps the undo steps and resizes cards; the rest of the board moves into it step by
-  // step. Until then it knows only the card being resized, and nothing of the selection, so only the card
-  // whose handle is pulled gets another width.
-  const [engine] = useState(() => createBoard({ host: { hitAt: (e) => ({ kind: 'handle', id: cardIdAt(e.target), handle: 'resize' }) } }));
-  const resizing = useBoard((s) => s.resizing, { board: engine }); // ids of the cards whose handle is pulled
   const fresh = useRef(new Set());
   const creating = useRef(new Map());
   const gesture = useRef(null);
@@ -302,19 +332,19 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
 
   // The view is saved 300 ms after it settles, and at once when the page is hidden or closed (reload,
   // tab close, app switch) and when the board goes away (another board opened: Board is keyed by board).
-  // It saves live.current, so a pan React hasn't rendered yet (the fast path) is kept too. Only a view
+  // It saves the view on the screen, so a pan React hasn't rendered yet (the fast path) is kept too. Only a view
   // this tab moved to is written: every pan or zoom makes a new view object, so one that is still the
   // object last saved (or loaded) is skipped. An idle tab that is closed, reloaded or hidden never
   // writes over a view another tab saved since.
-  const savedView = useRef(live.current);
+  const savedView = useRef(viewNow());
   const saveView = useCallback(() => {
-    const v = live.current;
+    const v = viewNow();
     if (v === savedView.current) return;
     savedView.current = v;
     try {
       localStorage.setItem('zb:view:' + boardId, JSON.stringify(v));
     } catch {}
-  }, [boardId, live]);
+  }, [boardId, engine]);
   useEffect(() => {
     const t = setTimeout(saveView, 300);
     return () => clearTimeout(t);
@@ -331,10 +361,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   }, [saveView]);
 
   // ---------- geometry ----------
-  const toWorld = useCallback((cx, cy) => {
-    const r = canvasRef.current.getBoundingClientRect();
-    return worldAt(live.current, { x: cx - r.left, y: cy - r.top });
-  }, []);
+  const { toWorld } = engine;
   const centerWorld = useCallback(() => {
     const r = canvasRef.current.getBoundingClientRect();
     return toWorld(r.left + r.width / 2, r.top + r.height / 2);
@@ -394,7 +421,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       stopResize.current?.();
     };
   }, [engine, measure]);
-  useLayoutEffect(() => engine.setView(view), [engine, view]); // the scale a pull is counted at
   useLayoutEffect(() => {
     if (!resizing.size) return;
     const canvas = canvasRef.current;
@@ -402,10 +428,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     // Another finger may be dragging a card meanwhile: that gesture (gesture.current) goes on.
     return () => gesture.current || canvas.classList.remove('gesturing');
   }, [resizing]);
-  // Another device may change the card meanwhile: a pull that is cancelled goes back to the card as it is now.
+  // The engine gets every change to the cards here, and nowhere else: from this tab, the server or another
+  // device. Not on every step of a drag, which it has no part in yet: the drop brings them.
   useLayoutEffect(() => {
-    engine.applyPatches([...resizing].filter((id) => cards[id]).map((id) => ({ id, w: cards[id].w || DEFAULT_W[cards[id].type] })));
-  }, [engine, resizing, cards]);
+    if (!dragIds.size || resizing.size) engine.setElements(Object.values(cards).map(elementOf));
+  }, [engine, cards, dragIds, resizing]);
   useLayoutEffect(() => {
     const g = gesture.current;
     const busy = [...(g?.type === 'drag' ? g.ids : []), ...engine.getState().resizing];
@@ -427,11 +454,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const el = worldRef.current;
     if (!el) return;
     const settle = () => {
-      if (gesture.current || engine.getState().resizing.size || touchG.current || isPanning()) {
+      if (gesture.current || touchG.current || engine.isBusy()) {
         redrawTimer.current = setTimeout(settle, 200);
         return;
       }
-      const s = live.current.s;
+      const s = viewNow().s;
       setSettledS(s);
       if (Math.abs(s - drawnAt.current) / drawnAt.current < 0.03) return;
       drawnAt.current = s;
@@ -459,39 +486,12 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const r = rects.current.get(id) || rectOf(S.current.cards[card.column_id] || card);
     pendingFocus.current = null;
     const c = canvasRef.current.getBoundingClientRect();
-    setView((v) => ({ ...v, x: c.width / 2 - (r.x + r.w / 2) * v.s, y: c.height / 2 - (r.y + r.h / 2) * v.s }));
+    const { s } = viewNow();
+    engine.setView({ s, x: c.width / 2 - (r.x + r.w / 2) * s, y: c.height / 2 - (r.y + r.h / 2) * s });
     setSel(new Set([id]));
   }, [rectsVersion, loaded, cards]);
 
-  const zoomAt = useCallback((cx, cy, factor) => {
-    const r = canvasRef.current.getBoundingClientRect();
-    setView((v) => zoomedAt(v, { x: cx - r.left, y: cy - r.top }, factor, DEFAULT_LIMITS));
-  }, []);
-  const zoomCenter = useCallback(
-    (factor) => {
-      const r = canvasRef.current.getBoundingClientRect();
-      zoomAt(r.left + r.width / 2, r.top + r.height / 2, factor);
-    },
-    [zoomAt]
-  );
-
-  useEffect(() => {
-    const el = canvasRef.current;
-    const onWheel = (e) => {
-      if (!e.ctrlKey && !e.metaKey && e.target.closest('[contenteditable="true"], textarea, .scrolls')) return;
-      e.preventDefault();
-      if (e.ctrlKey || e.metaKey) {
-        zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0025)));
-      } else {
-        const k = e.deltaMode === 1 ? 16 : 1;
-        const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX;
-        const dy = e.shiftKey && !e.deltaX ? 0 : e.deltaY;
-        panTo(live.current.x - dx * k, live.current.y - dy * k);
-      }
-    };
-    el.addEventListener('wheel', onWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onWheel);
-  }, [zoomAt, panTo]);
+  useEffect(() => listenWheel(engine, canvasRef.current), [engine]);
 
   // ---------- writes ----------
   const pushUndo = engine.undo.push;
@@ -1372,17 +1372,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   }, []);
 
   const fitAll = useCallback(() => {
-    const cs = S.current.cards;
-    const all = boundsOf(
-      Object.values(cs)
-        .filter((c) => !c.column_id || !cs[c.column_id])
-        .map(rectOf)
-    );
-    if (!all) return;
-    const el = canvasRef.current;
-    // Never closer than 100%: a board with one small card isn't blown up.
-    setView(fit(all, { w: el.clientWidth, h: el.clientHeight }, { pad: 60, minScale: DEFAULT_LIMITS.minScale, maxScale: 1 }));
-  }, []);
+    engine.setRects(rects.current, { replace: true }); // only here: it needs them for nothing else yet
+    engine.fit();
+  }, [engine]);
 
   // Move cards to another board, below everything on it (land.js). back: their patches for undo, with the
   // place and column they come from. widths: their own widths (id -> { w }), when they are drawn at another one.
@@ -1697,7 +1689,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         touchDownRef.current(e);
         return;
       }
-      const v = live.current;
+      const v = viewNow();
       let g = null;
       // Right button (or Ctrl+click on a Mac): pan when dragged, context menu when released in place.
       const menuButton = e.button === 2 || (IS_MAC && e.button === 0 && e.ctrlKey);
@@ -1713,8 +1705,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         e.preventDefault();
         const handle = t.closest('[data-handle]').dataset.handle;
         if (handle === 'resize') {
-          if (engine.getState().resizing.size) return; // another finger is pulling one: the engine knows only that card
-          engine.setElements([{ id, type: c.type, x: c.x, y: c.y, w: c.w || DEFAULT_W[c.type], h: null, z: c.z ?? 0, parent: null, order: null }]);
+          if (engine.getState().resizing.size) return; // another finger is pulling one
           stopResize.current = sendPointer(engine, e);
           return;
         }
@@ -1772,7 +1763,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       }
       return;
     }
-    const s = live.current.s;
+    const s = viewNow().s;
     const p = toWorld(ev.clientX, ev.clientY);
     els.forEach((el, i) => {
       const id = el.dataset.cardId;
@@ -1825,7 +1816,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const beginRef = useRef(null);
   beginRef.current = (g0, pointerId) => {
     // A card that can't be moved: dragging it moves the board instead.
-    if (g0.type === 'maybe-drag' && !canMove(g0.ids)) g0 = { type: 'pan', sx: g0.sx, sy: g0.sy, vx: live.current.x, vy: live.current.y };
+    if (g0.type === 'maybe-drag' && !canMove(g0.ids)) g0 = { type: 'pan', sx: g0.sx, sy: g0.sy, vx: viewNow().x, vy: viewNow().y };
     gesture.current = g0;
     canvasRef.current?.classList.add('gesturing'); // lets drags pass over playing videos
       const move = (ev) => {
@@ -1833,9 +1824,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         pointer.current = { x: ev.clientX, y: ev.clientY };
         const g = gesture.current;
         if (!g) return;
-        const s = live.current.s;
+        const s = viewNow().s;
         if (g.type === 'pan') {
-          panTo(g.vx + ev.clientX - g.sx, g.vy + ev.clientY - g.sy);
+          engine.panTo(g.vx + ev.clientX - g.sx, g.vy + ev.clientY - g.sy);
         } else if (g.type === 'arrow') {
           setTempArrow({ from: g.from, ...toWorld(ev.clientX, ev.clientY) });
         } else if (g.type === 'box') {
@@ -1912,7 +1903,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         const g = gesture.current;
         gesture.current = null;
         if (!g) return;
-        if (g.type === 'pan') endPan();
+        if (g.type === 'pan') engine.endPan();
         if (ev.type === 'pointercancel' && g.type === 'tool') {
           setGhost(null);
           setHint(null);
@@ -1994,7 +1985,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       clearTimeout(cur?.timer);
       if (cur?.el) liftCard(cur.el, null);
       const [a, b] = [...touches.current.values()];
-      touchG.current = { type: 'pinch', d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, m0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, v0: live.current };
+      touchG.current = { type: 'pinch', d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, m0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, v0: viewNow() };
       return;
     }
     const t = e.target;
@@ -2058,7 +2049,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
         const r = canvasRef.current.getBoundingClientRect();
         const inside = (p) => ({ x: p.x - r.left, y: p.y - r.top });
-        setView(pinch({ view: g.v0, fingers: { middle: inside(g.m0), apart: g.d0 } }, { middle: inside(m), apart: d }, DEFAULT_LIMITS));
+        engine.setView(pinch({ view: g.v0, fingers: { middle: inside(g.m0), apart: g.d0 } }, { middle: inside(m), apart: d }, DEFAULT_LIMITS));
         return;
       }
       if (e.pointerId !== g.id) return;
@@ -2067,13 +2058,13 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         if (!g.fired && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) > 8) {
           clearTimeout(g.timer);
           if (g.el) liftCard(g.el, null);
-          const v = live.current;
+          const v = viewNow();
           touchG.current = { type: 'pan', id: g.id, sx: g.sx, sy: g.sy, vx: v.x, vy: v.y };
-          panTo(v.x + e.clientX - g.sx, v.y + e.clientY - g.sy);
+          engine.panTo(v.x + e.clientX - g.sx, v.y + e.clientY - g.sy);
         }
         return;
       }
-      if (g.type === 'pan') panTo(g.vx + e.clientX - g.sx, g.vy + e.clientY - g.sy);
+      if (g.type === 'pan') engine.panTo(g.vx + e.clientX - g.sx, g.vy + e.clientY - g.sy);
     };
     const up = (e) => {
       if (e.pointerType !== 'touch' || !touches.current.has(e.pointerId)) return;
@@ -2084,7 +2075,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         const rest = [...touches.current.entries()];
         if (rest.length === 1) {
           const [id, p] = rest[0];
-          const v = live.current;
+          const v = viewNow();
           touchG.current = { type: 'pan', id, sx: p.x, sy: p.y, vx: v.x, vy: v.y };
         } else if (!rest.length) touchG.current = null;
         return;
@@ -2093,7 +2084,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       clearTimeout(g.timer);
       if (g.el) liftCard(g.el, null);
       touchG.current = null;
-      if (g.type === 'pan') endPan();
+      if (g.type === 'pan') engine.endPan();
       if (g.handedOff || g.fired || g.type === 'pan' || e.type === 'pointercancel') return;
       if (g.type === 'hold-card') {
         const now = Date.now();
@@ -2230,9 +2221,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       } else if (e.key === 'Enter' && sel.size === 1) {
         e.preventDefault();
         startEdit([...sel][0]);
-      } else if (!mod && (e.key === '+' || e.key === '=')) zoomCenter(1.25);
-      else if (!mod && (e.key === '-' || e.key === '_')) zoomCenter(0.8);
-      else if (!mod && e.key === '0') zoomCenter(1 / live.current.s);
+      } else if (!mod && (e.key === '+' || e.key === '=')) engine.zoomBy(1.25);
+      else if (!mod && (e.key === '-' || e.key === '_')) engine.zoomBy(0.8);
+      else if (!mod && e.key === '0') engine.zoomBy(1 / viewNow().s);
       else if (!mod && e.shiftKey && e.code === 'Digit1') {
         e.preventDefault();
         fitAll();
@@ -2296,7 +2287,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       window.removeEventListener('copy', copyOrCut);
       window.removeEventListener('cut', copyOrCut);
     };
-  }, [lightbox, reader, player, undo, duplicate, deleteArrow, deleteCards, startEdit, zoomCenter, fitAll, selectAll, copySelection, pasteClip, pointerWorld, addImages, addLink, addText]);
+  }, [lightbox, reader, player, undo, duplicate, deleteArrow, deleteCards, startEdit, engine, fitAll, selectAll, copySelection, pasteClip, pointerWorld, addImages, addLink, addText]);
 
   const onDragOver = (e) => {
     const types = [...e.dataTransfer.types];
@@ -2757,7 +2748,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     );
   }
 
-  const dotScale = dotsAt(view).scale;
+  const dotScale = dotsAt(view, GRID).scale;
   // Size of the layer and of a dot, in steps, so a zoom redraws it only when it passes a doubling. The layer
   // covers the screen at the smallest scale of each step; zoomed in, the dots are drawn smaller to look the same.
   const dotStep = dotScale < 1 ? 0.7 : 2 ** Math.floor(Math.log2(dotScale));
@@ -2931,13 +2922,13 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         {ctx && <ContextMenu x={ctx.x} y={ctx.y} items={menuItems(ctx)} onClose={closeMenu} />}
 
         <div className="zoom-ctl">
-          <button className="icon-btn" onClick={() => zoomCenter(0.8)} data-tip="Zoom out (−)" aria-label="Zoom out">
+          <button className="icon-btn" onClick={() => engine.zoomBy(0.8)} data-tip="Zoom out (−)" aria-label="Zoom out">
             <Icon name="minus" size={16} />
           </button>
-          <button className="zoom-pct" onClick={() => zoomCenter(1 / view.s)} data-tip="Reset to 100% (0)">
+          <button className="zoom-pct" onClick={() => engine.zoomBy(1 / view.s)} data-tip="Reset to 100% (0)">
             {Math.round(view.s * 100)}%
           </button>
-          <button className="icon-btn" onClick={() => zoomCenter(1.25)} data-tip="Zoom in (+)" aria-label="Zoom in">
+          <button className="icon-btn" onClick={() => engine.zoomBy(1.25)} data-tip="Zoom in (+)" aria-label="Zoom in">
             <Icon name="plus" size={16} />
           </button>
           <span className="zoom-sep" />

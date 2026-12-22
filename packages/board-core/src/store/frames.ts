@@ -6,8 +6,9 @@ export function createFrames(initial: Transient) {
   const listeners = new Set<(t: Transient) => void>();
   return {
     get: () => transient,
-    set(next: Transient) {
-      if (next === transient) return;
+    set(change: Partial<Transient>) {
+      const next = { ...transient, ...change };
+      if (next.view === transient.view && next.resize === transient.resize) return;
       transient = next;
       for (const fn of [...listeners]) fn(next);
     },

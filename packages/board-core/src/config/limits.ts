@@ -13,6 +13,14 @@ export const DEFAULT_LIMITS: Readonly<Limits> = Object.freeze({
   minWidth: 120,
 });
 
+/** "Fit all". */
+export const FIT = Object.freeze({
+  /** Screen px kept free on every side: the toolbar and the zoom buttons don't cover a card. */
+  pad: 60,
+  /** Never closer than 100%: a board with one small card isn't blown up. */
+  maxScale: 1,
+});
+
 /** The app's limits over the defaults. Throws on numbers that can't work, where they are set. */
 export function limitsFrom(own: Partial<Limits> = {}): Limits {
   const given = Object.fromEntries(Object.entries(own).filter(([, v]) => v !== undefined));

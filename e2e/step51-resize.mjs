@@ -140,6 +140,20 @@ await frames();
 check(near((await box(labelled)).width, 350) && (await saved(labelled)) === 700, 'a width changed elsewhere during a cancelled pull stays', String((await box(labelled)).width));
 await page.mouse.up();
 
+// Another device deletes the card while it is held: letting go saves nothing.
+const [gone] = (await api('POST', '/api/boards/root/cards', { cards: [{ type: 'note', x: 1500, y: 80, w: 240, data: { html: 'Gone soon' } }] })).cards;
+await page.waitForSelector(`[data-card-id="${gone.id}"]`);
+patches.length = 0;
+at = await grab(gone);
+await pull(at, 40);
+await api('POST', '/api/cards/delete', { ids: [gone.id] });
+await page.waitForSelector(`[data-card-id="${gone.id}"]`, { state: 'detached', timeout: 3000 }).catch(() => {});
+const left = await page.locator(`[data-card-id="${gone.id}"]`).count();
+await page.mouse.move(at.x + 60, at.y);
+await page.mouse.up();
+await sleep(300);
+check(left === 0 && patches.length === 0, 'a card deleted elsewhere while it is held is not saved again', JSON.stringify({ left, patches }));
+
 // Touch: one finger holds a handle while another picks up and moves a second card. Whichever lifts first,
 // both changes are kept.
 const phone = await login(browser, { width: 1000, height: 800 }, { hasTouch: true });

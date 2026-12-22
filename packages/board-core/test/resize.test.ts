@@ -5,7 +5,7 @@ const el = (id: string, more: Partial<BoardElement> = {}): BoardElement => ({ id
 const at = (clientX: number, more: Partial<PointerInput> = {}): PointerInput => ({ pointerId: 1, pointerType: 'mouse', clientX, clientY: 0, button: 0, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, time: 0, ...more });
 
 function setup(policy?: BoardPolicy, hit: Hit = { kind: 'handle', id: 'a', handle: 'resize' }) {
-  const board = createBoard({ host: { hitAt: () => hit }, policy, elements: [el('a'), el('b', { w: 400 }), el('col', { type: 'column' }), el('kid', { parent: 'col' })] });
+  const board = createBoard({ host: { hitAt: () => hit, canvasRect: () => ({ x: 0, y: 0, w: 1000, h: 800 }) }, policy, elements: [el('a'), el('b', { w: 400 }), el('col', { type: 'column' }), el('kid', { parent: 'col' })] });
   const commits: BoardEvents['commit'][] = [];
   const frames: Transient[] = [];
   board.on('commit', (c) => commits.push(c));
@@ -37,7 +37,7 @@ test('pulling the handle: live widths outside the state, one commit at the end',
   expect(commits).toEqual([{ kind: 'resize', patches: [{ id: 'a', w: 300 }], before: [{ id: 'a', w: 240 }] }]);
   expect([w('a'), told]).toEqual([300, 1]);
   expect(board.getState().resizing.size).toBe(0);
-  expect(frames.at(-1)).toEqual({ resize: null });
+  expect(frames.at(-1)!.resize).toBeNull();
   board.pointerMove(at(500, { button: -1 }));
   expect(live()).toEqual({});
 });
@@ -103,7 +103,7 @@ test('cancel and destroy put everything back', () => {
     if (stop === 'destroy') board.destroy();
     else board.pointerCancel(at(40));
     expect([w('a'), commits.length, board.getState().resizing.size]).toEqual([240, 0, 0]);
-    expect(frames.at(-1)).toEqual({ resize: null });
+    expect(frames.at(-1)!.resize).toBeNull();
   }
 });
 

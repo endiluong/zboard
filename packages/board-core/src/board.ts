@@ -1,30 +1,32 @@
 import { DEFAULT_UNDO_LIMIT, limitsFrom } from './config/index.ts';
 import { keptIds, keptRects, mergedRects, patched, replaced, selected, withoutIds } from './store/collections.ts';
-import { createRouter, NOTHING } from './input/router.ts';
+import { createRouter } from './input/router.ts';
 import { createFrames } from './store/frames.ts';
 import { createStore } from './store/store.ts';
 import { createUndo } from './store/undo.ts';
-import type { Board, BoardElement, BoardOptions, View } from './types.ts';
-import { clampScale } from './viewport/index.ts';
+import type { Board, BoardElement, BoardOptions, BoardState, View } from './types.ts';
+import { createViewport, validView } from './viewport/index.ts';
 
 const START: View = { x: 0, y: 0, s: 1 };
 const EMPTY: ReadonlySet<string> = new Set();
+
+/** The elements that aren't inside another one. */
+const topLevel = (elements: BoardState['elements']) => [...elements.values()].filter((el) => !(el.parent && elements.has(el.parent)));
 
 /** One board. Make a new one per board id, so undo and selection never carry over to another board. */
 export function createBoard(options: BoardOptions = {}): Board {
   const limits = limitsFrom(options.limits);
   const undo = createUndo(options.undoLimit ?? DEFAULT_UNDO_LIMIT);
-  // A view that isn't made of numbers would lose the board for good: the old one stays.
-  const within = ({ x, y, s }: View, old: View): View => ([x, y, s].every(Number.isFinite) ? { x, y, s: clampScale(s, limits) } : old);
 
   const store = createStore({
     elements: replaced(new Map(), options.elements ?? []),
     rects: new Map(),
-    view: within(options.view ?? START, START),
+    view: validView(options.view ?? START, START, limits),
     selection: EMPTY,
     resizing: EMPTY,
   });
-  const frames = createFrames(NOTHING);
+  const frames = createFrames({ view: store.get().view, resize: null });
+  const viewport = createViewport({ store, frames, limits, host: options.host });
   const input = createRouter({ store, limits, policy: options.policy ?? {}, host: options.host, show: frames.set });
 
   // Rects and selection only ever name elements the board has.
@@ -52,11 +54,18 @@ export function createBoard(options: BoardOptions = {}): Board {
       const { rects, elements } = store.get();
       store.update({ rects: mergedRects(rects, found, elements, replace) });
     },
-    setView(view) {
-      const old = store.get().view;
-      const next = within(view, old);
-      if (next.x !== old.x || next.y !== old.y || next.s !== old.s) store.update({ view: next });
+    setView: viewport.set,
+    panTo: viewport.panTo,
+    endPan: viewport.endPan,
+    zoomAt: viewport.zoomAt,
+    zoomBy: viewport.zoomBy,
+    fit(ids, pad) {
+      const { elements } = store.get();
+      viewport.fit(ids ? ids.flatMap((id) => elements.get(id) ?? []) : topLevel(elements), pad);
     },
+    toWorld: viewport.toWorld,
+    wheel: viewport.wheel,
+    isBusy: () => store.get().resizing.size > 0 || viewport.isPanning(),
 
     select(ids, mode = 'replace') {
       const { selection, elements } = store.get();
@@ -64,14 +73,14 @@ export function createBoard(options: BoardOptions = {}): Board {
     },
     selectAll() {
       const { selection, elements } = store.get();
-      const top = [...elements.values()].filter((el) => !(el.parent && elements.has(el.parent)));
-      store.update({ selection: selected(selection, top.map((el) => el.id), 'replace', elements) });
+      store.update({ selection: selected(selection, topLevel(elements).map((el) => el.id), 'replace', elements) });
     },
     clearSelection: () => store.get().selection.size && store.update({ selection: EMPTY }),
 
     undo,
     destroy() {
       input.cancel();
+      viewport.stop();
       store.clear();
       frames.clear();
       undo.clear();

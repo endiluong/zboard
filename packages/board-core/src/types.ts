@@ -56,6 +56,8 @@ export interface BoardState {
 
 /** What changes on every pointer move, outside the state so nothing has to render for it. */
 export interface Transient {
+  /** The view on the screen now. `state.view` follows when a pan ends. */
+  readonly view: View;
   /** The widths being pulled, or null. */
   readonly resize: { readonly sizes: ReadonlyMap<string, { w: number }> } | null;
 }
@@ -78,12 +80,33 @@ export interface PointerInput {
   target?: unknown;
 }
 
+export interface WheelInput {
+  clientX: number;
+  clientY: number;
+  deltaX: number;
+  deltaY: number;
+  /** As in the browser: 0 counts in px, 1 in lines, 2 in pages. */
+  deltaMode: number;
+  shiftKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  target?: unknown;
+}
+
 /** What a press is on. */
 export type Hit = { kind: 'element'; id: string } | { kind: 'handle'; id: string; handle: 'resize' | 'move' | 'connect' } | { kind: 'empty' } | { kind: 'ui' };
 
 /** What only the one who draws the board can answer. */
 export interface BoardHost {
   hitAt(e: PointerInput): Hit;
+  /** The canvas' place and size on the page, in screen px. */
+  canvasRect(): Rect;
+  /** true: the wheel scrolls what is under it (a long text), not the board. */
+  wheelScrollsContent?(e: WheelInput): boolean;
+  /** true: this step of a pan must reach the state at once, because something is rendered from it. */
+  panNeedsState?(view: View): boolean;
+  /** For an element that was never drawn, so never measured. */
+  estimateSize?(el: BoardElement): { w: number; h: number };
 }
 
 /** What the user may do. Without an answer everything is allowed; roles stay in the app. */
@@ -134,8 +157,23 @@ export interface Board {
   removeElements(ids: readonly string[]): void;
   /** Adds measured boxes to the known ones; with replace, forgets the others. */
   setRects(rects: ReadonlyMap<string, Rect>, opts?: { replace?: boolean }): void;
-  /** The scale is kept within the limits. */
+  /** Jumps there. The scale is kept within the limits. */
   setView(view: View): void;
+  /** One step of a pan: the board moves, and the state follows when the pan is over. */
+  panTo(x: number, y: number): void;
+  endPan(): void;
+  /** The world point under the pointer stays there. */
+  zoomAt(clientX: number, clientY: number, factor: number): void;
+  /** Around the middle of the canvas. */
+  zoomBy(factor: number): void;
+  /** Shows these elements, or every element that isn't inside another one. pad: screen px kept free around them. */
+  fit(ids?: readonly string[], pad?: number): void;
+  /** The world point at a place on the page. */
+  toWorld(clientX: number, clientY: number): Point;
+  /** Pans, or zooms with Ctrl or Cmd. true: handled, so the page must not scroll. */
+  wheel(e: WheelInput): boolean;
+  /** Whether something is being moved now: a bad moment for heavy work. */
+  isBusy(): boolean;
 
   select(ids: Iterable<string>, mode?: SelectMode): void;
   /** Every element that isn't inside another one. */
