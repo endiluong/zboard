@@ -37,3 +37,4 @@ Preconditions: app started with `zv-app.sh`, logged in, `.canvas` visible.
 - same, with `step46-move-to-board.mjs` (Move to board: window, landing, undo, roles, phone)
 - same, with `step19.mjs` (Back through the board tree)
 - same, with `step35-stacking.mjs` (stacking) and `step28-handles-on-top.mjs` (touch handles)
+- same, with `step49-lockdown.mjs` (mouse, wheel and touch input on the canvas: middle/right/Space pans, Ctrl and Cmd clicks on a faked Windows and Mac, wheel in notes and the reader, column drags, pinch then one finger). Run it on any change that touches pointer, wheel or touch handling in `web/src/Board.jsx`

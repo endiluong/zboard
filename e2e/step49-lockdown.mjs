@@ -47,13 +47,30 @@ const fmt = (v) => `${v.x},${v.y}@${v.s}`;
 const moved = (v0, v1, dx, dy) => Math.abs(v1.x - v0.x - dx) < 2 && Math.abs(v1.y - v0.y - dy) < 2 && v1.s === v0.s;
 const menuOpen = async (page) => (await page.locator('.ctx-menu').count()) === 1;
 const selected = async (page, id) => (await page.locator(`[data-card-id="${id}"]`).getAttribute('class')).includes('selected');
-// A press, a drag of (dx, dy) in small steps, and a release, with any mouse button.
+// A press, a drag of (dx, dy) in small steps, and a release, with any mouse button. Returns how many
+// selection boxes were drawn while the button was still down: releasing always clears the box (the 'box'
+// branch of up() calls setBox(null)), so counting after the release would prove nothing.
 async function dragWith(page, from, dx, dy, button = 'left') {
   await page.mouse.move(from.x, from.y);
   await page.mouse.down({ button });
   for (let i = 1; i <= 10; i++) await page.mouse.move(from.x + (dx * i) / 10, from.y + (dy * i) / 10);
+  await sleep(50);
+  const boxes = await page.locator('.box-select').count();
   await page.mouse.up({ button });
   await sleep(250);
+  return boxes;
+}
+// Log in in a fresh context whose navigator.platform is faked before the app's code runs, because IS_MAC
+// is read once at load (Board.jsx:52). Both sections set it, so the result does not depend on the host.
+async function loginAs(platform, userAgent) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, userAgent });
+  await context.addInitScript((p) => Object.defineProperty(Navigator.prototype, 'platform', { get: () => p }), platform);
+  const page = await context.newPage();
+  await page.goto(BASE + '/');
+  await page.fill('input[type=password]', PASSWORD);
+  await page.click('button[type=submit]');
+  await page.waitForSelector('.canvas');
+  return { context, page };
 }
 async function open(page) {
   page.on('pageerror', (e) => errors.push(e.message));
@@ -71,19 +88,23 @@ async function reset(page) {
   await sleep(200);
 }
 
-// ---------------------------------------------------------------- mouse, not a Mac
+// ---------------------------------------------------------------- mouse, not a Mac (faked Windows)
 {
-  const { page, context } = await login(browser, { width: 1440, height: 900 });
+  const { page, context } = await loginAs('Win32', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36');
+  // A link card opens with window.open(url, '_blank'), which leaves this page's URL alone: watch for new tabs.
+  const newPages = [];
+  context.on('page', (p) => newPages.push(p.url()));
   await open(page);
+  check((await page.evaluate(() => navigator.platform)) === 'Win32', 'not a Mac: the page sees Windows');
   const canvas = await page.locator('.canvas').boundingBox();
   const empty = { x: canvas.x + canvas.width - 200, y: canvas.y + canvas.height - 150 };
 
   // Middle button pans from anywhere, before any card or button is looked at (Board.jsx:1681-1684).
   let v0 = await view(page);
-  await dragWith(page, empty, -80, -40, 'middle');
+  const midBoxes = await dragWith(page, empty, -80, -40, 'middle');
   let v1 = await view(page);
   check(moved(v0, v1, -80, -40), 'middle-drag on empty space pans the board', `${fmt(v0)} → ${fmt(v1)}`);
-  check(!(await menuOpen(page)) && !(await page.locator('.box-select').count()), 'and opens no menu, draws no selection box');
+  check(!(await menuOpen(page)) && midBoxes === 0, 'and opens no menu, draws no selection box while dragging', `boxes ${midBoxes}`);
   const ab0 = await box(page, a.id);
   v0 = await view(page);
   await dragWith(page, mid(ab0), 60, 30, 'middle');
@@ -104,7 +125,7 @@ async function reset(page) {
   await dragWith(page, mid(await box(page, link.id)), -50, 40, 'right');
   v1 = await view(page);
   check(moved(v0, v1, -50, 40), 'right-drag starting on a link card pans', `${fmt(v0)} → ${fmt(v1)}`);
-  check(!(await menuOpen(page)) && (await server())[link.id].x === 520 && page.url().includes(board), 'and opens no menu, moves no card, follows no link');
+  check(!(await menuOpen(page)) && (await server())[link.id].x === 520 && page.url().includes(board) && !newPages.length, 'and opens no menu, moves no card, follows no link', newPages.join(','));
   // A right-click in place on that link card still opens its card menu (Board.jsx:1899-1900).
   await page.mouse.click(mid(await box(page, link.id)).x, mid(await box(page, link.id)).y, { button: 'right' });
   await sleep(250);
@@ -198,8 +219,8 @@ async function reset(page) {
   v1 = await view(page);
   check(Math.abs(v1.y - (v0.y - 120)) < 2 && v1.s === v0.s, 'the wheel over a note that is not being edited pans the board', `${fmt(v0)} → ${fmt(v1)}`);
 
-  // Dragging a column takes the cards in it along (Board.jsx:1836); a card dragged out of a column alone
-  // is lifted out where it is drawn (1846-1848) and lands where it is dropped.
+  // Dragging a column takes the cards in it along: they are drawn inside the column, so they ride with it.
+  // A card dragged out of a column alone is lifted out where it is drawn (1846-1848) and lands where it is dropped.
   await reset(page);
   const head = mid(await card(page, col.id).locator('.col-head').boundingBox());
   const kb0 = await box(page, k1.id);
@@ -210,6 +231,22 @@ async function reset(page) {
   let s = await server();
   check(Math.abs(kb1.x - kb0.x - 120) < 2 && Math.abs(kb1.y - kb0.y - 60) < 2, 'dragging a column moves the cards in it along');
   check(s[k1.id].column_id === col.id && s[k2.id].column_id === col.id && Math.abs(s[col.id].x - (380 + 120 / sc)) < 2, 'they stay in the column, and the column is saved at its new place', JSON.stringify({ x: s[col.id].x, sc }));
+  // A column dragged together with one of its own cards: the card is dropped from the drag list, because
+  // its column is being dragged too (Board.jsx:1836), so it stays in the column instead of being lifted out.
+  await reset(page);
+  await card(page, col.id).locator('.col-head').click({ position: { x: 10, y: 8 } });
+  await card(page, k1.id).click({ position: { x: 20, y: 10 }, modifiers: ['Shift'] });
+  await sleep(150);
+  check((await selected(page, col.id)) && (await selected(page, k1.id)), 'a column and one of its cards can be selected together');
+  const colX0 = (await server())[col.id].x;
+  const kc0 = await box(page, k1.id);
+  const sc2 = (await view(page)).s;
+  await dragWith(page, mid(await card(page, col.id).locator('.col-head').boundingBox()), -60, 40);
+  await sleep(400);
+  const kc1 = await box(page, k1.id);
+  s = await server();
+  check(s[k1.id].column_id === col.id && (await card(page, col.id).locator(`[data-card-id="${k1.id}"]`).count()) === 1 && s[k1.id].sort === 1, 'dragging a column with one of its cards selected keeps that card in the column, in its place', JSON.stringify({ column_id: s[k1.id].column_id, sort: s[k1.id].sort }));
+  check(Math.abs(kc1.x - kc0.x + 60) < 2 && Math.abs(kc1.y - kc0.y - 40) < 2 && Math.abs(s[col.id].x - (colX0 - 60 / sc2)) < 2, 'and the card moves once, with the column', JSON.stringify({ kc0, kc1 }));
   await reset(page);
   const kd0 = await box(page, k2.id);
   const sd = (await view(page)).s;
@@ -237,17 +274,7 @@ async function reset(page) {
 
 // ---------------------------------------------------------------- mouse on a Mac (faked platform)
 {
-  // IS_MAC is read once at load (Board.jsx:52), so the platform is faked before the app's code runs.
-  const context = await browser.newContext({
-    viewport: { width: 1440, height: 900 },
-    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
-  });
-  await context.addInitScript(() => Object.defineProperty(Navigator.prototype, 'platform', { get: () => 'MacIntel' }));
-  const page = await context.newPage();
-  await page.goto(BASE + '/');
-  await page.fill('input[type=password]', PASSWORD);
-  await page.click('button[type=submit]');
-  await page.waitForSelector('.canvas');
+  const { page, context } = await loginAs('MacIntel', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36');
   await open(page);
   check((await page.evaluate(() => navigator.platform)) === 'MacIntel', 'Mac: the page sees a Mac');
   const canvas = await page.locator('.canvas').boundingBox();
@@ -260,7 +287,6 @@ async function reset(page) {
   await sleep(300);
   const items = await page.locator('.ctx-menu .ctx-label').allTextContents();
   check(items.includes('Select all') && items.includes('Note') && !items.includes('Copy'), 'Mac: Ctrl+click on empty board opens the add menu', items.join(','));
-  check(!(await page.locator('.box-select').count()), 'Mac: and draws no selection box');
   await reset(page);
 
   // … on a card it opens that card's menu and selects only it, instead of adding it (Board.jsx:1574, 1681, 1713).
@@ -279,10 +305,11 @@ async function reset(page) {
   // Ctrl+drag pans like a right-drag, with no menu (Board.jsx:1681-1684, 1899).
   let v0 = await view(page);
   await page.keyboard.down('Control');
-  await dragWith(page, empty, -60, -30);
+  const macBoxes = await dragWith(page, empty, -60, -30);
   await page.keyboard.up('Control');
   let v1 = await view(page);
   check(moved(v0, v1, -60, -30) && !(await menuOpen(page)), 'Mac: Ctrl+drag pans without opening the menu', `${fmt(v0)} → ${fmt(v1)}`);
+  check(macBoxes === 0, 'Mac: and draws no selection box while dragging', `boxes ${macBoxes}`);
 
   // Cmd+click adds to the selection, as Ctrl+click does elsewhere (Board.jsx:1713).
   await card(page, b.id).click({ position: { x: 20, y: 10 } });
