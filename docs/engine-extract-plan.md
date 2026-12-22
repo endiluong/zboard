@@ -553,17 +553,20 @@ Swap or move a part: `{ ...layout, bottom: [], right: ['zoom'] }` or `parts.zoom
 The same tests on every device: a board with 10,000 items; pan, zoom, drag 100 items, resize 100
 items (SDK only, through the bench), and today's 1,000-image board.
 
-| Device | Screen | Frame budget | Target: 95% of frames under | Core work |
+**Owner's decision: 60 Hz on every device.** The same target for the PC, the iPad and the iPhone 13 Pro,
+even where the screen could run faster.
+
+| Device | Target rate | Frame budget | Target: 95% of frames under | Core work |
 | --- | --- | --- | --- | --- |
-| Owner's PC with a GPU | 60 Hz (or its own rate) | 16.7 ms | 16.7 ms | < 2 ms |
-| iPad | likely 120 Hz | 8.3 ms | 8.3 ms | < 1 ms |
-| iPhone 13 Pro | 120 Hz | 8.3 ms | 8.3 ms | < 1 ms |
+| Owner's PC with a GPU | 60 Hz | 16.7 ms | 16.7 ms | < 2 ms |
+| iPad | 60 Hz | 16.7 ms | 16.7 ms | < 2 ms |
+| iPhone 13 Pro | 60 Hz | 16.7 ms | 16.7 ms | < 2 ms |
 | Headless Chromium (agent-vm) | none | - | trend only | < 2 ms |
 
 Also: open time and fps at 1,000 images no worse than today's step7 (under 3 s to open).
 
-Safari may run animation frames at 60 Hz instead of 120 Hz on some pages and settings. The bench
-measures the real frame rate and uses that rate's budget, and says which one it used.
+The bench still measures and prints the real frame rate, but judges every device against 16.7 ms.
+Safari's default (animation frames near 60 Hz) is fine; no feature flag needs changing.
 
 **How the baselines are taken.** Agents can only measure headless Chromium on agent-vm, so its numbers
 are for trends between PRs, not for the targets. Real-device numbers come from the owner:
