@@ -1,0 +1,230 @@
+# Speed baseline
+
+Step 2 of the engine plan (`docs/engine-extract-plan.md` on `feat/engine-extract`, sections 5 and 7).
+How fast today's board is, measured the same way on every device, so later steps (3, 7, 10, 11) can
+be compared with it. Target (owner's decision, replacing section 5's 120 Hz goal for the iPad and
+iPhone): **60 Hz on every device** (PC, iPad, iPhone 13 Pro): 95% of frames under 16.7 ms, and our
+own code under 2 ms per frame (js95 below).
+
+## What the bench does
+
+The demo build has a bench mode: `?bench=1`. It needs no ZBoard server and touches no real data: the
+demo's server runs inside the browser (`web/demo/sw.js`) and keeps its data in that browser only.
+
+1. Seeds a board in the browser: `n` made-up notes and `images` generated pictures (drawn on a canvas,
+   one file each), on a grid. The board is kept, so the next run with the same sizes starts at once.
+2. Opens it in the real app in two timed parts. **Load board**: fetching the board from the demo
+   server (its database and the transfer), into the app's board cache. **Then first paint**: from
+   rendering the app to the first frame with cards, drawn from that cache, the way a board opens
+   when it was fetched before (Board still fetches it again in the background, as always). The
+   app's code is already loaded, so neither part is a cold start. If no card appears within about
+   15 s the run fails instead of reporting that time.
+3. Measures the screen's refresh rate from idle animation frames.
+4. Plays scripted input with synthetic events, one step per animation frame, and times every frame,
+   through the release and for 800 ms after it (the drop and its save, the pan's last render, the
+   zoom's settle and layer redraw):
+
+   | test | what | how long |
+   | --- | --- | --- |
+   | pan | wheel (trackpad-style) loop, 1500 × 900 px and back, at 100% | 3 s |
+   | zoom | Ctrl+wheel at the centre, 100% → 15% → 100% | 3 s |
+   | pinch | two touch pointers, 100% → 300% → 100% | 3 s |
+   | drag 1 | one note, a loop of 300 × 300 px and back | 2.5 s |
+   | drag 100 | a 10 × 10 block, box-selected at 50%, same loop | 2.5 s |
+   | resize | one note, +300 px wide, released there (so the release saves it) | 2.5 s |
+
+5. Shows one block of text: device, refresh rate, open time, memory (Chromium only), and per test:
+   frames, p50 / p95 / p99 / longest frame, % of frames over 16.7 ms (0.5 ms is allowed for timer
+   jitter), and **js50 / js95**: main-thread work per frame from the input up to React's commit.
+   The input is sent inside an animation frame, so this holds the event handlers, **the browser's own
+   rendering step for that frame** (style, layout, paint, which run before React's queued render),
+   React's render and commit, **and any style and layout the app forces there** (Board's `measure()`
+   reads element sizes in a layout effect, so drags and resizes include layout). Drawing what React
+   committed happens in the next frame and is not in it. The line **With no input** gives the same
+   numbers for idle frames: the part that is there with no board work at all. **endmax** is the
+   longest frame in the 800 ms after the release (those frames are not in the other columns). A **Checks** line says how far
+   each gesture really moved the board and how many cards the box selected. A test whose gesture did
+   too little (or a box that didn't select exactly 100 cards) is shown as **FAILED** instead of a row
+   of numbers, so a browser that ignored the synthetic input, or a change that broke a gesture, shows
+   up. **Copy results** copies it as plain text.
+
+The board ends as it started. Each drag ends where it began, and the release is sent one frame after
+the last move. The bench sends input inside an animation frame, and React renders each move in a task
+after it. Board's release handler saves the positions React last rendered, so a release sent in the
+same frame as the last move would save the move before it and leave the cards a few px off.
+The Checks line shows how far each drop landed from its start, and anything over 0.5 px fails the test.
+Dragged cards do come to the top of the stack. The resize is put back to its start width after the
+timed part, outside the numbers. Between tests, Escape clears the selection. A test fails if a card
+is still selected after it, or if the width couldn't be put back. A kept board is reused only while
+every card is still on its grid cell and at its seeded size. Otherwise (moved by hand or by an older
+version of the bench, or left wide by a run cut short during the resize) it is deleted and seeded again.
+On a board without a full 10 × 10 block of cards (under 100 cards, or 101 to 109) drag 100 is skipped
+with a note, and that is not a failure.
+
+Settings, in the address:
+
+| setting | default | |
+| --- | --- | --- |
+| `n` | 10000 | notes |
+| `images` | n / 10 | pictures (so 1000 for the default) |
+| `auto=0` | runs at once | wait for a **Start** tap instead |
+
+Code: `web/src/bench.js` (loaded on demand only with `?bench=1`, so the app doesn't grow),
+`e2e/bench.mjs` (the same page in headless Chromium).
+
+## How to run it
+
+### Get the bench build
+
+The demo goes to GitHub Pages only from `main`. Until then, build it and serve it from the PC (WSL):
+
+```bash
+cd ~/zboard
+git fetch origin && git checkout zoder/engine-2-bench    # or main-rework once merged
+(cd web && npm ci && node demo/build.mjs)                # builds web/dist-demo
+(cd e2e && npm install --no-save --no-package-lock)      # playwright-core, only for the headless run
+node e2e/bench.mjs serve                                 # serves it at http://localhost:4250/zboard/
+```
+
+- **PC:** open `http://localhost:4250/zboard/?bench=1` in Chrome or Edge (localhost counts as secure,
+  so the demo's service worker runs).
+- **iPad, iPhone:** the demo needs HTTPS (a service worker won't start on a plain `http://` LAN
+  address). Give the PC's server an HTTPS address in your tailnet, on its own port so nothing else
+  served there changes:
+
+  ```bash
+  "/mnt/c/Program Files/Tailscale/tailscale.exe" serve --bg --https=8443 4250
+  ```
+
+  then open `https://<the PC's tailnet name>:8443/zboard/?bench=1` on the device. Afterwards:
+  `"/mnt/c/Program Files/Tailscale/tailscale.exe" serve --https=8443 off`, and Ctrl+C the server.
+- Once this is on `main`, the Pages demo works too: `<pages address>/zboard/?bench=1`.
+
+### Each run
+
+- Close other tabs and apps. Plugged in, screen brightness normal, not hot.
+- iPhone / iPad: **Low Power Mode off** (it slows the processor). Leave Safari's settings as they are:
+  it runs pages at 60 Hz, which is the target.
+- Don't touch the screen while it runs (about 30 s; the first run of a size also seeds, which takes
+  longer: about 40 s for 10,000 + 1,000 in headless Chromium, likely a few minutes on a phone).
+- Sizes, in this order: `?bench=1&n=300`, `?bench=1&n=1000`, `?bench=1` (10,000 notes + 1,000 images).
+- **3 runs per size**, with **Run again** between them. The first run of a size seeds the board
+  (its block says "seeded"); don't count that one, so a size takes 4 runs the first time. Paste all
+  three: the number kept here is the median of each.
+- Tap **Copy results** and paste it below (or send it in chat).
+- To clear the bench data: ☰ → Start over. It empties the demo in that browser and leaves bench mode
+  (it drops `?bench=1` from the address), so it doesn't seed a new bench board straight away.
+
+### Headless Chromium (agents, CI)
+
+```bash
+(cd web && node demo/build.mjs)
+node e2e/bench.mjs n=1000 runs=3      # prints each run, then the median of each number
+```
+
+`e2e/lib.mjs` launches Edge by default. On Linux or WSL without Edge (how the numbers below were
+taken), use the playwright Chromium and the WSL preload, which adds `--disable-gpu` (without it
+headless Chromium in WSL fires no animation frames):
+
+```bash
+PW=$PWD/e2e/node_modules/playwright-core PW_CHANNEL=chromium \
+  node --require $PWD/.zeview/helpers/zv-pw-wsl.cjs e2e/bench.mjs n=1000 runs=3
+```
+
+It exits with code 1 if any run failed or any test is marked FAILED, names them at the end, and
+leaves failed runs out of the medians (the median block says how many). With an even number of runs
+the median is the mean of the two middle values. The median block ends with
+the Checks line (medians), how many cards each run selected for drag 100, and per run whether the board
+was seeded or reused and how far the drops landed from their start. "reused" on every run after the
+first means no run left a card moved on the demo server.
+
+`BENCH_PORT` (default 4250) and `DEMO_DIR` change where it serves from. One browser at a time.
+Headless Chromium has no real screen: its frames run on a 60 Hz timer and paint is cheap, so its
+numbers are **for trends between PRs only**, not for the targets. Its frame times sit at 16.7 ms until
+a frame's work passes the budget; js50 / js95 move first and are the numbers to compare.
+
+## Results
+
+### Headless Chromium on the agents' test machine (not a real device)
+
+Taken 2026-12-22 on the agents' test machine (4 cores, Linux), Chromium 159 headless shell, window 1200×800 @1x,
+with the Linux command above (`PW_CHANNEL=chromium`, the `zv-pw-wsl.cjs` preload) and `n=<n> runs=3`.
+Median of 3 runs for each number; the blocks are the script's output as printed. **Headless, not a real device:**
+frames run on a 60 Hz timer, so frame times mostly stay at 16.7 ms; compare js50 / js95 between PRs.
+
+```
+median of 3 runs: n=300, images=30, headless Chromium
+load board: 7 ms · then first paint: 38 ms
+with no input: js50 0.1, js95 0.1 ms
+test      frames    p50    p95    p99    max  >16.7   js50   js95  endmax
+pan          182   16.7   16.7   16.8   16.8   0.0%    0.8    2.3    16.8
+zoom         182   16.7   16.8   16.8   16.8   0.0%    1.8    3.8    16.8
+pinch        182   16.7   16.7   16.8   16.8   0.0%    0.7    1.2    16.7
+drag 1       152   16.7   16.8   16.8   16.8   0.0%    1.0    1.6    16.8
+drag 100     152   16.7   16.8   16.8   16.8   0.0%    4.6    6.9    16.8
+resize       152   16.7   16.8   16.8   16.8   0.0%    1.5    2.0    16.8
+Checks (median): pan 1500 px · zoom down to 15% · pinch up to 300% · drag 1 300 px · drag 100 500 px · resize +300 px (saved +300 px)
+Selected for drag 100, per run: 100, 100, 100
+Board per run: seeded, reused, reused · dropped from start (drag 1 / drag 100), per run: 0.0/0.0, 0.0/0.0, 0.0/0.0 px
+```
+
+```
+median of 3 runs: n=1000, images=100, headless Chromium
+load board: 16 ms · then first paint: 41 ms
+with no input: js50 0.1, js95 0.2 ms
+test      frames    p50    p95    p99    max  >16.7   js50   js95  endmax
+pan          182   16.7   16.7   16.8   16.8   0.0%    0.8    2.0    16.8
+zoom         180   16.7   16.7   16.8   50.0   0.6%    7.8   12.0    16.8
+pinch        182   16.7   16.7   16.8   16.8   0.0%    0.8    1.2    16.8
+drag 1       152   16.7   16.8   16.8   16.8   0.0%    1.4    2.0    16.8
+drag 100     152   16.7   16.7   16.8   16.8   0.0%    5.4    7.7    16.8
+resize       152   16.7   16.7   16.8   16.8   0.0%    1.9    2.2    16.8
+Checks (median): pan 1500 px · zoom down to 15% · pinch up to 300% · drag 1 300 px · drag 100 500 px · resize +300 px (saved +300 px)
+Selected for drag 100, per run: 100, 100, 100
+Board per run: seeded, reused, reused · dropped from start (drag 1 / drag 100), per run: 0.0/0.0, 0.0/0.0, 0.0/0.0 px
+```
+
+```
+median of 3 runs: n=10000, images=1000, headless Chromium
+load board: 138 ms · then first paint: 49 ms
+with no input: js50 0.0, js95 0.2 ms
+test      frames    p50    p95    p99    max  >16.7   js50   js95  endmax
+pan          182   16.7   16.7   16.8   16.8   0.0%    0.9    2.3    16.8
+zoom         179   16.7   16.8   16.8   66.6   0.6%    6.6   14.6    16.8
+pinch        182   16.7   16.8   16.8   16.8   0.0%    0.8    1.5    16.8
+drag 1       152   16.7   16.8   16.8   16.8   0.0%    5.0    5.7    16.8
+drag 100     152   16.7   16.7   16.8   16.8   0.0%    9.4   12.0    16.8
+resize       152   16.7   16.7   16.8   16.8   0.0%    5.5    6.0    16.8
+Checks (median): pan 1500 px · zoom down to 15% · pinch up to 300% · drag 1 300 px · drag 100 500 px · resize +300 px (saved +300 px)
+Selected for drag 100, per run: 100, 100, 100
+Board per run: seeded, reused, reused · dropped from start (drag 1 / drag 100), per run: 0.0/0.0, 0.0/0.0, 0.0/0.0 px
+```
+
+Seeding (first run only): 0.6 s for n=300, 2.2 s for n=1000, 36 s for n=10000. Every run in these
+blocks passed every gesture check. Before the release was moved a frame later, drag 100 sometimes
+selected 109 or 110 cards: each drop saved the move before the last, so cards drifted on the kept
+board until the box caught an 11th column. With the release put back in the last move's frame for
+a test (n=1000, 3 runs), drag 1 dropped its card 13 px off and drag 100 selected 110 cards. With the
+fix, 5 runs each at n=300, 1000 and 10000 selected 100 every time and dropped every card at its start
+(0.0 px). Against the 2 ms target, js95 is over it in
+zoom and drag 100 at every size, and in pan and resize in some sizes (headless numbers, so trends only).
+The end of each gesture (endmax), now including the resize's save, stays at one frame (16.7–16.8 ms)
+in every block.
+
+### Owner's PC
+
+```
+(paste: n=300, n=1000, n=10000, browser name and version, screen refresh rate)
+```
+
+### iPad
+
+```
+(paste: n=300, n=1000, n=10000; iPadOS version)
+```
+
+### iPhone 13 Pro
+
+```
+(paste: n=300, n=1000, n=10000; iOS version)
+```

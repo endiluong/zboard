@@ -14,6 +14,14 @@ export async function resetDemo() {
       setTimeout(resolve, 3000);
     });
   }
+  // In bench mode (?bench=1, bench.js) a plain reload would seed and run the bench again at once, so
+  // leave bench mode too: Start over then really ends with an empty demo.
+  const u = new URL(location.href);
+  if (u.searchParams.has('bench')) {
+    for (const k of ['bench', 'n', 'images', 'auto']) u.searchParams.delete(k);
+    location.replace(u.pathname + u.search);
+    return;
+  }
   location.hash = '';
   location.reload();
 }

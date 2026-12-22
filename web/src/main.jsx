@@ -18,8 +18,10 @@ if (DEMO) {
     }
   };
   root.render(<div className="splash">ZBoard</div>);
+  // ?bench=1: the speed bench (bench.js), loaded only then.
+  const bench = /[?&]bench=1\b/.test(location.search);
   boot()
-    .then(() => root.render(<App />))
+    .then(() => (bench ? import('./bench.js').then((m) => m.runBench(root)) : root.render(<App />)))
     .catch(() => {
       bootDone();
       root.render(
