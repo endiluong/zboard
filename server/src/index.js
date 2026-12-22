@@ -301,6 +301,10 @@ const miniPath = (id) => path.join(DIRS.minis, id + '.webp');
 const microPath = (id) => path.join(DIRS.minis, id + '-96.webp');
 const originalPath = (f) => path.join(DIRS.files, f.id + f.ext);
 const displayPath = (f) => path.join(DIRS.files, f.id + (f.display_ext || f.ext));
+// Send a file the server itself named (a folder from DIRS and a name built from a checked id). Given
+// as root + name, send() looks for dot segments and "..", only in the name: the folders above may be
+// anywhere, also under a dot folder such as ~/.local/share (a full path there would always 404).
+const sendOwnFile = (res, file, opts = {}) => res.sendFile(path.basename(file), { ...opts, root: path.dirname(file) });
 
 const IMAGE_EXTS = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif'];
 
@@ -542,7 +546,7 @@ app.get('/files/:id', (req, res) => {
   const f = fileOr404(req.params.id);
   const original = req.query.original === '1' || !f.display_ext;
   res.type(original ? f.ext : f.display_ext);
-  res.sendFile(original ? originalPath(f) : displayPath(f), {
+  sendOwnFile(res, original ? originalPath(f) : displayPath(f), {
     headers: {
       ...IMMUTABLE,
       'Content-Security-Policy': 'sandbox',
@@ -554,7 +558,7 @@ app.get('/files/:id', (req, res) => {
 app.get('/files/:id/thumb', (req, res) => {
   const f = fileOr404(req.params.id);
   if (!fs.existsSync(thumbPath(f.id))) throw new HttpError(404, 'No thumbnail for this file');
-  res.sendFile(thumbPath(f.id), { headers: IMMUTABLE });
+  sendOwnFile(res, thumbPath(f.id), { headers: IMMUTABLE });
 });
 
 // A PDF's or video's preview: the browser draws the first page (pdf.js) or a frame (a <video>) and
@@ -608,7 +612,7 @@ function smallCopy(name, px, quality, pathOf) {
       }
       await sizeJobs.get(key);
     }
-    res.sendFile(out, { headers: IMMUTABLE });
+    sendOwnFile(res, out, { headers: IMMUTABLE });
   });
 }
 smallCopy('mini', 256, 70, miniPath);
@@ -909,7 +913,7 @@ if (fs.existsSync(path.join(WEB_DIST, 'index.html'))) {
       },
     })
   );
-  app.get(/^\/(?!api\/|files\/).*/, (req, res) => res.sendFile(path.join(WEB_DIST, 'index.html'), { headers: { 'Cache-Control': 'no-cache' } }));
+  app.get(/^\/(?!api\/|files\/).*/, (req, res) => sendOwnFile(res, path.join(WEB_DIST, 'index.html'), { headers: { 'Cache-Control': 'no-cache' } }));
 } else {
   console.log('web/dist not found: serving the API only (run "npm run build" in web/ and restart).');
 }
