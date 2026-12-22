@@ -99,6 +99,46 @@ async function reset(page) {
   const canvas = await page.locator('.canvas').boundingBox();
   const empty = { x: canvas.x + canvas.width - 200, y: canvas.y + canvas.height - 150 };
 
+  // Left-drag on empty board draws a box and selects the cards it touches, live, and only those; Shift adds
+  // to what was selected (Board.jsx:1721-1728, 1813-1825). Counting the box here also shows that .box-select
+  // matches something, which the "draws no selection box" checks below rely on.
+  const chosen = () => page.locator('.card.selected').evaluateAll((els) => els.map((e) => e.dataset.cardId).sort().join(','));
+  const ids = (...cs) => cs.map((c) => c.id).sort().join(',');
+  const boxView = await view(page);
+  const [ra, rb1, rl] = [await box(page, a.id), await box(page, b.id), await box(page, link.id)];
+  const gapBL = { x: (rb1.x + rb1.width + rl.x) / 2, y: ra.y - 12 }; // above the row, between Bravo and the link card
+  const drawn = await dragWith(page, gapBL, ra.x + 30 - gapBL.x, 40);
+  check(drawn === 1, 'left-drag on empty board draws a selection box', `boxes ${drawn}`);
+  check((await chosen()) === ids(a, b), 'and selects exactly the two cards it touches, not the link card beside it', await chosen());
+  check((await page.locator('.box-select').count()) === 0 && fmt(await view(page)) === fmt(boxView), 'the box is gone after the release and the board has not moved');
+  await page.keyboard.down('Shift');
+  await dragWith(page, gapBL, rl.x + 30 - gapBL.x, 40);
+  await page.keyboard.up('Shift');
+  check((await chosen()) === ids(a, b, link), 'Shift+drag of a box over the link card adds it to the two, and nothing else', await chosen());
+  await dragWith(page, gapBL, rl.x + 30 - gapBL.x, 40);
+  check((await chosen()) === ids(link), 'without Shift a new box replaces the selection', await chosen());
+  await reset(page);
+  check((await chosen()) === '', 'Escape clears it', await chosen());
+
+  // Shift+wheel pans sideways: a vertical wheel step becomes a horizontal one (Board.jsx:459-460).
+  // The event is watched too: if a browser swaps the axes itself, the app's own swap is not what is tested.
+  await page.evaluate(() => addEventListener('wheel', (e) => (window.__wheel = { dx: e.deltaX, dy: e.deltaY, shift: e.shiftKey }), { capture: true, once: true, passive: true }));
+  const sw0 = await view(page);
+  await page.mouse.move(empty.x, empty.y);
+  await page.keyboard.down('Shift');
+  await page.mouse.wheel(0, 120);
+  await page.keyboard.up('Shift');
+  await sleep(400);
+  const sw1 = await view(page);
+  const wheelSeen = await page.evaluate(() => window.__wheel);
+  check(wheelSeen?.shift && wheelSeen.dx === 0 && wheelSeen.dy === 120, 'Shift+wheel reaches the page as a vertical step with Shift held', JSON.stringify(wheelSeen));
+  check(moved(sw0, sw1, -120, 0), 'Shift+wheel pans the board sideways, not up or down', `${fmt(sw0)} → ${fmt(sw1)}`);
+  // Back again, for what follows.
+  await page.keyboard.down('Shift');
+  await page.mouse.wheel(0, -120);
+  await page.keyboard.up('Shift');
+  await sleep(400);
+
   // Middle button pans from anywhere, before any card or button is looked at (Board.jsx:1681-1684).
   let v0 = await view(page);
   const midBoxes = await dragWith(page, empty, -80, -40, 'middle');
