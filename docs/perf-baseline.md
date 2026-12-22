@@ -195,8 +195,10 @@ at n=10000 (one run of three).
 
 ### After step 3 (fast path for panning), headless Chromium
 
-Same machine and command as above, 2026-12-22, `n=<n> runs=3`, after the review fixes. "Before" is the
-step 2 build (the head of #64) measured right before, "after" this branch's build. Pan only: zoom, pinch,
+Same machine and command as above, 2026-12-22, `n=<n> runs=3`, after the first review's fixes. "Before"
+is the step 2 build (#64 at 2820acc) measured right before, "after" this branch's build at 1d3639e. The
+bench of that time had no "load board" split and no endmax column; later changes to the bench and the
+saved-view fix (it now skips a view this tab didn't move) don't touch the pan loop it times. Pan only: zoom, pinch,
 drag and resize run the same code as before, so their differences show how much the numbers vary
 between runs.
 
