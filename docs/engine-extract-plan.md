@@ -542,7 +542,8 @@ Swap or move a part: `{ ...layout, bottom: [], right: ['zoom'] }` or `parts.zoom
 - **Small API:** only `src/index.ts` is exported. A test lists the export names.
 - **Versions:** `0.x`, all packages on one version, `"private": true` until the split. Changesets
   (fixed mode) at the split.
-- **Names:** placeholders `@SCOPE/board-core`, `-dom`, `-react`, `-vue`.
+- **Names:** placeholders `@SCOPE/board-core`, `-dom`, `-react`, `-vue`. Suggested real names and npm
+  texts: section 12.
 - **Repo split:** `git filter-repo --path packages/ --path <root config files>` on a fresh clone.
   Not `git subtree`: it takes one folder at a time. Add `--path web/src/pack.js --path web/src/stack.js`
   to keep their earlier history.
@@ -651,7 +652,7 @@ says so.
     step45, step46, step47; toolbar step13, step18; saved step6, step16, step23; top bar step19,
     step26, step46-pin-topbar; card types step10, 11, 14, 29, 33, 38, 40, 41, 47, 48; server adapter
     step2, step5, step27-demo, step43, step45. 12-14 PRs.
-12. **Finish build, CI and demo** (section 6), READMEs, changesets. 2 PRs.
+12. **Finish build, CI and demo** (section 6), READMEs and npm texts (section 12), changesets. 2 PRs.
 13. **Vue, after zboard is done** (owner's answer): `board-vue` and the tiny example app (pan, zoom,
     select, resize, drag), with a CI job that builds it and `e2e/step49-vue-example.mjs`. ~800.
     Risk none for zboard. 2-3 PRs.
@@ -713,7 +714,8 @@ After the fast path and the spatial index, if the step 2 targets are still misse
   `SavedPanel.jsx`, `PdfReader.jsx`, `TextReader.jsx`, `Menu.jsx`.
 - I did not check `extension/` or `cli/`. They talk to the server, not the board UI.
 - Sizes are estimates from line ranges. The interfaces are a design, not compiled code.
-- I did not check whether the package names are free on npm.
+- Package names on npm were checked on 23 Dec 2026 (section 12). Only a real publish proves that npm
+  accepts a name.
 
 ## 11. Open questions for the owner
 
@@ -736,6 +738,61 @@ After the fast path and the spatial index, if the step 2 targets are still misse
 
 3. **License.** The repo has none. Recommendation when the time comes: MIT for the packages.
 4. **Package names.** `@SCOPE/board-*` stays a placeholder, and every package stays
-   `"private": true`. Check that the names are free on npm before the split.
+   `"private": true`. Recommendation: `@zboard/core`, `-dom`, `-react`, `-vue` (section 12). Check
+   again that the scope is free before the split.
 5. **PR mode:** one PR per step off `main`, merged in order, or all on one branch. Recommendation:
    one PR per step off `main`.
+
+## 12. Being found: npm, Google and AI search
+
+Added 23 Dec 2026. Suggestions for the owner to confirm. Nothing is published or renamed yet.
+
+### Name
+
+Checked on the npm registry on 23 Dec 2026:
+
+| Name | Result |
+| --- | --- |
+| `board-core`, `board-react` | Taken by others. That `board-core` is also a "framework-free canvas board engine". |
+| `board.js`, `boardjs` | No such package, but `board-js` exists, and npm refuses names that [differ only in punctuation](https://blog.npmjs.org/post/168978377570/new-package-moniker-rules). |
+| `@boardjs` scope | Already registered, with no public packages. |
+| `@zboard`, `@zboardjs` scopes | Not registered. |
+
+- **Recommendation:** `@zboard/core`, `@zboard/dom`, `@zboard/react`, `@zboard/vue`. It matches the app,
+  and one scope holds every package.
+- "Board.js" as a brand is hard to search for: results mix it with chessboard libraries and other
+  board projects.
+- The owner creates the npm organization, from their own account. Until then `@SCOPE` stays.
+
+### What each search reads
+
+- **npm** matches the [title, description, README and keywords](https://docs.npmjs.com/searching-for-and-choosing-packages-to-download/).
+  A new package can take up to two weeks to show.
+- **Google** [ignores the keywords meta tag](https://developers.google.com/search/docs/fundamentals/seo-starter-guide),
+  and repeating words breaks its spam rules. Its AI answers need
+  [an indexed page with original content](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide);
+  it ignores `llms.txt`.
+- **ChatGPT search** needs the site's `robots.txt` to [allow `OAI-SearchBot`](https://developers.openai.com/api/docs/bots).
+
+### Text for `package.json` (core)
+
+```json
+"description": "Headless infinite canvas engine for whiteboards and moodboards: pan, zoom, drag, resize and undo. Framework-agnostic TypeScript, zero dependencies.",
+"keywords": ["infinite-canvas", "whiteboard", "moodboard", "canvas-engine", "pan-zoom", "drag-and-drop", "resize", "headless", "framework-agnostic", "typescript"]
+```
+
+- Add `react` and `react-hooks` to the React package only, and `vue` to the Vue package only.
+- List only what the package does at release. Drag is not in the core yet.
+- "whiteboard" is crowded (678 packages, led by konva and tldraw). "moodboard" (35) and "pan-zoom"
+  (39) are easier to stand out in.
+
+### To do, in order of effect
+
+1. Settle the name (section 11, question 4).
+2. A README per package (step 12): what it does in the first sentence, install command, short example,
+   demo link, measured speed at 10,000 cards.
+3. A web page for the engine with the live demo, linked from `homepage` and `repository` in each
+   `package.json`.
+4. A description and topics on the GitHub repo. It has neither today.
+
+None of this guarantees a ranking.
