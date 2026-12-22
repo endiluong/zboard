@@ -2,8 +2,9 @@
 
 Step 2 of the engine plan (`docs/engine-extract-plan.md` on `feat/engine-extract`, sections 5 and 7).
 How fast today's board is, measured the same way on every device, so later steps (3, 7, 10, 11) can
-be compared with it. Targets (section 5): 95% of frames under 16.7 ms on the PC, under 8.3 ms on the
-iPad and the iPhone 13 Pro.
+be compared with it. Target (owner's decision, replacing section 5's 120 Hz goal for the iPad and
+iPhone): **60 Hz on every device** (PC, iPad, iPhone 13 Pro): 95% of frames under 16.7 ms, and our
+own code under 2 ms per frame (js95 below).
 
 ## What the bench does
 
@@ -12,8 +13,11 @@ demo's server runs inside the browser (`web/demo/sw.js`) and keeps its data in t
 
 1. Seeds a board in the browser: `n` made-up notes and `images` generated pictures (drawn on a canvas,
    one file each), on a grid. The board is kept, so the next run with the same sizes starts at once.
-2. Opens it in the real app and times **open → first paint** (app start, board load, first frame with
-   cards).
+2. Opens it in the real app and times **open → first paint**: from rendering the app to the first
+   frame with cards. It is a **warm** open: the app's code is already loaded and the board was just
+   fetched (or written) by the seeding step, so the demo's server and database are warm. It is the
+   render of an already loaded board, not a cold start. If no card appears within about 15 s the run
+   fails instead of reporting that time.
 3. Measures the screen's refresh rate from idle animation frames.
 4. Plays scripted input with synthetic events, one step per animation frame, and times every frame:
 
@@ -27,10 +31,15 @@ demo's server runs inside the browser (`web/demo/sw.js`) and keeps its data in t
    | resize | one note, +300 px wide and back | 2.5 s |
 
 5. Shows one block of text: device, refresh rate, open time, memory (Chromium only), and per test:
-   frames, p50 / p95 / p99 / longest frame, % of frames over 16.7 ms and over 8.3 ms (0.5 ms is allowed
-   for timer jitter), and **js50 / js95**: main-thread JavaScript per frame for the input and React's
-   render and commit, without style, layout and paint (closest to the plan's "core work"). A **Checks** line says how far each gesture really moved the board, so a browser
-   that ignored the synthetic input shows up. **Copy results** copies it as plain text.
+   frames, p50 / p95 / p99 / longest frame, % of frames over 16.7 ms (0.5 ms is allowed for timer
+   jitter), and **js50 / js95**: main-thread work per frame from the input up to React's commit:
+   event handlers, React's render and commit, **and any style and layout the app forces there**
+   (Board's `measure()` reads element sizes in a layout effect, so drags and resizes include layout).
+   The browser's own style, layout and paint after that are not in it. A **Checks** line says how far
+   each gesture really moved the board and how many cards the box selected. A test whose gesture did
+   too little (or a box that didn't select exactly 100 cards) is shown as **FAILED** instead of a row
+   of numbers, so a browser that ignored the synthetic input, or a change that broke a gesture, shows
+   up. **Copy results** copies it as plain text.
 
 The board ends as it started: every drag and resize returns to its start (dragged cards do come to
 the top of the stack).
@@ -77,10 +86,8 @@ node e2e/bench.mjs serve                                 # serves it at http://l
 ### Each run
 
 - Close other tabs and apps. Plugged in, screen brightness normal, not hot.
-- iPhone / iPad: **Low Power Mode off** (it caps the screen at 60 Hz). Safari runs animation frames
-  at 60 Hz by default even on a 120 Hz screen; the bench says which rate it measured. For 120 Hz, turn
-  off Settings → (Apps →) Safari → Advanced → Feature Flags → "Prefer Page Rendering Updates near 60fps",
-  and note it in the block.
+- iPhone / iPad: **Low Power Mode off** (it slows the processor). Leave Safari's settings as they are:
+  it runs pages at 60 Hz, which is the target.
 - Don't touch the screen while it runs (about 30 s; the first run of a size also seeds, which takes
   longer: about 40 s for 10,000 + 1,000 in headless Chromium, likely a few minutes on a phone).
 - Sizes, in this order: `?bench=1&n=300`, `?bench=1&n=1000`, `?bench=1` (10,000 notes + 1,000 images).
@@ -88,7 +95,8 @@ node e2e/bench.mjs serve                                 # serves it at http://l
   (its block says "seeded"); don't count that one, so a size takes 4 runs the first time. Paste all
   three: the number kept here is the median of each.
 - Tap **Copy results** and paste it below (or send it in chat).
-- To clear the bench data: ☰ → Start over (it empties the demo in that browser).
+- To clear the bench data: ☰ → Start over. It empties the demo in that browser and leaves bench mode
+  (it drops `?bench=1` from the address), so it doesn't seed a new bench board straight away.
 
 ### Headless Chromium (agents, CI)
 
@@ -96,6 +104,19 @@ node e2e/bench.mjs serve                                 # serves it at http://l
 (cd web && node demo/build.mjs)
 node e2e/bench.mjs n=1000 runs=3      # prints each run, then the median of each number
 ```
+
+`e2e/lib.mjs` launches Edge by default. On Linux or WSL without Edge (how the numbers below were
+taken), use the playwright Chromium and the WSL preload, which adds `--disable-gpu` (without it
+headless Chromium in WSL fires no animation frames):
+
+```bash
+PW=$PWD/e2e/node_modules/playwright-core PW_CHANNEL=chromium \
+  node --require $PWD/.zeview/helpers/zv-pw-wsl.cjs e2e/bench.mjs n=1000 runs=3
+```
+
+It exits with code 1 if any run failed or any test is marked FAILED, names them at the end, and
+leaves failed runs out of the medians (the median block says how many). The median block ends with
+the Checks line (medians) and how many cards each run selected for drag 100.
 
 `BENCH_PORT` (default 4250) and `DEMO_DIR` change where it serves from. One browser at a time.
 Headless Chromium has no real screen: its frames run on a 60 Hz timer and paint is cheap, so its
@@ -107,48 +128,55 @@ a frame's work passes the budget; js50 / js95 move first and are the numbers to 
 ### Headless Chromium on the agents' test machine (not a real device)
 
 Taken 2026-12-22 on the agents' test machine (4 cores, Linux), Chromium 159 headless shell, window 1200×800 @1x,
-`node e2e/bench.mjs n=<n> runs=3`. Median of 3 runs for each number. **Headless, not a real device:**
+with the Linux command above (`PW_CHANNEL=chromium`, the `zv-pw-wsl.cjs` preload) and `n=<n> runs=3`.
+Median of 3 runs for each number; the blocks are the script's output as printed. **Headless, not a real device:**
 frames run on a 60 Hz timer, so frame times mostly stay at 16.7 ms; compare js50 / js95 between PRs.
 
 ```
 median of 3 runs: n=300, images=30, headless Chromium
-open → first paint: 55 ms · JS heap after the run 8, 6, 19 MB
-test      frames    p50    p95    p99    max  >16.7   >8.3   js50   js95
-pan          181   16.7   16.7   16.8   16.8   0.0% 100.0%    0.8    1.9
-zoom         181   16.7   16.7   16.8   16.8   0.0% 100.0%    1.8    3.9
-pinch        181   16.7   16.7   16.8   16.8   0.0% 100.0%    0.8    1.1
-drag 1       151   16.7   16.7   16.8   16.8   0.0% 100.0%    0.9    1.5
-drag 100     151   16.7   16.7   16.8   16.8   0.0% 100.0%    3.5    5.7
-resize       151   16.7   16.7   16.8   16.8   0.0% 100.0%    1.3    1.6
+open → first paint (warm): 58 ms
+test      frames    p50    p95    p99    max  >16.7   js50   js95
+pan          181   16.7   16.7   16.8   16.8   0.0%    0.8    2.0
+zoom         181   16.7   16.7   16.8   16.8   0.0%    1.8    3.8
+pinch        181   16.7   16.7   16.8   16.8   0.0%    0.8    1.2
+drag 1       151   16.7   16.7   16.8   16.8   0.0%    1.0    1.5
+drag 100     151   16.7   16.8   16.8   16.8   0.0%    4.5    6.7
+resize       151   16.7   16.8   16.8   16.8   0.0%    1.4    1.7
+Checks (median): pan 1500 px · zoom down to 15% · pinch up to 300% · drag 1 300 px · drag 100 500 px · resize +300 px
+Selected for drag 100, per run: 100, 100, 100
 ```
 
 ```
 median of 3 runs: n=1000, images=100, headless Chromium
-open → first paint: 53 ms · JS heap after the run 9, 19, 30 MB
-test      frames    p50    p95    p99    max  >16.7   >8.3   js50   js95
-pan          181   16.7   16.8   16.8   16.8   0.0% 100.0%    0.8    2.0
-zoom         179   16.7   16.8   16.8   50.0   0.6% 100.0%    7.9   13.6
-pinch        181   16.7   16.7   16.8   16.8   0.0% 100.0%    0.7    1.1
-drag 1       151   16.7   16.7   16.8   16.8   0.0% 100.0%    1.3    1.9
-drag 100     151   16.7   16.8   16.8   16.8   0.0% 100.0%    3.8    6.1
-resize       151   16.7   16.7   16.8   16.8   0.0% 100.0%    1.9    2.1
+open → first paint (warm): 63 ms
+test      frames    p50    p95    p99    max  >16.7   js50   js95
+pan          181   16.7   16.7   16.8   16.8   0.0%    0.8    2.0
+zoom         179   16.7   16.8   16.8   50.0   0.6%    8.4   12.7
+pinch        181   16.7   16.7   16.8   16.8   0.0%    0.7    1.1
+drag 1       151   16.7   16.8   16.8   16.8   0.0%    1.4    1.9
+drag 100     151   16.7   16.7   16.8   16.8   0.0%    4.9    7.4
+resize       151   16.7   16.7   16.8   16.8   0.0%    1.7    2.1
+Checks (median): pan 1500 px · zoom down to 15% · pinch up to 300% · drag 1 300 px · drag 100 500 px · resize +300 px
+Selected for drag 100, per run: 100, 100, 100
 ```
 
 ```
 median of 3 runs: n=10000, images=1000, headless Chromium
-open → first paint: 189 ms · JS heap after the run 24, 50, 39 MB
-test      frames    p50    p95    p99    max  >16.7   >8.3   js50   js95
-pan          181   16.7   16.7   16.8   16.8   0.0% 100.0%    0.9    2.2
-zoom         177   16.7   16.8   33.3   66.7   1.1% 100.0%    6.6   15.0
-pinch        181   16.7   16.7   16.8   16.8   0.0% 100.0%    0.8    1.6
-drag 1       151   16.7   16.7   16.8   16.8   0.0% 100.0%    5.2    6.2
-drag 100     151   16.7   16.7   16.8   16.8   0.0% 100.0%    9.7   11.9
-resize       151   16.7   16.7   16.8   16.8   0.0% 100.0%    5.7    6.2
+open → first paint (warm): 188 ms
+test      frames    p50    p95    p99    max  >16.7   js50   js95
+pan          181   16.7   16.7   16.8   16.8   0.0%    0.9    2.1
+zoom         176   16.7   16.8   16.8   66.7   0.6%    6.9   14.3
+pinch        181   16.7   16.7   16.8   16.8   0.0%    0.7    1.4
+drag 1       151   16.7   16.8   16.8   16.8   0.0%    5.2    5.9
+drag 100     151   16.7   16.8   16.8   16.8   0.0%    9.1   11.2
+resize       151   16.7   16.7   16.8   16.8   0.0%    5.5    5.9
+Checks (median): pan 1500 px · zoom down to 15% · pinch up to 300% · drag 1 300 px · drag 100 500 px · resize +300 px
+Selected for drag 100, per run: 100, 100, 100
 ```
 
-Seeding (first run only): 0.6 s for n=300, 2.2 s for n=1000, 36 s for n=10000. Every run's Checks
-line: pan 1500 px · zoom down to 15% · pinch up to 300% · drag 1 300 px · drag 100 500 px (100
-selected) · resize +300 px.
+Seeding (first run only): 0.6 s for n=300, 2.2 s for n=1000, 36 s for n=10000. All 9 runs passed
+every gesture check. Against the 2 ms target, js95 is over it in zoom and drag 100 at every size, in
+resize from n=1000, and in every test but pinch at n=10000 (headless numbers, so trends only).
 
 ### After step 3 (fast path for panning), headless Chromium
 
@@ -206,11 +234,11 @@ wrote them inside the input gave the same numbers (0.6 / 1.8 at n=1000). Chrome'
 ### iPad
 
 ```
-(paste: n=300, n=1000, n=10000; iPadOS version; 60 fps flag on or off)
+(paste: n=300, n=1000, n=10000; iPadOS version)
 ```
 
 ### iPhone 13 Pro
 
 ```
-(paste: n=300, n=1000, n=10000; iOS version; 60 fps flag on or off)
+(paste: n=300, n=1000, n=10000; iOS version)
 ```
