@@ -27,9 +27,15 @@ const select = async (list) => {
   await sleep(200);
 };
 
+// Since 76a93ab the Arrange button opens a menu; the grid is its "Tidy grid" row.
+const tidyGrid = async () => {
+  await page.click('[aria-label="Arrange"]');
+  await page.click('.pop-row:has-text("Tidy grid")');
+};
+
 await select(ids);
-check((await page.locator('[aria-label="Arrange in a grid"]').count()) === 1, 'Arrange shows in the panel for several cards');
-await page.click('[aria-label="Arrange in a grid"]');
+check((await page.locator('[aria-label="Arrange"]').count()) === 1, 'Arrange shows in the panel for several cards');
+await tidyGrid();
 await sleep(800);
 
 const saved = Object.fromEntries((await api('GET', `/api/boards/${boardId}`)).cards.map((c) => [c.id, c]));
@@ -54,7 +60,7 @@ check(ids.every((id, i) => back[id].x === spots[i][0] && back[id].y === spots[i]
 
 // Three in a row stay a row.
 await select(ids.slice(0, 3));
-await page.click('[aria-label="Arrange in a grid"]');
+await tidyGrid();
 await sleep(800);
 const row = (await api('GET', `/api/boards/${boardId}`)).cards.filter((c) => ids.slice(0, 3).includes(c.id));
 check(new Set(row.map((c) => c.y)).size === 1, 'a selection in one row stays one row', JSON.stringify(row.map((c) => [c.x, c.y])));
@@ -62,7 +68,7 @@ check(new Set(row.map((c) => c.y)).size === 1, 'a selection in one row stays one
 // One card: no Arrange.
 await page.keyboard.press('Escape');
 await select([ids[5]]);
-check((await page.locator('[aria-label="Arrange in a grid"]').count()) === 0, 'no Arrange for a single card');
+check((await page.locator('[aria-label="Arrange"]').count()) === 0, 'no Arrange for a single card');
 check(!errors.length, 'no page errors', errors.join(' | '));
 
 await browser.close();

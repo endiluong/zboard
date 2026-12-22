@@ -24,7 +24,7 @@ await page.keyboard.type('milk');
 await page.mouse.click(at(1100, 700).x, at(1100, 700).y);
 
 await drag(page, await center(tool('Link')), at(750, 120));
-await page.keyboard.type('http://localhost:3000/');
+await page.keyboard.type(BASE + '/'); // the server under test: its own page, titled ZBoard
 await page.keyboard.press('Enter');
 
 await drag(page, await center(tool('Board')), at(150, 420));
