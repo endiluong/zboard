@@ -29,29 +29,28 @@ const browserServer = {
 // A classic (non-module) service worker has no import.meta.url; it locates files from its own address.
 const workerMeta = { name: 'zboard-demo-meta', resolveImportMeta: (prop) => (prop === 'url' ? 'self.location.href' : null) };
 
+// Every build here goes through this, as they don't load vite.config.js.
+export const demoBuild = ({ plugins = [], ...config }) => build({ root: web, configFile: false, ...config, plugins: [packageSource(), ...plugins] });
+
 export async function buildDemo({ quiet = false } = {}) {
   fs.rmSync(out, { recursive: true, force: true });
   const logLevel = quiet ? 'warn' : 'info';
 
   // 1. The app, served under the base path, flagged as the demo.
-  await build({
-    root: web,
+  await demoBuild({
     base,
-    configFile: false,
     logLevel,
-    plugins: [react(), packageSource(), pdfAssets()],
+    plugins: [react(), pdfAssets()],
     define: { __ZB_DEMO__: 'true' },
     build: { outDir: out, emptyOutDir: true },
   });
   fs.rmSync(path.join(out, 'sw.js'), { force: true }); // the real app's offline cache isn't used here
 
   // 2. The service worker with the in-browser server.
-  await build({
-    root: web,
-    configFile: false,
+  await demoBuild({
     logLevel,
     publicDir: false,
-    plugins: [packageSource(), browserServer, workerMeta],
+    plugins: [browserServer, workerMeta],
     build: {
       outDir: out,
       emptyOutDir: false,
@@ -72,12 +71,10 @@ export async function buildDemo({ quiet = false } = {}) {
 
 // Same server code, bundled for Node, so demo/test.mjs can check the routes without a browser.
 export async function buildBackendForNode(file) {
-  await build({
-    root: web,
-    configFile: false,
+  await demoBuild({
     logLevel: 'warn',
     publicDir: false,
-    plugins: [packageSource(), browserServer],
+    plugins: [browserServer],
     build: {
       outDir: path.dirname(file),
       emptyOutDir: false,

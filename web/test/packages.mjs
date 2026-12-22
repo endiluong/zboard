@@ -14,11 +14,11 @@ const entry = path.join(web, 'test', `.packages-entry-${process.pid}.js`);
 fs.writeFileSync(entry, "import { createBoard } from '@scope/board-core';\nconst b = createBoard({ elements: [{ id: 'a' }] });\nb.selectAll();\nexport const selected = [...b.getState().selection].join();\n");
 
 let fails = 0;
-const check = async (name, config) => {
+const check = async (name, run, config) => {
   let got;
   try {
     const outDir = path.join(tmp, name);
-    await build({ root: web, logLevel: 'error', publicDir: false, ...config, build: { outDir, emptyOutDir: true, lib: { entry, formats: ['es'], fileName: () => 'out.mjs' } } });
+    await run({ root: web, logLevel: 'error', publicDir: false, ...config, build: { outDir, emptyOutDir: true, lib: { entry, formats: ['es'], fileName: () => 'out.mjs' } } });
     got = (await import(pathToFileURL(path.join(outDir, 'out.mjs')))).selected;
   } catch (e) {
     got = e.message;
@@ -27,11 +27,11 @@ const check = async (name, config) => {
   console.log(`${got === 'a' ? 'PASS' : 'FAIL'} ${name}: board-core builds from source and runs${got === 'a' ? '' : ` (${got})`}`);
 };
 try {
-  const { packageSource } = await import('../packages.mjs');
-  await check('demo', { configFile: false, plugins: [packageSource()] });
+  const { demoBuild } = await import('../demo/build.mjs');
+  await check('demo', demoBuild, {});
   // The app's config has plugins that expect the app's own files in the output: only its settings are used.
   const { default: app } = await import('../vite.config.js');
-  await check('app', { configFile: false, plugins: app.plugins.flat().filter((p) => p.name === 'zboard-package-source') });
+  await check('app', build, { configFile: false, plugins: app.plugins.flat().filter((p) => p.name === 'zboard-package-source') });
 } finally {
   fs.rmSync(entry, { force: true });
   fs.rmSync(tmp, { recursive: true, force: true });

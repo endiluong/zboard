@@ -13,7 +13,7 @@ What Zeview needs to know about this project. `/zeview:setup` wrote it on 2026-1
 
 - Repo: endiluong/zboard (public: `gh api repos/endiluong/zboard --jq .private` = false on 2026-12-13; it was private until about 2026-12-12), default branch `main`, squash and merge commits both allowed
 - Kind: full-stack (self-hosted web app + browser extension + CLI)
-- Stack: Node 22.13+ (`server/package.json:6`, `start.sh:6`) with Express 5, node:sqlite, sharp, multer (`server/package.json:11-18`); React 18 + Vite 8 web app (`web/package.json`); npm with lockfiles per package (`server/package-lock.json`, `web/package-lock.json`); no root workspace
+- Stack: Node 22.13+ (`server/package.json:6`, `start.sh:6`) with Express 5, node:sqlite, sharp, multer (`server/package.json:11-18`); React 18 + Vite 8 web app (`web/package.json`); npm: `web/` and `packages/*` are workspaces with one lockfile at the root (`package-lock.json`), `server/` has its own, `e2e/` has none
 - User-facing surfaces: web UI at `/` served by Express from `web/dist` (`README.md:499`); REST API under `/api` (`server/src/index.js`); CLI `zboard` (`cli/package.json` bin); Chrome/Edge extension `extension/` (`extension/manifest.json`); online demo on GitHub Pages (`.github/workflows/pages.yml`)
 - Existing agent context: `CLAUDE.md` (WSL-only rules, zb-start / zb-test-server helpers); `.claude/worktrees/` used for agent worktrees
 

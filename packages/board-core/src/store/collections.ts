@@ -2,8 +2,12 @@
 // store can skip telling anyone, and a new one otherwise. What didn't change is reused, not copied.
 import type { BoardElement, Patch, Rect, SelectMode } from '../types.ts';
 
-const FIELDS = ['type', 'x', 'y', 'w', 'h', 'z', 'parent', 'order'] as const satisfies readonly (keyof BoardElement)[];
-const sameElement = (a: BoardElement | undefined, b: BoardElement) => !!a && FIELDS.every((k) => a[k] === b[k]);
+// Every field counts, also ones of the app's own that the core knows nothing about.
+function sameElement(a: BoardElement | undefined, b: BoardElement) {
+  if (!a) return false;
+  const keys = Object.keys(b) as (keyof BoardElement)[];
+  return keys.length === Object.keys(a).length && keys.every((k) => k in a && a[k] === b[k]);
+}
 
 /** The board after loading it again: elements that come back as they were keep their object. */
 export function replaced(elements: ReadonlyMap<string, BoardElement>, list: readonly BoardElement[]): ReadonlyMap<string, BoardElement> {

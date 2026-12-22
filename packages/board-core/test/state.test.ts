@@ -52,6 +52,17 @@ test('loading the board again keeps unchanged elements and forgets what is gone'
   expect([...s.selection]).toEqual(['a']);
 });
 
+test("a reload with a change in a field of the app's own is a change", () => {
+  const board = createBoard({ elements: [{ ...el('a'), data: 'old' } as BoardElement] });
+  const heard = vi.fn();
+  board.subscribe(heard);
+  board.setElements([{ ...el('a'), data: 'new' } as BoardElement]);
+  expect(board.getState().elements.get('a')).toHaveProperty('data', 'new');
+  board.setElements([el('a')]);
+  expect(board.getState().elements.get('a')).not.toHaveProperty('data');
+  expect(heard).toHaveBeenCalledTimes(2);
+});
+
 test('removing an element takes its rect and selection, not what was inside it', () => {
   const board = createBoard({ elements: [el('col', { type: 'column' }), el('in', { parent: 'col', order: 1 })] });
   board.setRects(new Map([['col', rect()]]));
@@ -100,6 +111,7 @@ test('the scale stays within the limits', () => {
   board.setView({ x: 1, y: 2, s: 0 });
   expect(board.getState().view).toEqual({ x: 1, y: 2, s: 0.1 });
   expect(() => createBoard({ limits: { minScale: 5 } })).toThrow(RangeError);
+  expect(createBoard({ view: { x: 0, y: 0, s: 99 }, limits: { maxScale: undefined } }).getState().view.s).toBe(4);
 });
 
 test('events come in order when a listener changes the board again', () => {

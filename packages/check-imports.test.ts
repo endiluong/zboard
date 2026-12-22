@@ -20,7 +20,18 @@ test('packages are used by name, not by a path into their files', () => {
   expect(one('packages/board-dom/src/a.ts', `import { a } from '../../board-core/src/a.ts';`)).toHaveLength(1);
 });
 
-test('a package without rules is an error, and comments are not imports', () => {
+test('text in strings and comments neither hides an import nor counts as one', () => {
+  const after = (code: string) => `const accept = 'image/*';\n${code}\n/** doc */`;
+  expect(one('packages/board-core/src/a.ts', after(`import React from 'react';`))).toHaveLength(1);
+  expect(one('web/src/Board.jsx', after(`const m = await import('@scope/board-core/src/board.ts');`))).toHaveLength(1);
+  expect(one('packages/board-core/src/a.ts', `const s = "moved from 'inbox'";\n// taken from 'react'\n/* import 'vue' */`)).toEqual([]);
+});
+
+test('what cannot be checked is an error in a package', () => {
+  expect(one('packages/board-core/src/a.ts', 'const m = await import(name);')).toHaveLength(1);
+  expect(one('packages/board-core/src/a.ts', 'const = ;')).toHaveLength(1);
+});
+
+test('a package without rules is an error', () => {
   expect(one('packages/board-new/src/a.ts', '')).toHaveLength(1);
-  expect(one('packages/board-core/src/a.ts', `// taken from 'react'\n/* import 'vue' */`)).toEqual([]);
 });
