@@ -14,7 +14,7 @@
     "lint": "node packages/check-imports.mjs",
     "typecheck": "tsc -p packages/board-core && tsc -p packages/tsconfig.tests.json",
     "test": "vitest run --root packages",
-    "check": "npm run lint && npm run typecheck && npm test && node web/test/pack.mjs && node web/test/packages.mjs"
+    "check": "npm run lint && npm run typecheck && npm test && node web/test/packages.mjs"
   },
   "devDependencies": {
     "typescript": "7.1.2",

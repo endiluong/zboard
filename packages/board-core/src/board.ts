@@ -3,6 +3,7 @@ import { keptIds, keptRects, mergedRects, patched, replaced, selected, withoutId
 import { createStore } from './store/store.ts';
 import { createUndo } from './store/undo.ts';
 import type { Board, BoardElement, BoardOptions, View } from './types.ts';
+import { clampScale } from './viewport/index.ts';
 
 const EMPTY: ReadonlySet<string> = new Set();
 
@@ -10,7 +11,7 @@ const EMPTY: ReadonlySet<string> = new Set();
 export function createBoard(options: BoardOptions = {}): Board {
   const limits = limitsFrom(options.limits);
   const undo = createUndo(options.undoLimit ?? DEFAULT_UNDO_LIMIT);
-  const within = ({ x, y, s }: View): View => ({ x, y, s: Math.min(limits.maxScale, Math.max(limits.minScale, s)) });
+  const within = ({ x, y, s }: View): View => ({ x, y, s: clampScale(s, limits) });
 
   const store = createStore({
     elements: replaced(new Map(), options.elements ?? []),

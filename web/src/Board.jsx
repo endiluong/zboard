@@ -1,4 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { DEFAULT_LIMITS, bornOrder, boundsOf, edgePoint, fit, intersects, packTight, pinch, stackOrder, toWorld as worldAt, zoomAt as zoomedAt } from '@scope/board-core';
 import { api, openEvents, uploadFile, uploadFiles, uploadLimit } from './api.js';
 import { PIECE, cancelUpload, getJobs, onFinished, repickUpload, resumeUploads, retryUpload, startUpload, subscribe } from './uploads.js';
 import { bootDone } from './boot.js';
@@ -11,9 +12,7 @@ import CoverPicker from './Cover.jsx';
 import { setInClipper } from './clipper.js';
 import ImageEditor from './ImageEditor.jsx';
 import FarSnapshot from './FarSnapshot.jsx';
-import { bornOrder, stackOrder } from './stack.js';
 import { CULL_AFTER, GRID, cullKeyAt, dotsAt, useFastPan } from './fastpan.js';
-import { packTight } from './pack.js';
 import LabelPicker from './Labels.jsx';
 import ColorPicker from './ColorPicker.jsx';
 import DrawLayer from './Draw.jsx';
@@ -42,8 +41,6 @@ const TextReader = lazy(() => import('./TextReader.jsx'));
 const readable = (f) => (isPdf(f) && PDF_SUPPORTED) || isText(f);
 import { COLORS, DEFAULT_W, byId, cardFileId, clamp, htmlText, isImageFile, isUrl, isWebLink, sortBetween, textToHtml, uid } from './util.js';
 
-const MIN_S = 0.1;
-const MAX_S = 4;
 const EMPTY = new Set();
 // What to say when a password may not do something. The server refuses it as well.
 const VIEW_ONLY = 'This password can only look';
@@ -95,16 +92,6 @@ function arrowStyle(a) {
   const d = a.data || {};
   const weight = [1, 2, 3].includes(d.weight) ? d.weight : 2;
   return { start: !!d.start, end: d.end !== false, dashed: !!d.dashed, weight, width: ARROW_WEIGHTS[weight] };
-}
-
-function edgePoint(r, tx, ty) {
-  const cx = r.x + r.w / 2;
-  const cy = r.y + r.h / 2;
-  const dx = tx - cx;
-  const dy = ty - cy;
-  if (!dx && !dy) return { x: cx, y: cy };
-  const k = Math.min(Math.abs(r.w / 2 / (dx || 1e-9)), Math.abs(r.h / 2 / (dy || 1e-9)));
-  return { x: cx + dx * Math.min(k, 1), y: cy + dy * Math.min(k, 1) };
 }
 
 export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved, onClipCount }) {
@@ -340,8 +327,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   // ---------- geometry ----------
   const toWorld = useCallback((cx, cy) => {
     const r = canvasRef.current.getBoundingClientRect();
-    const v = live.current;
-    return { x: (cx - r.left - v.x) / v.s, y: (cy - r.top - v.y) / v.s };
+    return worldAt(live.current, { x: cx - r.left, y: cy - r.top });
   }, []);
   const centerWorld = useCallback(() => {
     const r = canvasRef.current.getBoundingClientRect();
@@ -454,13 +440,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
 
   const zoomAt = useCallback((cx, cy, factor) => {
     const r = canvasRef.current.getBoundingClientRect();
-    const px = cx - r.left;
-    const py = cy - r.top;
-    setView((v) => {
-      const s = clamp(v.s * factor, MIN_S, MAX_S);
-      const k = s / v.s;
-      return { s, x: px - (px - v.x) * k, y: py - (py - v.y) * k };
-    });
+    setView((v) => zoomedAt(v, { x: cx - r.left, y: cy - r.top }, factor, DEFAULT_LIMITS));
   }, []);
   const zoomCenter = useCallback(
     (factor) => {
@@ -1309,7 +1289,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   }, [patchCards, notify]);
 
   // Fit the selection together like a puzzle, from its top-left corner: own sizes, small gaps, as little
-  // empty space as possible (pack.js). Cards that overlap move as one. Selected cards are always drawn,
+  // empty space as possible (packTight). Cards that overlap move as one. Selected cards are always drawn,
   // also off screen, so every one can be measured. A selected picture or file shows an "Add a caption" row
   // that goes away again: .resting hides it meanwhile, or it would leave uneven gaps and false overlaps.
   const arrangeTight = useCallback(() => {
@@ -1371,18 +1351,15 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
 
   const fitAll = useCallback(() => {
     const cs = S.current.cards;
-    const rs = Object.values(cs)
-      .filter((c) => !c.column_id || !cs[c.column_id])
-      .map(rectOf);
-    if (!rs.length) return;
-    const x1 = Math.min(...rs.map((r) => r.x));
-    const y1 = Math.min(...rs.map((r) => r.y));
-    const x2 = Math.max(...rs.map((r) => r.x + r.w));
-    const y2 = Math.max(...rs.map((r) => r.y + r.h));
+    const all = boundsOf(
+      Object.values(cs)
+        .filter((c) => !c.column_id || !cs[c.column_id])
+        .map(rectOf)
+    );
+    if (!all) return;
     const el = canvasRef.current;
-    const pad = 60;
-    const s = clamp(Math.min((el.clientWidth - pad * 2) / (x2 - x1 || 1), (el.clientHeight - pad * 2) / (y2 - y1 || 1)), MIN_S, 1);
-    setView({ s, x: (el.clientWidth - (x2 - x1) * s) / 2 - x1 * s, y: (el.clientHeight - (y2 - y1) * s) / 2 - y1 * s });
+    // Never closer than 100%: a board with one small card isn't blown up.
+    setView(fit(all, { w: el.clientWidth, h: el.clientHeight }, { pad: 60, minScale: DEFAULT_LIMITS.minScale, maxScale: 1 }));
   }, []);
 
   // Move cards to another board, below everything on it (land.js). back: their patches for undo, with the
@@ -1846,10 +1823,10 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           const a = toWorld(b.x1, b.y1);
           const z = toWorld(b.x2, b.y2);
           const next = new Set(g.base);
+          const area = { x: a.x, y: a.y, w: z.x - a.x, h: z.y - a.y };
           for (const c of Object.values(S.current.cards)) {
             if (c.column_id && S.current.cards[c.column_id]) continue;
-            const r = rectOf(c);
-            if (r.x < z.x && r.x + r.w > a.x && r.y < z.y && r.y + r.h > a.y) next.add(c.id);
+            if (intersects(rectOf(c), area)) next.add(c.id);
           }
           setSel(next);
         } else if (g.type === 'maybe-drag') {
@@ -2061,11 +2038,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         const d = Math.hypot(a.x - b.x, a.y - b.y);
         const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
         const r = canvasRef.current.getBoundingClientRect();
-        const v0 = g.v0;
-        const s = clamp((v0.s * d) / g.d0, MIN_S, MAX_S);
-        const wx = (g.m0.x - r.left - v0.x) / v0.s;
-        const wy = (g.m0.y - r.top - v0.y) / v0.s;
-        setView({ s, x: m.x - r.left - wx * s, y: m.y - r.top - wy * s });
+        const inside = (p) => ({ x: p.x - r.left, y: p.y - r.top });
+        setView(pinch({ view: g.v0, fingers: { middle: inside(g.m0), apart: g.d0 } }, { middle: inside(m), apart: d }, DEFAULT_LIMITS));
         return;
       }
       if (e.pointerId !== g.id) return;
@@ -2458,14 +2432,14 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       const r1 = rects.current.get(a.from_card);
       const r2 = rects.current.get(a.to_card);
       if (!r1 || !r2) continue;
-      const p1 = edgePoint(r1, r2.x + r2.w / 2, r2.y + r2.h / 2);
-      const p2 = edgePoint(r2, r1.x + r1.w / 2, r1.y + r1.h / 2);
+      const p1 = edgePoint(r1, { x: r2.x + r2.w / 2, y: r2.y + r2.h / 2 });
+      const p2 = edgePoint(r2, { x: r1.x + r1.w / 2, y: r1.y + r1.h / 2 });
       items.push({ a, p1, p2, st: arrowStyle(a) });
     }
     let temp = null;
     if (tempArrow) {
       const r = rects.current.get(tempArrow.from);
-      if (r) temp = { p1: edgePoint(r, tempArrow.x, tempArrow.y), p2: tempArrow };
+      if (r) temp = { p1: edgePoint(r, tempArrow), p2: tempArrow };
     }
     return (
       <svg className="arrows" width="1" height="1">

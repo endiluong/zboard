@@ -9,7 +9,10 @@ const el = (id: string, more: Partial<BoardElement> = {}): BoardElement => ({ id
 const three = () => createBoard({ elements: [el('a'), el('b', { x: 300 }), el('c', { x: 600 })] });
 
 test('the public API is exactly this', () => {
-  expect(Object.keys(core).sort()).toEqual(['DEFAULT_LIMITS', 'DEFAULT_TIMINGS', 'createBoard']);
+  expect(Object.keys(core).sort()).toEqual([
+    ...['DEFAULT_LIMITS', 'DEFAULT_TIMINGS', 'createBoard'],
+    ...['bornOrder', 'boundsOf', 'edgePoint', 'fit', 'intersects', 'packTight', 'pinch', 'stackOrder', 'toWorld', 'unitsOf', 'zoomAt'],
+  ].sort());
 });
 
 test('a session: load, select, move, measure, look elsewhere, undo', async () => {
