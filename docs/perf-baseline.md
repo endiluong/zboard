@@ -31,7 +31,7 @@ demo's server runs inside the browser (`web/demo/sw.js`) and keeps its data in t
    | pinch | two touch pointers, 100% → 300% → 100% | 3 s |
    | drag 1 | one note, a loop of 300 × 300 px and back | 2.5 s |
    | drag 100 | a 10 × 10 block, box-selected at 50%, same loop | 2.5 s |
-   | resize | one note, +300 px wide and back | 2.5 s |
+   | resize | one note, +300 px wide, released there (so the release saves it) | 2.5 s |
 
 5. Shows one block of text: device, refresh rate, open time, memory (Chromium only), and per test:
    frames, p50 / p95 / p99 / longest frame, % of frames over 16.7 ms (0.5 ms is allowed for timer
@@ -48,8 +48,16 @@ demo's server runs inside the browser (`web/demo/sw.js`) and keeps its data in t
    of numbers, so a browser that ignored the synthetic input, or a change that broke a gesture, shows
    up. **Copy results** copies it as plain text.
 
-The board ends as it started: every drag and resize returns to its start (dragged cards do come to
-the top of the stack).
+The board ends as it started. Each drag ends where it began, and the release is sent one frame after
+the last move. The bench sends input inside an animation frame, and React renders each move in a task
+after it. Board's release handler saves the positions React last rendered, so a release sent in the
+same frame as the last move would save the move before it and leave the cards a few px off.
+The Checks line shows how far each drop landed from its start, and anything over 0.5 px fails the test.
+Dragged cards do come to the top of the stack. The resize is put back to its start width after the
+timed part, outside the numbers. Between tests, Escape clears the selection. A test fails if a card
+is still selected after it, or if the width couldn't be put back. A kept board is reused only while
+every card is still on its grid cell. Otherwise (moved by hand, or by an older version of the bench)
+it is deleted and seeded again.
 
 Settings, in the address:
 
@@ -124,7 +132,9 @@ PW=$PWD/e2e/node_modules/playwright-core PW_CHANNEL=chromium \
 It exits with code 1 if any run failed or any test is marked FAILED, names them at the end, and
 leaves failed runs out of the medians (the median block says how many). With an even number of runs
 the median is the mean of the two middle values. The median block ends with
-the Checks line (medians) and how many cards each run selected for drag 100.
+the Checks line (medians), how many cards each run selected for drag 100, and per run whether the board
+was seeded or reused and how far the drops landed from their start. "reused" on every run after the
+first means no run left a card moved on the demo server.
 
 `BENCH_PORT` (default 4250) and `DEMO_DIR` change where it serves from. One browser at a time.
 Headless Chromium has no real screen: its frames run on a 60 Hz timer and paint is cheap, so its
@@ -142,56 +152,62 @@ frames run on a 60 Hz timer, so frame times mostly stay at 16.7 ms; compare js50
 
 ```
 median of 3 runs: n=300, images=30, headless Chromium
-load board: 7 ms · then first paint: 34 ms
+load board: 7 ms · then first paint: 38 ms
 with no input: js50 0.1, js95 0.1 ms
 test      frames    p50    p95    p99    max  >16.7   js50   js95  endmax
-pan          181   16.7   16.7   16.8   16.8   0.0%    0.8    2.4    16.8
-zoom         181   16.7   16.7   16.8   16.8   0.0%    1.7    3.8    16.8
-pinch        181   16.7   16.7   16.8   16.8   0.0%    0.8    1.2    16.8
-drag 1       151   16.7   16.8   16.8   16.8   0.0%    0.9    1.5    16.8
-drag 100     151   16.7   16.7   16.8   16.8   0.0%    4.2    5.8    16.8
-resize       151   16.7   16.7   16.8   16.8   0.0%    1.2    1.5    16.8
-Checks (median): pan 1500 px · zoom down to 15% · pinch up to 300% · drag 1 300 px · drag 100 500 px · resize +300 px
+pan          182   16.7   16.7   16.8   16.8   0.0%    0.8    2.3    16.8
+zoom         182   16.7   16.8   16.8   16.8   0.0%    1.8    3.8    16.8
+pinch        182   16.7   16.7   16.8   16.8   0.0%    0.7    1.2    16.7
+drag 1       152   16.7   16.8   16.8   16.8   0.0%    1.0    1.6    16.8
+drag 100     152   16.7   16.8   16.8   16.8   0.0%    4.6    6.9    16.8
+resize       152   16.7   16.8   16.8   16.8   0.0%    1.5    2.0    16.8
+Checks (median): pan 1500 px · zoom down to 15% · pinch up to 300% · drag 1 300 px · drag 100 500 px · resize +300 px (saved +300 px)
 Selected for drag 100, per run: 100, 100, 100
+Board per run: seeded, reused, reused · dropped from start (drag 1 / drag 100), per run: 0.0/0.0, 0.0/0.0, 0.0/0.0 px
 ```
 
 ```
 median of 3 runs: n=1000, images=100, headless Chromium
-load board: 17 ms · then first paint: 39 ms
+load board: 16 ms · then first paint: 41 ms
 with no input: js50 0.1, js95 0.2 ms
 test      frames    p50    p95    p99    max  >16.7   js50   js95  endmax
-pan          181   16.7   16.8   16.8   16.8   0.0%    0.8    2.0    16.8
-zoom         179   16.7   16.8   16.8   50.0   0.6%    7.7   11.9    16.8
-pinch        181   16.7   16.7   16.8   16.8   0.0%    0.8    1.2    16.8
-drag 1       151   16.7   16.7   16.8   16.8   0.0%    1.4    2.1    16.8
-drag 100     151   16.7   16.8   16.8   16.8   0.0%    5.3    7.5    16.8
-resize       151   16.7   16.7   16.8   16.8   0.0%    1.9    2.4    16.8
-Checks (median): pan 1500 px · zoom down to 15% · pinch up to 300% · drag 1 300 px · drag 100 500 px · resize +300 px
+pan          182   16.7   16.7   16.8   16.8   0.0%    0.8    2.0    16.8
+zoom         180   16.7   16.7   16.8   50.0   0.6%    7.8   12.0    16.8
+pinch        182   16.7   16.7   16.8   16.8   0.0%    0.8    1.2    16.8
+drag 1       152   16.7   16.8   16.8   16.8   0.0%    1.4    2.0    16.8
+drag 100     152   16.7   16.7   16.8   16.8   0.0%    5.4    7.7    16.8
+resize       152   16.7   16.7   16.8   16.8   0.0%    1.9    2.2    16.8
+Checks (median): pan 1500 px · zoom down to 15% · pinch up to 300% · drag 1 300 px · drag 100 500 px · resize +300 px (saved +300 px)
 Selected for drag 100, per run: 100, 100, 100
+Board per run: seeded, reused, reused · dropped from start (drag 1 / drag 100), per run: 0.0/0.0, 0.0/0.0, 0.0/0.0 px
 ```
 
 ```
 median of 3 runs: n=10000, images=1000, headless Chromium
-load board: 139 ms · then first paint: 40 ms
-with no input: js50 0.1, js95 0.1 ms
+load board: 138 ms · then first paint: 49 ms
+with no input: js50 0.0, js95 0.2 ms
 test      frames    p50    p95    p99    max  >16.7   js50   js95  endmax
-pan          181   16.7   16.7   16.8   16.8   0.0%    0.9    2.2    16.8
-zoom         178   16.7   16.8   16.8   66.6   0.6%    6.6   14.7    16.8
-pinch        181   16.7   16.7   16.8   16.8   0.0%    0.8    1.4    16.8
-drag 1       151   16.7   16.8   16.8   16.8   0.0%    5.1    6.1    16.8
-drag 100     151   16.7   16.7   16.8   16.8   0.0%    9.6   11.5    16.8
-resize       151   16.7   16.7   16.8   16.8   0.0%    5.8    6.2    16.8
-Checks (median): pan 1500 px · zoom down to 15% · pinch up to 300% · drag 1 300 px · drag 100 500 px · resize +300 px
+pan          182   16.7   16.7   16.8   16.8   0.0%    0.9    2.3    16.8
+zoom         179   16.7   16.8   16.8   66.6   0.6%    6.6   14.6    16.8
+pinch        182   16.7   16.8   16.8   16.8   0.0%    0.8    1.5    16.8
+drag 1       152   16.7   16.8   16.8   16.8   0.0%    5.0    5.7    16.8
+drag 100     152   16.7   16.7   16.8   16.8   0.0%    9.4   12.0    16.8
+resize       152   16.7   16.7   16.8   16.8   0.0%    5.5    6.0    16.8
+Checks (median): pan 1500 px · zoom down to 15% · pinch up to 300% · drag 1 300 px · drag 100 500 px · resize +300 px (saved +300 px)
 Selected for drag 100, per run: 100, 100, 100
+Board per run: seeded, reused, reused · dropped from start (drag 1 / drag 100), per run: 0.0/0.0, 0.0/0.0, 0.0/0.0 px
 ```
 
-Seeding (first run only): 0.7 s for n=300, 2.2 s for n=1000, 36 s for n=10000. Every run in these
-blocks passed every gesture check. One earlier set of 3 runs at n=10000 failed drag 100 because the
-box selected 110 cards in all three; the next 4 runs selected 100. The cause is not known yet (the error
-now says how many rows and columns the box caught). Against the 2 ms target, js95 is over it in
+Seeding (first run only): 0.6 s for n=300, 2.2 s for n=1000, 36 s for n=10000. Every run in these
+blocks passed every gesture check. Before the release was moved a frame later, drag 100 sometimes
+selected 109 or 110 cards: each drop saved the move before the last, so cards drifted on the kept
+board until the box caught an 11th column. With the release put back in the last move's frame for
+a test (n=1000, 3 runs), drag 1 dropped its card 13 px off and drag 100 selected 110 cards. With the
+fix, 5 runs each at n=300, 1000 and 10000 selected 100 every time and dropped every card at its start
+(0.0 px). Against the 2 ms target, js95 is over it in
 zoom and drag 100 at every size, and in pan and resize in some sizes (headless numbers, so trends only).
-The end of each gesture (endmax) stays at one frame here, except one 33 ms frame after a drag 100 drop
-at n=10000 (one run of three).
+The end of each gesture (endmax), now including the resize's save, stays at one frame (16.7–16.8 ms)
+in every block.
 
 ### After step 3 (fast path for panning), headless Chromium
 

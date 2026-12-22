@@ -165,9 +165,12 @@ async function seed() {
   let old = lsGet(key);
   if (old?.boardId) {
     const d = await api('GET', `/api/boards/${old.boardId}`).catch(() => null);
-    if (d && d.cards.length === total) return { boardId: old.boardId, seeded: false, ms: 0 };
+    // Reused only if every card is still on its grid cell: a board moved by hand (or by the drift an
+    // older bench caused, releasing before the last move was drawn) is made again.
+    const onGrid = (c) => c.x % CELL_W === 0 && c.y % CELL_H === 0;
+    if (d && d.cards.length === total && d.cards.every(onGrid)) return { boardId: old.boardId, seeded: false, ms: 0 };
     if (d && old.cardId) {
-      status('deleting an unfinished bench board');
+      status('deleting an old or unfinished bench board');
       await api('POST', '/api/cards/delete', { ids: [old.cardId] }).catch(() => {});
     }
   }
@@ -220,8 +223,11 @@ function pointer(type, el, x, y, o = {}) {
 const at = (x, y) => document.elementsFromPoint(x, y).find((el) => !el.closest('.zb-bench')) || document.body;
 
 // Calls step(p) once per animation frame for ms (p goes 0 → 1), recording every frame's length, then
-// end() (the release) in the last of those frames, and goes on recording frame lengths for END_MS after
-// it in frames.end: the drop and its save, the pan's last render, the zoom settle and layer redraw.
+// end() (the release) in the frame after the last step, and goes on recording frame lengths for END_MS
+// after it in frames.end. The release waits a frame because React renders each move in a task after
+// the input: sent in the same frame as the last move, the drop would save the move before it (Board's
+// up handler reads the card positions React last rendered), and every drag would leave its cards a
+// few px off, on a board the next run reuses. Frames timed: the drop and its save, the pan's last render, the zoom settle and layer redraw.
 // frames.work: per frame, the main-thread time from the input to the end of the work it queued. The
 // input is sent inside an animation frame callback, so this holds: the event handlers; the browser's
 // own rendering step for that frame (style, layout, paint), which runs before any task; React's
@@ -242,6 +248,7 @@ async function timed(ms, step, end) {
     let start = 0;
     let last = 0;
     let ended = 0;
+    let lastStep = 0;
     function tick(t) {
       if (!start) start = last = t;
       else {
@@ -254,6 +261,17 @@ async function timed(ms, step, end) {
         else setTimeout(() => (ch.port1.close(), resolve(frames)), 50);
         return;
       }
+      if (lastStep) {
+        // The frame after the last move: React has rendered it, so the release drops where it ends.
+        ended = t;
+        try {
+          end?.();
+        } catch (e) {
+          console.error(e);
+        }
+        requestAnimationFrame(tick);
+        return;
+      }
       const p = Math.min(1, (t - start) / ms);
       w0 = performance.now();
       try {
@@ -262,14 +280,7 @@ async function timed(ms, step, end) {
         console.error(e);
       }
       ch.port2.postMessage(0);
-      if (p >= 1) {
-        ended = t;
-        try {
-          end?.();
-        } catch (e) {
-          console.error(e);
-        }
-      }
+      if (p >= 1) lastStep = t;
       requestAnimationFrame(tick);
     }
     requestAnimationFrame(tick);
@@ -318,13 +329,16 @@ function gapNear(card) {
   const el = at(x, y);
   return el.closest('[data-card-id], .sel-frame, button, .toolbar, .float-bar') ? null : { x, y, el };
 }
-function clickEmpty() {
-  const card = cardNearCenter(null);
-  const g = card && gapNear(card);
-  if (!g) return;
-  pointer('pointerdown', g.el, g.x, g.y);
-  pointer('pointerup', document.body, g.x, g.y);
+// Escape on the board clears the selection (no empty spot needed, so it works on any screen size).
+// Returns how many cards are still selected after it, normally 0.
+async function clearSelection() {
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur?.();
+  document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await frame();
+  await frame();
+  return document.querySelectorAll('.world .sel-frame').length;
 }
+const cardEl = (id) => document.querySelector(`.world [data-card-id="${CSS.escape(id)}"]`);
 
 // What each test saw happen, read from inline styles only (no layout work inside timed frames), so
 // the result shows the synthetic input really reached the board in this browser.
@@ -393,7 +407,9 @@ const TESTS = [
       if (!card) throw new Error('no note on screen');
       const x0 = card.r.left + card.r.width / 2;
       const y0 = card.r.top + Math.min(30, card.r.height / 2);
+      const id = card.el.dataset.cardId;
       const left0 = px(card.el, 'left');
+      const top0 = px(card.el, 'top');
       pointer('pointerdown', card.el, x0, y0);
       const frames = await timed(2500, (p) => {
         const a = p * Math.PI * 2;
@@ -401,7 +417,8 @@ const TESTS = [
         watch('drag1', Math.abs(px(card.el, 'left') - left0));
       }, () => pointer('pointerup', document.body, x0, y0));
       await settle(300);
-      clickEmpty();
+      const el = cardEl(id);
+      seen.drag1Off = Math.hypot(px(el, 'left') - left0, px(el, 'top') - top0);
       return frames;
     },
   },
@@ -434,6 +451,9 @@ const TESTS = [
     run: async ({ card }) => {
       const x0 = card.r.left + card.r.width / 2;
       const y0 = card.r.top + Math.min(20, card.r.height / 2);
+      const ids = [...document.querySelectorAll('.world .sel-frame[data-handle-for]')].map((f) => f.dataset.handleFor);
+      const pos = () => ids.map((id) => [px(cardEl(id), 'left'), px(cardEl(id), 'top')]);
+      const start = pos();
       const left0 = px(card.el, 'left');
       pointer('pointerdown', card.el, x0, y0);
       const frames = await timed(2500, (p) => {
@@ -442,8 +462,8 @@ const TESTS = [
         watch('drag100', Math.abs(px(card.el, 'left') - left0));
       }, () => pointer('pointerup', document.body, x0, y0));
       await settle(500);
-      clickEmpty();
-      await zoomTo(1);
+      const end = pos();
+      seen.drag100Off = Math.max(0, ...start.map(([x, y], i) => Math.hypot(end[i][0] - x, end[i][1] - y)));
       return frames;
     },
   },
@@ -461,19 +481,47 @@ const TESTS = [
       if (!h) throw new Error('no resize handle');
       return { h, el: card.el };
     },
-    run: async ({ h, el }) => {
+    run: async (prep) => {
+      const { h, el } = prep;
       const r = h.getBoundingClientRect();
       const x0 = r.left + r.width / 2;
       const y0 = r.top + r.height / 2;
       pointer('pointerdown', h, x0, y0);
-      const w0 = px(el, 'width');
+      const w0 = (prep.w0 = px(el, 'width'));
+      // Out to +300 px and released there, so the release saves the new width (endmax holds that save).
       const frames = await timed(2500, (p) => {
-        pointer('pointermove', document.body, x0 + Math.sin(p * Math.PI) * 300, y0);
+        pointer('pointermove', document.body, x0 + Math.sin((p * Math.PI) / 2) * 300, y0);
         watch('resized', px(el, 'width') - w0);
-      }, () => pointer('pointerup', document.body, x0, y0));
+      }, () => pointer('pointerup', document.body, x0 + 300, y0));
       await settle(300);
-      clickEmpty();
+      seen.resizeSaved = px(el, 'width') - w0;
       return frames;
+    },
+    // Back to the start width (not timed), so the kept board stays as it was seeded.
+    cleanup: async ({ el, w0 }) => {
+      if (!el || w0 == null || px(el, 'width') === w0) return;
+      const id = el.dataset.cardId;
+      if (!document.querySelector(`.sel-frame[data-handle-for="${CSS.escape(id)}"]`)) {
+        const b = el.getBoundingClientRect();
+        pointer('pointerdown', el, b.left + 40, b.top + 20);
+        pointer('pointerup', document.body, b.left + 40, b.top + 20);
+        await settle(300);
+      }
+      const h = document.querySelector(`.sel-frame[data-handle-for="${CSS.escape(id)}"] [data-handle="resize"]`);
+      if (!h) throw new Error('could not put the width back: no resize handle');
+      const r = h.getBoundingClientRect();
+      const x0 = r.left + r.width / 2;
+      const y0 = r.top + r.height / 2;
+      const dx = (w0 - px(el, 'width')) * viewOf().s;
+      pointer('pointerdown', h, x0, y0);
+      for (let i = 1; i <= 10; i++) {
+        pointer('pointermove', document.body, x0 + (dx * i) / 10, y0);
+        await frame();
+      }
+      await frame();
+      pointer('pointerup', document.body, x0 + dx, y0);
+      await settle(300);
+      if (px(el, 'width') !== w0) throw new Error(`could not put the width back: ${px(el, 'width')} px, not ${w0} px`);
     },
   },
 ];
@@ -484,9 +532,19 @@ const CHECKS = {
   pan: () => (seen.panned ?? 0) >= 1000 || `panned only ${Math.round(seen.panned ?? 0)} px`,
   zoom: () => (seen.zoomMin ?? 1) <= 0.2 || `zoomed down to only ${Math.round((seen.zoomMin ?? 1) * 100)}%`,
   pinch: () => (seen.pinchMax ?? 1) >= 2.5 || `pinched up to only ${Math.round((seen.pinchMax ?? 1) * 100)}%`,
-  'drag 1': () => (seen.drag1 ?? 0) >= 100 || `moved only ${Math.round(seen.drag1 ?? 0)} px`,
-  'drag 100': () => (seen.drag100 ?? 0) >= 100 || `moved only ${Math.round(seen.drag100 ?? 0)} px`,
-  resize: () => (seen.resized ?? 0) >= 100 || `widened only ${Math.round(seen.resized ?? 0)} px`,
+  // The drags end where they started, so the card must be back there after the drop (to the pixel).
+  'drag 1': () =>
+    (seen.drag1 ?? 0) < 100
+      ? `moved only ${Math.round(seen.drag1 ?? 0)} px`
+      : (seen.drag1Off ?? 0) < 0.5 || `the card was dropped ${seen.drag1Off.toFixed(1)} px from its start`,
+  'drag 100': () =>
+    (seen.drag100 ?? 0) < 100
+      ? `moved only ${Math.round(seen.drag100 ?? 0)} px`
+      : (seen.drag100Off ?? 0) < 0.5 || `cards were dropped up to ${seen.drag100Off.toFixed(1)} px from their start`,
+  resize: () =>
+    (seen.resized ?? 0) < 100
+      ? `widened only ${Math.round(seen.resized ?? 0)} px`
+      : (seen.resizeSaved ?? 0) >= 100 || `the release kept only +${Math.round(seen.resizeSaved ?? 0)} px`,
 };
 
 // ---------- numbers ----------
@@ -556,8 +614,9 @@ function report(r) {
   lines.push(' endmax: the longest frame in the 800 ms after the release: drop, save, last render, zoom settle)');
   const sn = r.seen;
   const fx = (v, k = 1, u = '') => (v == null ? '-' : Math.round(v * k) + u);
+  const off = (v) => (v == null ? '-' : `${v.toFixed(1)} px`);
   lines.push(
-    `Checks: pan ${fx(sn.panned, 1, ' px')} · zoom down to ${fx(sn.zoomMin, 100, '%')} · pinch up to ${fx(sn.pinchMax, 100, '%')} · drag 1 ${fx(sn.drag1, 1, ' px')} · drag 100 ${fx(sn.drag100, 1, ' px')} (${sn.selected ?? '-'} selected) · resize +${fx(sn.resized, 1, ' px')}`
+    `Checks: pan ${fx(sn.panned, 1, ' px')} · zoom down to ${fx(sn.zoomMin, 100, '%')} · pinch up to ${fx(sn.pinchMax, 100, '%')} · drag 1 ${fx(sn.drag1, 1, ' px')} (dropped ${off(sn.drag1Off)} from start) · drag 100 ${fx(sn.drag100, 1, ' px')} (${sn.selected ?? '-'} selected, dropped up to ${off(sn.drag100Off)} from start) · resize +${fx(sn.resized, 1, ' px')} (saved +${fx(sn.resizeSaved, 1, ' px')})`
   );
   return lines.join('\n');
 }
@@ -596,21 +655,34 @@ async function bench(root) {
   seen = {};
   for (const t of TESTS) {
     status(`running: ${t.name}`);
+    let prep = {};
+    let frames = null;
+    let error = null;
     try {
-      const prep = t.prep ? await t.prep() : {};
+      prep = t.prep ? await t.prep() : {};
       await settle();
-      const frames = await t.run(prep);
-      const ok = CHECKS[t.name]?.() ?? true;
-      if (ok !== true) throw new Error(ok);
-      const js = stats(frames.work || []);
-      const out = { name: t.name, ...stats(frames), js50: js.p50, js95: js.p95, endMax: frames.end.length ? Math.max(...frames.end) : NaN };
-      tests.push(out);
+      frames = await t.run(prep);
     } catch (e) {
-      tests.push({ name: t.name, error: e.message || String(e) });
-    } finally {
-      // The next test starts from the same place even if this one failed halfway: nothing selected, 100%.
-      clickEmpty();
-      if (Math.abs(viewOf().s - 1) > 0.001) await zoomTo(1);
+      error = e;
+    }
+    // The next test starts from the same place even if this one failed halfway: the board as seeded,
+    // nothing selected, 100%.
+    try {
+      await t.cleanup?.(prep);
+    } catch (e) {
+      error ||= e;
+    }
+    const left = await clearSelection();
+    if (Math.abs(viewOf().s - 1) > 0.001) await zoomTo(1);
+    if (!error) {
+      const ok = CHECKS[t.name]?.() ?? true;
+      if (ok !== true) error = new Error(ok);
+      else if (left) error = new Error(`${left} cards still selected after Escape`);
+    }
+    if (error) tests.push({ name: t.name, error: error.message || String(error) });
+    else {
+      const js = stats(frames.work || []);
+      tests.push({ name: t.name, ...stats(frames), js50: js.p50, js95: js.p95, endMax: frames.end.length ? Math.max(...frames.end) : NaN });
     }
     await settle();
   }
