@@ -1,5 +1,7 @@
 import { DEFAULT_UNDO_LIMIT, limitsFrom } from './config/index.ts';
 import { keptIds, keptRects, mergedRects, patched, replaced, selected, withoutIds } from './store/collections.ts';
+import { createRouter, NOTHING } from './input/router.ts';
+import { createFrames } from './store/frames.ts';
 import { createStore } from './store/store.ts';
 import { createUndo } from './store/undo.ts';
 import type { Board, BoardElement, BoardOptions, View } from './types.ts';
@@ -20,7 +22,10 @@ export function createBoard(options: BoardOptions = {}): Board {
     rects: new Map(),
     view: within(options.view ?? START, START),
     selection: EMPTY,
+    resizing: EMPTY,
   });
+  const frames = createFrames(NOTHING);
+  const input = createRouter({ store, limits, policy: options.policy ?? {}, host: options.host, show: frames.set });
 
   // Rects and selection only ever name elements the board has.
   const setElements = (elements: ReadonlyMap<string, BoardElement>) => {
@@ -32,6 +37,13 @@ export function createBoard(options: BoardOptions = {}): Board {
     getState: store.get,
     subscribe: store.subscribe,
     on: store.on,
+    getTransient: frames.get,
+    subscribeFrame: frames.subscribe,
+
+    pointerDown: input.down,
+    pointerMove: input.move,
+    pointerUp: input.up,
+    pointerCancel: (e) => input.cancel(e.pointerId),
 
     setElements: (list) => setElements(replaced(store.get().elements, list)),
     applyPatches: (patches) => store.update({ elements: patched(store.get().elements, patches) }),
@@ -59,7 +71,9 @@ export function createBoard(options: BoardOptions = {}): Board {
 
     undo,
     destroy() {
+      input.cancel();
       store.clear();
+      frames.clear();
       undo.clear();
     },
   };

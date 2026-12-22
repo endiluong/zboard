@@ -1,0 +1,25 @@
+{
+  "name": "@scope/board-react",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "React hooks for the board engine.",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "zb-source": "./src/index.ts"
+    }
+  },
+  "dependencies": {
+    "@scope/board-core": "0.0.0"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.33",
+    "@types/react-dom": "^18.3.7",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  }
+}

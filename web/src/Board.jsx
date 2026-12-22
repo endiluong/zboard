@@ -1,9 +1,11 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_LIMITS, bornOrder, boundsOf, createBoard, edgePoint, fit, intersects, packTight, pinch, stackOrder, toWorld as worldAt, zoomAt as zoomedAt } from '@scope/board-core';
+import { boxIn, drawResize, sendPointer } from '@scope/board-dom';
+import { useBoard, useBoardEvent } from '@scope/board-react';
 import { api, openEvents, uploadFile, uploadFiles, uploadLimit } from './api.js';
 import { PIECE, cancelUpload, getJobs, onFinished, repickUpload, resumeUploads, retryUpload, startUpload, subscribe } from './uploads.js';
 import { bootDone } from './boot.js';
-import { CardView, SelectionFrame, youtubeId } from './Cards.jsx';
+import { CardView, SelectionFrame, shownWidth, youtubeId } from './Cards.jsx';
 import ImageViewer from './ImageViewer.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import MoveTo from './MoveTo.jsx';
@@ -123,7 +125,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const [box, setBox] = useState(null);
   const [hint, setHint] = useState(null);
   const [dragIds, setDragIds] = useState(EMPTY);
-  const [resizing, setResizing] = useState(null); // card id while its resize handle is pulled
   const [lift, setLift] = useState(null); // { id, v }: a card held on a touch screen (styles.css, [data-lift])
   const [tempArrow, setTempArrow] = useState(null);
   const [ghost, setGhost] = useState(null);
@@ -177,8 +178,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const fileInput = useRef(null);
   const cameraInput = useRef(null);
   const rects = useRef(new Map());
-  // The board engine. It only keeps the undo steps so far; the rest of the board moves into it step by step.
-  const [engine] = useState(() => createBoard());
+  // The board engine. It keeps the undo steps and resizes cards; the rest of the board moves into it step by
+  // step. Until then it knows only the card being resized, and nothing of the selection, so only the card
+  // whose handle is pulled gets another width.
+  const [engine] = useState(() => createBoard({ host: { hitAt: (e) => ({ kind: 'handle', id: cardIdAt(e.target), handle: 'resize' }) } }));
+  const resizing = useBoard((s) => s.resizing, { board: engine }); // ids of the cards whose handle is pulled
   const fresh = useRef(new Set());
   const creating = useRef(new Map());
   const gesture = useRef(null);
@@ -339,25 +343,19 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   // Card rectangles in world units, measured from offsets (never on pan). Cards culled off
   // screen keep their last size and follow their card's place; while dragging, only the dragged cards are measured again.
   const measureFrame = useRef(0);
+  const cardNode = (id) => worldRef.current.querySelector(`[data-card-id="${CSS.escape(id)}"]`);
   const measure = useCallback((only) => {
     const world = worldRef.current;
     if (!world) return;
     const m = new Map(rects.current);
-    const els = only ? [...only].map((id) => world.querySelector(`[data-card-id="${CSS.escape(id)}"]`)).filter(Boolean) : world.querySelectorAll('[data-card-id]');
+    const els = only ? [...only].map(cardNode).filter(Boolean) : world.querySelectorAll('[data-card-id]');
     let changed = false;
     for (const el of els) {
-      let x = 0;
-      let y = 0;
-      let e = el;
-      while (e && e !== world) {
-        x += e.offsetLeft;
-        y += e.offsetTop;
-        e = e.offsetParent;
-      }
       const id = el.dataset.cardId;
       const old = m.get(id);
-      if (old && old.x === x && old.y === y && old.w === el.offsetWidth && old.h === el.offsetHeight) continue;
-      m.set(id, { x, y, w: el.offsetWidth, h: el.offsetHeight });
+      const box = boxIn(world, el);
+      if (old && old.x === box.x && old.y === box.y && old.w === box.w && old.h === box.h) continue;
+      m.set(id, box);
       changed = true;
     }
     if (!only) {
@@ -385,9 +383,31 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     cancelAnimationFrame(measureFrame.current);
     measureFrame.current = requestAnimationFrame(() => measure());
   }, [measure]);
+  // While a handle is pulled its card's width goes straight into the page, once per frame; `cards` gets it on
+  // release. Measuring moves the frame and the arrows along.
+  const stopResize = useRef(null);
+  useEffect(() => {
+    const shown = (id, w) => (S.current.cards[id] ? shownWidth(S.current.cards[id], w) : w);
+    const stop = drawResize(engine, { nodeOf: cardNode, shownWidth: shown, onDraw: measure });
+    return () => {
+      stop();
+      stopResize.current?.();
+    };
+  }, [engine, measure]);
+  useLayoutEffect(() => engine.setView(view), [engine, view]); // the scale a pull is counted at
+  useLayoutEffect(() => {
+    if (!resizing.size) return;
+    const canvas = canvasRef.current;
+    gesture.current = { type: 'resize', ids: [...resizing] };
+    canvas.classList.add('gesturing');
+    return () => {
+      gesture.current = null;
+      canvas.classList.remove('gesturing');
+    };
+  }, [resizing]);
   useLayoutEffect(() => {
     const g = gesture.current;
-    measure(g?.type === 'drag' || g?.type === 'resize' ? new Set(g.ids || [g.id]) : null);
+    measure(g?.type === 'drag' || g?.type === 'resize' ? new Set(g.ids) : null);
   }, [cards, measure]);
 
   // The board content is always its own GPU layer (.world has will-change: transform), so panning
@@ -652,6 +672,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     },
     [applyArrows, pushUndo, notify]
   );
+
+  useBoardEvent('commit', ({ patches, before }) => patchCards(patches, () => patchCards(before)), { board: engine });
 
   const undo = useCallback(async () => {
     try {
@@ -1689,10 +1711,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         e.preventDefault();
         const handle = t.closest('[data-handle]').dataset.handle;
         if (handle === 'resize') {
-          g = { type: 'resize', id, sx: e.clientX, w0: c.w || DEFAULT_W[c.type] };
-          setResizing(id);
+          engine.setElements([{ id, type: c.type, x: c.x, y: c.y, w: c.w || DEFAULT_W[c.type], h: null, z: c.z ?? 0, parent: null, order: null }]);
+          stopResize.current = sendPointer(engine, e);
+          return;
         }
-        else if (handle === 'move') g = { type: 'maybe-drag', ids: S.current.sel.has(id) ? [...S.current.sel] : [id], sx: e.clientX, sy: e.clientY };
+        if (handle === 'move') g = { type: 'maybe-drag', ids: S.current.sel.has(id) ? [...S.current.sel] : [id], sx: e.clientX, sy: e.clientY };
         else g = { type: 'arrow', from: id };
       } else if (t.closest('input, textarea, select, button, a, video, .card-reader, [contenteditable="true"], .float-bar, .format-bar')) {
         return;
@@ -1809,10 +1832,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         const s = live.current.s;
         if (g.type === 'pan') {
           panTo(g.vx + ev.clientX - g.sx, g.vy + ev.clientY - g.sy);
-        } else if (g.type === 'resize') {
-          const w = Math.max(120, Math.round(g.w0 + (ev.clientX - g.sx) / s));
-          setCards((p) => ({ ...p, [g.id]: { ...p[g.id], w } }));
-          g.w = w;
         } else if (g.type === 'arrow') {
           setTempArrow({ from: g.from, ...toWorld(ev.clientX, ev.clientY) });
         } else if (g.type === 'box') {
@@ -1888,7 +1907,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         const g = gesture.current;
         gesture.current = null;
         if (!g) return;
-        if (g.type === 'resize') setResizing(null);
         if (g.type === 'pan') endPan();
         if (ev.type === 'pointercancel' && g.type === 'tool') {
           setGhost(null);
@@ -1897,8 +1915,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         }
         if (g.type === 'pan' && g.menu && Math.hypot(ev.clientX - g.sx, ev.clientY - g.sy) < 4) {
           openMenuRef.current(ev.clientX, ev.clientY, g.target);
-        } else if (g.type === 'resize' && g.w && g.w !== g.w0) {
-          patchCards([{ id: g.id, w: g.w }], () => patchCards([{ id: g.id, w: g.w0 }]));
         } else if (g.type === 'arrow') {
           setTempArrow(null);
           // A handle counts as its own card (it sits in the frame, outside the card), so a click on it is no arrow.
@@ -2356,7 +2372,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   // Cards shown live, not in the far-out picture: the ones being dragged, typed in or resized. Selected
   // cards are painted in the picture like the rest (their frame stays live above it), so a covered card
   // stays covered far out too.
-  const liveIds = useMemo(() => new Set([...dragIds, editing, resizing].filter(Boolean)), [dragIds, editing, resizing]);
+  const liveIds = useMemo(() => new Set([...dragIds, editing, ...resizing].filter(Boolean)), [dragIds, editing, resizing]);
 
   // Watch card sizes. Keyed on which cards are rendered, not their positions, so a drag
   // does not re-subscribe every card on every mouse move.

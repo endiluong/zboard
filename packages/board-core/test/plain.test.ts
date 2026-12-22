@@ -1,6 +1,6 @@
 // The core driven by plain objects in Node: no adapter, no DOM, no framework. It keeps the API from
 // becoming React-shaped. If something can only be tested through React, the API is wrong.
-// Pointer input joins this file with the gestures (steps 6 to 9 of docs/engine-extract-plan.md).
+// The other gestures join resize here as they move into the core (steps 8 and 9 of docs/engine-extract-plan.md).
 import { expect, test } from 'vitest';
 import * as core from '@scope/board-core';
 import { createBoard, type BoardElement } from '@scope/board-core';
@@ -11,7 +11,7 @@ const three = () => createBoard({ elements: [el('a'), el('b', { x: 300 }), el('c
 test('the public API is exactly this', () => {
   expect(Object.keys(core).sort()).toEqual([
     ...['DEFAULT_LIMITS', 'DEFAULT_TIMINGS', 'createBoard'],
-    ...['bornOrder', 'boundsOf', 'createSpatialIndex', 'edgePoint', 'fit', 'intersects', 'packTight', 'pinch', 'stackOrder', 'toWorld', 'unitsOf', 'zoomAt'],
+    ...['bornOrder', 'boundsOf', 'createSpatialIndex', 'edgePoint', 'fit', 'intersects', 'packTight', 'pinch', 'resizeRects', 'stackOrder', 'toWorld', 'unitsOf', 'zoomAt'],
   ].sort());
 });
 

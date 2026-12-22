@@ -1,6 +1,6 @@
 import type { BoardEvents, BoardState } from '../types.ts';
 
-type EventOf<K extends keyof BoardEvents = keyof BoardEvents> = { [T in K]: { type: T; data: BoardEvents[T] } }[K];
+export type EventOf<K extends keyof BoardEvents = keyof BoardEvents> = { [T in K]: { type: T; data: BoardEvents[T] } }[K];
 
 /** Holds the state and tells the listeners. Every change to a board goes through update(). */
 export function createStore(initial: BoardState) {
@@ -39,13 +39,16 @@ export function createStore(initial: BoardState) {
 
   return {
     get: () => state,
-    update(change: Partial<BoardState>) {
+    /** event: told after the listeners heard of the change. */
+    update(change: Partial<BoardState>, event?: EventOf) {
       const next = { ...state, ...change };
-      if ((Object.keys(next) as (keyof BoardState)[]).every((k) => next[k] === state[k])) return;
-      const before = state;
-      state = next;
-      dirty = true;
-      if (state.selection !== before.selection) events.push({ type: 'selectionChange', data: { ids: state.selection } });
+      if ((Object.keys(next) as (keyof BoardState)[]).some((k) => next[k] !== state[k])) {
+        const before = state;
+        state = next;
+        dirty = true;
+        if (state.selection !== before.selection) events.push({ type: 'selectionChange', data: { ids: state.selection } });
+      }
+      if (event) events.push(event);
       tell();
     },
     subscribe(fn: () => void) {

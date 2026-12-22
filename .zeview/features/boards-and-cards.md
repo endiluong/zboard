@@ -5,7 +5,7 @@ The main surface: an infinite canvas per board holding notes, to-dos, images, li
 ## Sub-features
 
 - `canvas.add`: add a note, to-do, column or board from the toolbar
-- `canvas.move`: drag, resize, multi-select
+- `canvas.move`: drag, resize, multi-select. Resizing runs through the engine packages (`packages/board-core/src/gestures/resize.ts`, `packages/board-dom/src/fast-path/resize.ts`): the width is written straight into the page while the handle is held and reaches React's state on release
 - `canvas.move-to-board`: Move in the selection's toolbar, or right-click > Move to board, opens a window (`web/src/MoveTo.jsx`) with all boards as a folding tree and a search; a click picks, Move moves. Moved cards, also those dropped on a board card or a breadcrumb, land below everything on the target board (`web/src/land.js`); one undo restores places, columns and arrows
 - `canvas.arrange`: Arrange menu tidies a selection into a grid, groups it by label or packs it tight (`packages/board-core/src/math/pack.ts`); undo restores it
 - `canvas.nav`: open a nested board, browser Back goes up
@@ -34,6 +34,7 @@ Preconditions: app started with `zv-app.sh`, logged in, `.canvas` visible.
 
 - `cd e2e && PW=$PWD/node_modules/playwright-core ZB_URL=$URL SHOT_DIR=$RUN_DIR/canvas node --require $H/zv-pw-wsl.cjs step2.mjs`
 - same, with `step17.mjs` (arrange) and `step44-pack-tight.mjs` (pack tight); the packing alone: `npm test -- pack` at the root
+- same, with `step51-resize.mjs`: the card, its frame and its arrows follow while a handle is held; one save on release, undo, cancel, columns, cards widened by labels
 - same, with `step46-move-to-board.mjs` (Move to board: window, landing, undo, roles, phone)
 - same, with `step19.mjs` (Back through the board tree)
 - same, with `step35-stacking.mjs` (stacking) and `step28-handles-on-top.mjs` (touch handles)

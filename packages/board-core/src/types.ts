@@ -50,13 +50,57 @@ export interface BoardState {
   readonly rects: ReadonlyMap<string, Rect>;
   readonly view: View;
   readonly selection: ReadonlySet<string>;
+  /** The elements whose width is being pulled now. */
+  readonly resizing: ReadonlySet<string>;
+}
+
+/** What changes on every pointer move, outside the state so nothing has to render for it. */
+export interface Transient {
+  /** The widths being pulled, or null. */
+  readonly resize: { readonly sizes: ReadonlyMap<string, { w: number }> } | null;
+}
+
+/** A pointer event as a plain object. board-dom makes them from the browser's. */
+export interface PointerInput {
+  pointerId: number;
+  pointerType: 'mouse' | 'pen' | 'touch';
+  clientX: number;
+  clientY: number;
+  /** As in the browser: 0 is the main button, -1 none (on a move). */
+  button: number;
+  shiftKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  /** ms */
+  time: number;
+  /** Whatever was under the pointer. The core only hands it back to the host. */
+  target?: unknown;
+}
+
+/** What a press is on. */
+export type Hit = { kind: 'element'; id: string } | { kind: 'handle'; id: string; handle: 'resize' | 'move' | 'connect' } | { kind: 'empty' } | { kind: 'ui' };
+
+/** What only the one who draws the board can answer. */
+export interface BoardHost {
+  hitAt(e: PointerInput): Hit;
+}
+
+/** What the user may do. Without an answer everything is allowed; roles stay in the app. */
+export interface BoardPolicy {
+  canResize?(id: string): boolean;
 }
 
 export interface BoardEvents {
   selectionChange: { ids: ReadonlySet<string> };
+  /** A gesture changed elements, and the board has the change already. Save it; `before` undoes it. */
+  commit: { kind: 'resize'; patches: Patch[]; before: Patch[] };
 }
 
 export interface BoardOptions {
+  /** Needed for pointer input; without it presses are ignored. */
+  host?: BoardHost;
+  policy?: BoardPolicy;
   elements?: readonly BoardElement[];
   view?: View;
   limits?: Partial<Limits>;
@@ -71,6 +115,16 @@ export interface Board {
   /** Called after every change. Answers the function that stops it. */
   subscribe(listener: () => void): () => void;
   on<K extends keyof BoardEvents>(type: K, fn: (e: BoardEvents[K]) => void): () => void;
+
+  getTransient(): Transient;
+  /** Called on every pointer move of a gesture: do no more than draw it. Answers the function that stops it. */
+  subscribeFrame(fn: (t: Transient) => void): () => void;
+
+  pointerDown(e: PointerInput): void;
+  pointerMove(e: PointerInput): void;
+  pointerUp(e: PointerInput): void;
+  /** Ends the gesture and puts everything back. */
+  pointerCancel(e: PointerInput): void;
 
   /** Replaces every element. Rects and selection of elements that are gone go too. */
   setElements(list: readonly BoardElement[]): void;
@@ -89,6 +143,6 @@ export interface Board {
   clearSelection(): void;
 
   readonly undo: Undo;
-  /** Drops the listeners and the undo steps. Changes after this reach nobody. */
+  /** Ends a gesture that is going on, and drops the listeners and the undo steps. Changes after this reach nobody. */
   destroy(): void;
 }
