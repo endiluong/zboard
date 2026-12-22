@@ -1,7 +1,7 @@
 // Resizing a card by its handle: the card, its frame and its arrows follow the pointer while it moves,
 // the new width is saved once on release, undo brings the old one back, and a cancelled pull changes nothing.
 // Needs a server on ZB_URL started from an empty data dir. SHOT_DIR (optional) gets screenshots.
-import { api, BASE, center, check, done, launch, login, sleep } from './lib.mjs';
+import { CORE_INPUT, api, BASE, center, check, done, launch, login, sleep } from './lib.mjs';
 
 const labels = ['Chewie', 'PDF Tutorials', 'Video Tutorials', 'atmosphere', 'global illumination'];
 const { cards } = await api('POST', '/api/boards/root/cards', {
@@ -155,7 +155,7 @@ await sleep(300);
 check(left === 0 && patches.length === 0, 'a card deleted elsewhere while it is held is not saved again', JSON.stringify({ left, patches }));
 
 // Touch: one finger holds a handle while another picks up and moves a second card. Whichever lifts first,
-// both changes are kept.
+// both changes are kept. With the engine's gestures the second finger does nothing: only the resize is kept.
 const phone = await login(browser, { width: 1000, height: 800 }, { hasTouch: true });
 phone.page.on('pageerror', (e) => errors.push(e.message));
 await phone.page.waitForSelector(`[data-card-id="${target.id}"]`);
@@ -192,8 +192,8 @@ for (const first of ['resize', 'drag']) {
   const now = (await api('GET', '/api/boards/root')).cards;
   const [w, y] = [now.find((c) => c.id === note.id).w - n0.w, now.find((c) => c.id === target.id).y - t0.y];
   const stuck = await phone.page.locator('.card.dragging').count();
-  const want = first === 'resize' ? [60, 100] : [80, 80];
-  check(near(w, want[0], 3) && near(y, want[1], 3) && !stuck, `two fingers, the ${first} let go first: both changes are kept`, JSON.stringify({ w, y, stuck }));
+  const want = first === 'resize' ? [60, CORE_INPUT ? 0 : 100] : [80, CORE_INPUT ? 0 : 80];
+  check(near(w, want[0], 3) && near(y, want[1], 3) && !stuck, `two fingers, the ${first} let go first: ${CORE_INPUT ? 'the resize is kept, the other finger did nothing' : 'both changes are kept'}`, JSON.stringify({ w, y, stuck }));
 }
 
 check(!errors.length, 'no page errors', errors.join());

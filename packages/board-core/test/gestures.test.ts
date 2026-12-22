@@ -142,6 +142,15 @@ test('a child dropped on the board keeps its own width, and undo knows its place
   expect(state().elements.get('kid')).toEqual(el('kid', { parent: 'col', order: 5, w: 400 }));
 });
 
+test('moved by somebody else during the drag: undo goes back to where it was picked up', () => {
+  const { board, down, move, up, commit } = setup();
+  down(on('a'), at(0));
+  move(10);
+  board.applyPatches([{ id: 'a', x: 500 }]);
+  up(10);
+  expect([commit().patches[0]!.x, commit().before[0]!.x]).toEqual([10, 0]);
+});
+
 test('dropped on a target: the board changes nothing and says which target', () => {
   const { drop, down, move, up, commit, state } = setup();
   const target = { kind: 'column', id: 'col', index: 1, data: { before: 5 } };

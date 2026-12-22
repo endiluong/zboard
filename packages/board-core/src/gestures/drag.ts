@@ -6,22 +6,22 @@ interface Drag {
   press: PointerInput;
   held: readonly string[];
   /** Null until the pointer has moved far enough to be a drag and not a click. */
-  moving: { dx: number; dy: number; target: DropTarget | null } | null;
+  moving: { dx: number; dy: number; target: DropTarget | null; before: ReadonlyMap<string, Patch> } | null;
 }
 
 /** Back as it was, in every field a drop may change. */
 const placeOf = ({ id, x, y, z, parent, order }: BoardElement): Patch => ({ id, x, y, z, parent, order });
 
-function drop({ dx, dy, target }: NonNullable<Drag['moving']>, { dragging, elements }: BoardState): Change | null {
-  const now = [...dragging.values()].flatMap((el) => elements.get(el.id) ?? []); // one may have been deleted meanwhile
-  if (!now.length) return null;
+function drop({ dx, dy, target, before }: NonNullable<Drag['moving']>, { dragging, elements }: BoardState): Change | null {
+  const ids = [...dragging.keys()].filter((id) => elements.has(id)); // one may have been deleted meanwhile
+  if (!ids.length) return null;
   const patches = target
     ? []
-    : now.map(({ id }): Patch => {
+    : ids.map((id): Patch => {
         const { x, y, z } = dragging.get(id)!;
         return { id, x: Math.round(x + dx), y: Math.round(y + dy), z, parent: null };
       });
-  return { event: { type: 'commit', data: { kind: 'move', patches, before: now.map(placeOf), dropTarget: target } } };
+  return { event: { type: 'commit', data: { kind: 'move', patches, before: ids.map((id) => before.get(id)!), dropTarget: target } } };
 }
 
 /**
@@ -38,7 +38,9 @@ export const drag: Gesture<Drag> = {
     const ids = [...dragging.keys()];
     const [dx, dy] = [Math.round(mx / view.s), Math.round(my / view.s)];
     const target = dropTargetAt(e, { kind: 'elements', ids: new Set(ids) });
-    s.moving = { dx, dy, target };
+    // Where they were picked up: undo goes back there, also when another device moved one meanwhile.
+    const before = s.moving?.before ?? new Map(ids.map((id) => [id, placeOf(state.elements.get(id)!)]));
+    s.moving = { dx, dy, target, before };
     return { state: { dragging, dropTarget: target }, transient: { drag: { ids, dx, dy } } };
   },
   // It lands where it was last drawn, on the target that was last shown.

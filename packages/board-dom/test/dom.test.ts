@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, expect, test, vi } from 'vitest';
 import { createBoard, type BoardElement } from '@scope/board-core';
-import { boxIn, dotsAt, drawResize, drawView, listenWheel, pointerInput, sendPointer } from '@scope/board-dom';
+import { boxIn, dotsAt, drawResize, drawView, followPointers, listenWheel, pointerInput, sendPointer } from '@scope/board-dom';
 
 const el = (id: string): BoardElement => ({ id, type: 'note', x: 0, y: 0, w: 240, h: null, z: 0, parent: null, order: null });
 const event = (type: string, clientX: number, more: PointerEventInit = {}) => new PointerEvent(type, { pointerId: 1, pointerType: 'mouse', clientX, clientY: 5, button: type === 'pointermove' ? -1 : 0, ...more });
@@ -46,6 +46,23 @@ test('a pull from press to release: drawn once per frame, measured once, committ
   window.dispatchEvent(event('pointermove', 500));
   nextFrame();
   expect(width('a')).toBe('300px');
+});
+
+test('every pointer on the page reaches the board, the presses only when the host gives them', () => {
+  const board = make();
+  const seen: string[] = [];
+  const stop = followPointers(board, (e) => seen.push(e.type));
+  window.dispatchEvent(event('pointermove', 50));
+  board.pointerDown(pointerInput(event('pointerdown', 0)));
+  window.dispatchEvent(event('pointermove', 20));
+  window.dispatchEvent(event('pointerup', 30));
+  expect(board.getState().elements.get('a')!.w).toBe(270);
+  board.pointerDown(pointerInput(event('pointerdown', 0)));
+  window.dispatchEvent(event('pointercancel', 30));
+  expect([board.getState().elements.get('a')!.w, board.isBusy()]).toEqual([270, false]);
+  stop();
+  window.dispatchEvent(event('pointermove', 50));
+  expect(seen).toEqual(['pointermove', 'pointermove', 'pointerup', 'pointercancel']);
 });
 
 test('a cancel, by the browser or because the board goes, puts the width back', () => {
