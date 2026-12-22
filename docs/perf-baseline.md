@@ -211,6 +211,66 @@ zoom and drag 100 at every size, and in pan and resize in some sizes (headless n
 The end of each gesture (endmax), now including the resize's save, stays at one frame (16.7–16.8 ms)
 in every block.
 
+### After step 3 (fast path for panning), headless Chromium
+
+Same machine and command as above, 2026-12-22, `n=<n> runs=3`, after the first review's fixes. "Before"
+is the step 2 build (#64 at 2820acc) measured right before, "after" this branch's build at 1d3639e. The
+bench of that time had no "load board" split and no endmax column; later changes to the bench and the
+saved-view fix (it now skips a view this tab didn't move) don't touch the pan loop it times. Pan only: zoom, pinch,
+drag and resize run the same code as before, so their differences show how much the numbers vary
+between runs.
+
+| pan | js50 before | js50 after | js95 before | js95 after |
+| --- | --- | --- | --- | --- |
+| n=1000 | 0.8 | 0.6 | 2.0 | 1.9 |
+| n=10000 | 0.9 | 0.7 | 2.1 | 2.0 |
+
+After:
+
+```
+median of 3 runs: n=1000, images=100, headless Chromium
+open → first paint (warm): 60 ms
+with no input: js50 0.0, js95 0.1 ms
+test      frames    p50    p95    p99    max  >16.7   js50   js95
+pan          181   16.7   16.8   16.8   16.8   0.0%    0.6    1.9
+zoom         179   16.7   16.8   16.8   50.0   0.6%    7.8   12.6
+pinch        181   16.7   16.7   16.8   16.8   0.0%    0.8    1.2
+drag 1       151   16.7   16.7   16.8   16.8   0.0%    1.4    2.1
+drag 100     151   16.7   16.8   16.8   16.8   0.0%    5.5    7.7
+resize       151   16.7   16.7   16.8   16.8   0.0%    1.9    2.4
+Checks (median): pan 1500 px · zoom down to 15% · pinch up to 300% · drag 1 300 px · drag 100 500 px · resize +300 px
+Selected for drag 100, per run: 100, 100, 100
+```
+
+```
+median of 3 runs: n=10000, images=1000, headless Chromium
+open → first paint (warm): 192 ms
+with no input: js50 0.1, js95 0.2 ms
+test      frames    p50    p95    p99    max  >16.7   js50   js95
+pan          181   16.7   16.7   16.8   16.8   0.0%    0.7    2.0
+zoom         178   16.7   16.8   16.8   66.6   0.6%    6.9   14.3
+pinch        181   16.7   16.7   16.8   16.8   0.0%    0.8    1.3
+drag 1       151   16.7   16.8   16.8   16.8   0.0%    4.8    5.5
+drag 100     151   16.7   16.7   16.8   16.8   0.0%    7.4    9.9
+resize       151   16.7   16.7   16.8   16.8   0.0%    5.3    6.0
+Checks (median): pan 1500 px · zoom down to 15% · pinch up to 300% · drag 1 300 px · drag 100 500 px · resize +300 px
+Selected for drag 100, per run: 100, 100, 100
+```
+
+What js50 / js95 can't show here: they end when a message posted after the input arrives, which is after
+the browser's own style and paint work for that frame, so some of it is there with no board work at all
+(the "with no input" line: js50 0.0-0.1, js95 0.1-0.2 ms).
+js95 is the renders that bring new cards in at a tile edge; the fast path keeps those. The bench also stops
+its clock before the next frame's callback, where the fast path writes the transforms; a test build that
+wrote them inside the input gave the same numbers (0.6 / 1.8 at n=1000). Chrome's own script counter
+(CDP `ScriptDuration`), on 1,100 notes, median of 3 loops of 181 frames (measured on the first version
+of this step, a7d876c, not again after the review fixes):
+
+| script time per frame | before | after |
+| --- | --- | --- |
+| small pan, no tile edge crossed | 0.17 ms | 0.05 ms |
+| the bench's pan loop | 0.32 ms | 0.22 ms |
+
 ### Owner's PC
 
 ```

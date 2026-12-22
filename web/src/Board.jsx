@@ -12,6 +12,7 @@ import { setInClipper } from './clipper.js';
 import ImageEditor from './ImageEditor.jsx';
 import FarSnapshot from './FarSnapshot.jsx';
 import { bornOrder, stackOrder } from './stack.js';
+import { CULL_AFTER, GRID, cullKeyAt, dotsAt, useFastPan } from './fastpan.js';
 import { packTight } from './pack.js';
 import LabelPicker from './Labels.jsx';
 import ColorPicker from './ColorPicker.jsx';
@@ -43,7 +44,6 @@ import { COLORS, DEFAULT_W, byId, cardFileId, clamp, htmlText, isImageFile, isUr
 
 const MIN_S = 0.1;
 const MAX_S = 4;
-const GRID = 24;
 const EMPTY = new Set();
 // What to say when a password may not do something. The server refuses it as well.
 const VIEW_ONLY = 'This password can only look';
@@ -119,7 +119,10 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   }, [loaded]);
   const [panelHold, setPanelHold] = useState(false); // see the touch tap handler
   const panelHoldTimer = useRef(0);
-  const [view, setView] = useState(() => loadView(boardId) || { x: 80, y: 40, s: 1 });
+  const worldRef = useRef(null);
+  const dotsRef = useRef(null);
+  const { live, setView, panTo, endPan, isPanning, needsRender } = useFastPan(() => loadView(boardId) || { x: 80, y: 40, s: 1 }, worldRef, dotsRef);
+  const view = live.current; // not state: a render in the middle of a pan must see where the board is now
   const [sel, setSel] = useState(EMPTY);
   const [selArrow, setSelArrow] = useState(null);
   const [arrowLabel, setArrowLabel] = useState(false); // label box open in the arrow bar
@@ -166,7 +169,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const [rectsVersion, setRectsVersion] = useState(0);
 
   const S = useRef({});
-  S.current = { cards, arrows, files, view, sel, selArrow, editing, drawing, clip };
+  S.current = { cards, arrows, files, sel, selArrow, editing, drawing, clip };
 
   // Top bar: the cached board's name and path at once. On leaving, remember the board as it is
   // now, so coming back never flashes an older copy.
@@ -183,7 +186,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     if (c?.type === 'board' && c.data.boardId) prefetchBoard(c.data.boardId);
   }, [sel]); // eslint-disable-line react-hooks/exhaustive-deps
   const canvasRef = useRef(null);
-  const worldRef = useRef(null);
   const fileInput = useRef(null);
   const cameraInput = useRef(null);
   const rects = useRef(new Map());
@@ -305,19 +307,40 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     }
   }, [focus]);
 
+  // The view is saved 300 ms after it settles, and at once when the page is hidden or closed (reload,
+  // tab close, app switch) and when the board goes away (another board opened: Board is keyed by board).
+  // It saves live.current, so a pan React hasn't rendered yet (the fast path) is kept too. Only a view
+  // this tab moved to is written: every pan or zoom makes a new view object, so one that is still the
+  // object last saved (or loaded) is skipped. An idle tab that is closed, reloaded or hidden never
+  // writes over a view another tab saved since.
+  const savedView = useRef(live.current);
+  const saveView = useCallback(() => {
+    const v = live.current;
+    if (v === savedView.current) return;
+    savedView.current = v;
+    try {
+      localStorage.setItem('zb:view:' + boardId, JSON.stringify(v));
+    } catch {}
+  }, [boardId, live]);
   useEffect(() => {
-    const t = setTimeout(() => {
-      try {
-        localStorage.setItem('zb:view:' + boardId, JSON.stringify(view));
-      } catch {}
-    }, 300);
+    const t = setTimeout(saveView, 300);
     return () => clearTimeout(t);
-  }, [view, boardId]);
+  }, [view, saveView]);
+  useEffect(() => {
+    const hidden = () => document.visibilityState === 'hidden' && saveView();
+    window.addEventListener('pagehide', saveView);
+    document.addEventListener('visibilitychange', hidden);
+    return () => {
+      window.removeEventListener('pagehide', saveView);
+      document.removeEventListener('visibilitychange', hidden);
+      saveView();
+    };
+  }, [saveView]);
 
   // ---------- geometry ----------
   const toWorld = useCallback((cx, cy) => {
     const r = canvasRef.current.getBoundingClientRect();
-    const v = S.current.view;
+    const v = live.current;
     return { x: (cx - r.left - v.x) / v.s, y: (cy - r.top - v.y) / v.s };
   }, []);
   const centerWorld = useCallback(() => {
@@ -393,11 +416,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const el = worldRef.current;
     if (!el) return;
     const settle = () => {
-      if (gesture.current || touchG.current) {
+      if (gesture.current || touchG.current || isPanning()) {
         redrawTimer.current = setTimeout(settle, 200);
         return;
       }
-      const s = S.current.view.s;
+      const s = live.current.s;
       setSettledS(s);
       if (Math.abs(s - drawnAt.current) / drawnAt.current < 0.03) return;
       drawnAt.current = s;
@@ -458,12 +481,12 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         const k = e.deltaMode === 1 ? 16 : 1;
         const dx = e.shiftKey && !e.deltaX ? e.deltaY : e.deltaX;
         const dy = e.shiftKey && !e.deltaX ? 0 : e.deltaY;
-        setView((v) => ({ ...v, x: v.x - dx * k, y: v.y - dy * k }));
+        panTo(live.current.x - dx * k, live.current.y - dy * k);
       }
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [zoomAt]);
+  }, [zoomAt, panTo]);
 
   // ---------- writes ----------
   const pushUndo = useCallback((fn) => {
@@ -1675,7 +1698,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         touchDownRef.current(e);
         return;
       }
-      const v = S.current.view;
+      const v = live.current;
       let g = null;
       // Right button (or Ctrl+click on a Mac): pan when dragged, context menu when released in place.
       const menuButton = e.button === 2 || (IS_MAC && e.button === 0 && e.ctrlKey);
@@ -1748,7 +1771,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       }
       return;
     }
-    const s = S.current.view.s;
+    const s = live.current.s;
     const p = toWorld(ev.clientX, ev.clientY);
     els.forEach((el, i) => {
       const id = el.dataset.cardId;
@@ -1801,16 +1824,16 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const beginRef = useRef(null);
   beginRef.current = (g0) => {
     // A card that can't be moved: dragging it moves the board instead.
-    if (g0.type === 'maybe-drag' && !canMove(g0.ids)) g0 = { type: 'pan', sx: g0.sx, sy: g0.sy, vx: S.current.view.x, vy: S.current.view.y };
+    if (g0.type === 'maybe-drag' && !canMove(g0.ids)) g0 = { type: 'pan', sx: g0.sx, sy: g0.sy, vx: live.current.x, vy: live.current.y };
     gesture.current = g0;
     canvasRef.current?.classList.add('gesturing'); // lets drags pass over playing videos
       const move = (ev) => {
         pointer.current = { x: ev.clientX, y: ev.clientY };
         const g = gesture.current;
         if (!g) return;
-        const s = S.current.view.s;
+        const s = live.current.s;
         if (g.type === 'pan') {
-          setView((v) => ({ ...v, x: g.vx + ev.clientX - g.sx, y: g.vy + ev.clientY - g.sy }));
+          panTo(g.vx + ev.clientX - g.sx, g.vy + ev.clientY - g.sy);
         } else if (g.type === 'resize') {
           const w = Math.max(120, Math.round(g.w0 + (ev.clientX - g.sx) / s));
           setCards((p) => ({ ...p, [g.id]: { ...p[g.id], w } }));
@@ -1891,6 +1914,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         gesture.current = null;
         if (!g) return;
         if (g.type === 'resize') setResizing(null);
+        if (g.type === 'pan') endPan();
         if (ev.type === 'pointercancel' && g.type === 'tool') {
           setGhost(null);
           setHint(null);
@@ -1974,7 +1998,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       clearTimeout(cur?.timer);
       if (cur?.el) liftCard(cur.el, null);
       const [a, b] = [...touches.current.values()];
-      touchG.current = { type: 'pinch', d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, m0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, v0: S.current.view };
+      touchG.current = { type: 'pinch', d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, m0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, v0: live.current };
       return;
     }
     const t = e.target;
@@ -2050,13 +2074,13 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         if (!g.fired && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) > 8) {
           clearTimeout(g.timer);
           if (g.el) liftCard(g.el, null);
-          const v = S.current.view;
+          const v = live.current;
           touchG.current = { type: 'pan', id: g.id, sx: g.sx, sy: g.sy, vx: v.x, vy: v.y };
-          setView((vv) => ({ ...vv, x: v.x + e.clientX - g.sx, y: v.y + e.clientY - g.sy }));
+          panTo(v.x + e.clientX - g.sx, v.y + e.clientY - g.sy);
         }
         return;
       }
-      if (g.type === 'pan') setView((v) => ({ ...v, x: g.vx + e.clientX - g.sx, y: g.vy + e.clientY - g.sy }));
+      if (g.type === 'pan') panTo(g.vx + e.clientX - g.sx, g.vy + e.clientY - g.sy);
     };
     const up = (e) => {
       if (e.pointerType !== 'touch' || !touches.current.has(e.pointerId)) return;
@@ -2067,7 +2091,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         const rest = [...touches.current.entries()];
         if (rest.length === 1) {
           const [id, p] = rest[0];
-          const v = S.current.view;
+          const v = live.current;
           touchG.current = { type: 'pan', id, sx: p.x, sy: p.y, vx: v.x, vy: v.y };
         } else if (!rest.length) touchG.current = null;
         return;
@@ -2076,6 +2100,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       clearTimeout(g.timer);
       if (g.el) liftCard(g.el, null);
       touchG.current = null;
+      if (g.type === 'pan') endPan();
       if (g.handedOff || g.fired || g.type === 'pan' || e.type === 'pointercancel') return;
       if (g.type === 'hold-card') {
         const now = Date.now();
@@ -2214,7 +2239,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         startEdit([...sel][0]);
       } else if (!mod && (e.key === '+' || e.key === '=')) zoomCenter(1.25);
       else if (!mod && (e.key === '-' || e.key === '_')) zoomCenter(0.8);
-      else if (!mod && e.key === '0') zoomCenter(1 / S.current.view.s);
+      else if (!mod && e.key === '0') zoomCenter(1 / live.current.s);
       else if (!mod && e.shiftKey && e.code === 'Digit1') {
         e.preventDefault();
         fitAll();
@@ -2326,21 +2351,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     return { topCards, kidsOf };
   }, [cards]);
 
-  // Big boards render only cards near the screen. The window snaps to 600-screen-px tiles,
-  // so panning re-renders the card layer only when it crosses a tile edge.
-  const CULL_AFTER = 150;
-  const TILE = 600;
-  let cullKey = 'all';
-  if (topCards.length > CULL_AFTER) {
-    // Tiles are sized for the zoom rounded down to a power of two, so zooming only changes the set
-    // of rendered cards when an edge crosses a tile or the zoom passes a doubling, not every step.
-    const tile = TILE / 2 ** Math.floor(Math.log2(view.s));
-    const i0 = Math.floor(-view.x / view.s / tile) - 1;
-    const j0 = Math.floor(-view.y / view.s / tile) - 1;
-    const i1 = Math.ceil((canvasSize.w - view.x) / view.s / tile) + 1;
-    const j1 = Math.ceil((canvasSize.h - view.y) / view.s / tile) + 1;
-    cullKey = `${tile.toFixed(4)}:${i0}:${j0}:${i1}:${j1}`;
-  }
+  const cullKey = cullKeyAt(view, canvasSize, topCards.length);
   const clipCard = clip?.cardId;
   const clipColumn = cards[clipCard]?.column_id;
   // Its card deleted, or another board opened: stopped, so it doesn't start by itself if the card returns.
@@ -2490,21 +2501,13 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     );
   }, [arrows, rectsVersion, tempArrow, selArrow]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Arrow bar floats above the selected arrow's middle.
+  // Overlays below are placed on screen from `view`, outside the world layer. During a fast pan React
+  // doesn't render, so each one that is drawn must also be listed in `followsView` further down, or it
+  // stays put while the board moves and jumps when the pan ends.
   const selA = selArrow ? arrows[selArrow] : null;
   let arrowBar = null;
-  if (selA && rects.current.get(selA.from_card) && rects.current.get(selA.to_card)) {
-    const r1 = rects.current.get(selA.from_card);
-    const r2 = rects.current.get(selA.to_card);
-    const p1 = edgePoint(r1, r2.x + r2.w / 2, r2.y + r2.h / 2);
-    const p2 = edgePoint(r2, r1.x + r1.w / 2, r1.y + r1.h / 2);
-    arrowBar = {
-      a: selA,
-      st: arrowStyle(selA),
-      x: clamp(((p1.x + p2.x) / 2) * view.s + view.x, 160, Math.max(160, canvasSize.w - 160)),
-      y: Math.max(56, ((p1.y + p2.y) / 2) * view.s + view.y - 14),
-    };
-  }
+  // The selected arrow's actions live in the side panel, so nothing here is placed from `view`.
+  if (selA && rects.current.get(selA.from_card) && rects.current.get(selA.to_card)) arrowBar = { a: selA, st: arrowStyle(selA) };
 
   // Cover picker sits under its board card, kept on screen.
   const coverCard = coverFor && cards[coverFor]?.child?.id ? cards[coverFor] : null;
@@ -2538,6 +2541,10 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   }
   const single = sel.size === 1 ? cards[[...sel][0]] : null;
   const editingNote = editing && cards[editing]?.type === 'note';
+  // A pan step must render when other cards come near the screen, or while something outside the world layer
+  // follows the view: the format bar, the cover picker, the drawing layer.
+  const followsView = !!(editingNote || coverCard || drawing);
+  needsRender.current = (v) => followsView || cullKeyAt(v, canvasSize, topCards.length) !== cullKey;
 
   const fmt = (cmd, arg) => (e) => {
     e.preventDefault();
@@ -2759,18 +2766,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     );
   }
 
-  // The dots are their own GPU layer: panning slides it by less than one gap, so nothing is repainted. As a
-  // background of .canvas they were redrawn over the whole screen on every frame, which was nearly all the
-  // drawing work of a pan (~11 ms a frame without a GPU, on a 1366x1024 screen at 2x). Far out the gap doubles
-  // (24, 48, 96... world px), so it stays 17-34 px on screen instead of running together into plain grey.
-  const gap = GRID * 2 ** Math.max(0, Math.round(-Math.log2(view.s)));
-  const dotScale = (gap * view.s) / GRID;
-  const gapPx = gap * view.s;
+  const dotScale = dotsAt(view).scale;
   // Size of the layer and of a dot, in steps, so a zoom redraws it only when it passes a doubling. The layer
   // covers the screen at the smallest scale of each step; zoomed in, the dots are drawn smaller to look the same.
   const dotStep = dotScale < 1 ? 0.7 : 2 ** Math.floor(Math.log2(dotScale));
   const dotSize = Math.max(1, 2 ** Math.round(Math.log2(dotScale)));
-  const mod = (v) => ((v % gapPx) + gapPx) % gapPx;
   return (
     <div className="board-wrap" ref={wrapRef}>
       <aside className={actionsOn ? 'toolbar show-actions' : 'toolbar'}>
@@ -2866,9 +2866,10 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       >
         <div
           className="dots"
-          style={{ width: Math.ceil(canvasSize.w / dotStep) + 2 * GRID, height: Math.ceil(canvasSize.h / dotStep) + 2 * GRID, backgroundSize: `${GRID}px ${GRID}px`, '--dot-r': `${1.2 / dotSize}px`, transform: `translate(${mod(view.x) - gapPx}px, ${mod(view.y) - gapPx}px) scale(${dotScale})` }}
+          ref={dotsRef}
+          style={{ width: Math.ceil(canvasSize.w / dotStep) + 2 * GRID, height: Math.ceil(canvasSize.h / dotStep) + 2 * GRID, backgroundSize: `${GRID}px ${GRID}px`, '--dot-r': `${1.2 / dotSize}px` }}
         />
-        <div className={snap && snapReady ? 'world snap' : 'world'} ref={worldRef} style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }}>
+        <div className={snap && snapReady ? 'world snap' : 'world'} ref={worldRef}>
           <FarSnapshot active={snap} scale={settledS} worldRef={worldRef} rects={rects} cards={cards} files={files} skip={liveIds} version={rectsVersion} onDrawn={setSnapReady} />
           {arrowLayer}
           {cardLayer}
