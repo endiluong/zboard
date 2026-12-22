@@ -335,6 +335,77 @@ async function clearSelection() {
 }
 const cardEl = (id) => document.querySelector(`.world [data-card-id="${CSS.escape(id)}"]`);
 
+// A slow drag by (dx, dy) screen px, not timed: puts back what a test moved or resized.
+async function dragBy(el, x0, y0, dx, dy) {
+  pointer('pointerdown', el, x0, y0);
+  for (let i = 1; i <= 10; i++) {
+    pointer('pointermove', document.body, x0 + Math.round((dx * i) / 10), y0 + Math.round((dy * i) / 10));
+    await frame();
+  }
+  await frame(); // React has rendered the last move, so the release saves it
+  pointer('pointerup', document.body, x0 + dx, y0 + dy);
+  await settle(300);
+}
+
+// What the demo server holds, not what is on screen: the app shows a drop before it is saved, and keeps
+// showing it if the save is lost. off(card) is how far a saved card is from where it should be, in px.
+// Asks again for up to SAVE_MS, since a save can still be on its way on a slow device. Answers the
+// largest distance; a card the server doesn't have counts as infinitely far.
+let openId = null; // the board being measured
+const SAVE_MS = 5000;
+async function savedOff(ids, off) {
+  const t0 = performance.now();
+  for (;;) {
+    const { cards } = await api('GET', `/api/boards/${openId}`);
+    const byId = new Map(cards.map((c) => [c.id, c]));
+    const worst = Math.max(...ids.map((id) => (byId.has(id) ? off(byId.get(id)) : Infinity)));
+    if (worst < 0.5 || performance.now() - t0 > SAVE_MS) return worst;
+    await sleep(100);
+  }
+}
+
+// The drags are released DROP screen px right of and below their start, so a drop that was saved differs
+// from one that wasn't. Positions are whole px, as from a real mouse, so every browser gives the same drop.
+const DROP = 40;
+const RESIZE = 300; // how much wider the resize test makes its note
+const cardPos = (id) => ({ id, x: px(cardEl(id), 'left'), y: px(cardEl(id), 'top') });
+const posOff = (want) => {
+  const at = new Map(want.map((w) => [w.id, w]));
+  return (c) => Math.hypot(c.x - at.get(c.id).x, c.y - at.get(c.id).y);
+};
+// One timed drag of every card in ids, by the card el: a loop of rx × ry px, then the drop. Fills
+// seen[key] (how far it moved), seen[key + 'Off'] (the drop on screen, from where it should land) and
+// seen[key + 'Saved'] (the same for the server). prep gets what putBack() needs.
+async function timedDrag(prep, key, el, ids, x0, y0, rx, ry) {
+  const s = viewOf().s;
+  const start = ids.map(cardPos);
+  const want = start.map((c) => ({ id: c.id, x: Math.round(c.x + DROP / s), y: Math.round(c.y + DROP / s) }));
+  Object.assign(prep, { start, el, x0, y0 });
+  const left0 = px(el, 'left');
+  pointer('pointerdown', el, x0, y0);
+  const frames = await timed(2500, (p) => {
+    const a = p * Math.PI * 2;
+    pointer('pointermove', document.body, Math.round(x0 + Math.sin(a) * rx + p * DROP), Math.round(y0 + (1 - Math.cos(a)) * ry + p * DROP));
+    watch(key, Math.abs(px(el, 'left') - left0));
+  }, () => pointer('pointerup', document.body, x0 + DROP, y0 + DROP));
+  await settle(300);
+  seen[key + 'Off'] = Math.max(...ids.map(cardPos).map(posOff(want)));
+  seen[key + 'Saved'] = await savedOff(ids, posOff(want));
+  return frames;
+}
+// Back to the start (not timed), on the server too, so the kept board stays as it was seeded.
+async function putBack({ start, el, x0, y0 }) {
+  if (!start) return;
+  const s = viewOf().s;
+  const now = cardPos(el.dataset.cardId);
+  const from = start.find((c) => c.id === now.id);
+  const dx = Math.round((from.x - now.x) * s);
+  const dy = Math.round((from.y - now.y) * s);
+  if (dx || dy) await dragBy(el, x0 - dx, y0 - dy, dx, dy); // pressed at the same spot of the card
+  const off = await savedOff(start.map((c) => c.id), posOff(start));
+  if (off >= 0.5) throw new Error(`could not put the cards back: saved up to ${off.toFixed(1)} px from their start`);
+}
+
 // What each test saw happen, read from inline styles only (no layout work inside timed frames), so
 // the result shows the synthetic input really reached the board in this browser.
 let seen = {};
@@ -397,25 +468,16 @@ const TESTS = [
   },
   {
     name: 'drag 1',
-    run: async () => {
+    prep: async () => {
       const card = cardNearCenter('note');
       if (!card) throw new Error('no note on screen');
-      const x0 = card.r.left + card.r.width / 2;
-      const y0 = card.r.top + Math.min(30, card.r.height / 2);
-      const id = card.el.dataset.cardId;
-      const left0 = px(card.el, 'left');
-      const top0 = px(card.el, 'top');
-      pointer('pointerdown', card.el, x0, y0);
-      const frames = await timed(2500, (p) => {
-        const a = p * Math.PI * 2;
-        pointer('pointermove', document.body, x0 + Math.sin(a) * 300, y0 + (1 - Math.cos(a)) * 150);
-        watch('drag1', Math.abs(px(card.el, 'left') - left0));
-      }, () => pointer('pointerup', document.body, x0, y0));
-      await settle(300);
-      const el = cardEl(id);
-      seen.drag1Off = Math.hypot(px(el, 'left') - left0, px(el, 'top') - top0);
-      return frames;
+      return { card };
     },
+    run: (prep) => {
+      const { el, r } = prep.card;
+      return timedDrag(prep, 'drag1', el, [el.dataset.cardId], Math.round(r.left + r.width / 2), Math.round(r.top + Math.min(30, r.height / 2)), 300, 150);
+    },
+    cleanup: putBack,
   },
   {
     name: 'drag 100',
@@ -452,24 +514,12 @@ const TESTS = [
       if (!document.querySelector(`.world .sel-frame[data-handle-for="${CSS.escape(card.el.dataset.cardId)}"]`)) throw new Error('the card to drag is not in the block');
       return { card, selected };
     },
-    run: async ({ card }) => {
-      const x0 = card.r.left + card.r.width / 2;
-      const y0 = card.r.top + Math.min(20, card.r.height / 2);
+    run: (prep) => {
+      const { el, r } = prep.card;
       const ids = [...document.querySelectorAll('.world .sel-frame[data-handle-for]')].map((f) => f.dataset.handleFor);
-      const pos = () => ids.map((id) => [px(cardEl(id), 'left'), px(cardEl(id), 'top')]);
-      const start = pos();
-      const left0 = px(card.el, 'left');
-      pointer('pointerdown', card.el, x0, y0);
-      const frames = await timed(2500, (p) => {
-        const a = p * Math.PI * 2;
-        pointer('pointermove', document.body, x0 + Math.sin(a) * 250, y0 + (1 - Math.cos(a)) * 120);
-        watch('drag100', Math.abs(px(card.el, 'left') - left0));
-      }, () => pointer('pointerup', document.body, x0, y0));
-      await settle(500);
-      const end = pos();
-      seen.drag100Off = Math.max(0, ...start.map(([x, y], i) => Math.hypot(end[i][0] - x, end[i][1] - y)));
-      return frames;
+      return timedDrag(prep, 'drag100', el, ids, Math.round(r.left + r.width / 2), Math.round(r.top + Math.min(20, r.height / 2)), 250, 120);
     },
+    cleanup: putBack,
   },
   {
     name: 'resize',
@@ -488,67 +538,63 @@ const TESTS = [
     run: async (prep) => {
       const { h, el } = prep;
       const r = h.getBoundingClientRect();
-      const x0 = r.left + r.width / 2;
-      const y0 = r.top + r.height / 2;
+      const x0 = Math.round(r.left + r.width / 2);
+      const y0 = Math.round(r.top + r.height / 2);
       pointer('pointerdown', h, x0, y0);
       const w0 = (prep.w0 = px(el, 'width'));
-      // Out to +300 px and released there, so the release saves the new width (endmax holds that save).
+      // Out to +RESIZE px and released there, so the release saves the new width (endmax holds that save).
       const frames = await timed(2500, (p) => {
-        pointer('pointermove', document.body, x0 + Math.sin((p * Math.PI) / 2) * 300, y0);
+        pointer('pointermove', document.body, Math.round(x0 + Math.sin((p * Math.PI) / 2) * RESIZE), y0);
         watch('resized', px(el, 'width') - w0);
-      }, () => pointer('pointerup', document.body, x0 + 300, y0));
+      }, () => pointer('pointerup', document.body, x0 + RESIZE, y0));
       await settle(300);
-      seen.resizeSaved = px(el, 'width') - w0;
+      await savedOff([el.dataset.cardId], (c) => {
+        seen.resizeSaved = c.w - w0; // what the server holds
+        return Math.abs(c.w - w0 - RESIZE);
+      });
       return frames;
     },
     // Back to the start width (not timed), so the kept board stays as it was seeded.
     cleanup: async ({ el, w0 }) => {
-      if (!el || w0 == null || px(el, 'width') === w0) return;
+      if (!el || w0 == null) return;
       const id = el.dataset.cardId;
-      if (!document.querySelector(`.sel-frame[data-handle-for="${CSS.escape(id)}"]`)) {
-        const b = el.getBoundingClientRect();
-        pointer('pointerdown', el, b.left + 40, b.top + 20);
-        pointer('pointerup', document.body, b.left + 40, b.top + 20);
-        await settle(300);
+      if (px(el, 'width') !== w0) {
+        if (!document.querySelector(`.sel-frame[data-handle-for="${CSS.escape(id)}"]`)) {
+          const b = el.getBoundingClientRect();
+          pointer('pointerdown', el, b.left + 40, b.top + 20);
+          pointer('pointerup', document.body, b.left + 40, b.top + 20);
+          await settle(300);
+        }
+        const h = document.querySelector(`.sel-frame[data-handle-for="${CSS.escape(id)}"] [data-handle="resize"]`);
+        if (!h) throw new Error('could not put the width back: no resize handle');
+        const r = h.getBoundingClientRect();
+        await dragBy(h, Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2), Math.round((w0 - px(el, 'width')) * viewOf().s), 0);
       }
-      const h = document.querySelector(`.sel-frame[data-handle-for="${CSS.escape(id)}"] [data-handle="resize"]`);
-      if (!h) throw new Error('could not put the width back: no resize handle');
-      const r = h.getBoundingClientRect();
-      const x0 = r.left + r.width / 2;
-      const y0 = r.top + r.height / 2;
-      const dx = (w0 - px(el, 'width')) * viewOf().s;
-      pointer('pointerdown', h, x0, y0);
-      for (let i = 1; i <= 10; i++) {
-        pointer('pointermove', document.body, x0 + (dx * i) / 10, y0);
-        await frame();
-      }
-      await frame();
-      pointer('pointerup', document.body, x0 + dx, y0);
-      await settle(300);
       if (px(el, 'width') !== w0) throw new Error(`could not put the width back: ${px(el, 'width')} px, not ${w0} px`);
+      if ((await savedOff([id], (c) => Math.abs(c.w - w0))) >= 0.5) throw new Error('could not put the width back: the demo server still holds another width');
     },
   },
 ];
 
 // Did the gesture really do its job? Read from what watch() saw; a test that moved nothing (or too
 // little) is a failed test, not a fast one.
+function dragCheck(key) {
+  const [moved, off, saved] = [seen[key] ?? 0, seen[key + 'Off'], seen[key + 'Saved']];
+  if (moved < 100) return `moved only ${Math.round(moved)} px`;
+  // The server first: when a save is refused the app also puts the cards back on screen.
+  if (!(saved < 0.5)) return `the drop wasn't saved: the demo server holds a card ${f1(saved)} px from where it was dropped`;
+  return off < 0.5 || `dropped up to ${f1(off)} px from where the pointer let go`;
+}
 const CHECKS = {
   pan: () => (seen.panned ?? 0) >= 1000 || `panned only ${Math.round(seen.panned ?? 0)} px`,
   zoom: () => (seen.zoomMin ?? 1) <= 0.2 || `zoomed down to only ${Math.round((seen.zoomMin ?? 1) * 100)}%`,
   pinch: () => (seen.pinchMax ?? 1) >= 2.5 || `pinched up to only ${Math.round((seen.pinchMax ?? 1) * 100)}%`,
-  // The drags end where they started, so the card must be back there after the drop (to the pixel).
-  'drag 1': () =>
-    (seen.drag1 ?? 0) < 100
-      ? `moved only ${Math.round(seen.drag1 ?? 0)} px`
-      : (seen.drag1Off ?? 0) < 0.5 || `the card was dropped ${seen.drag1Off.toFixed(1)} px from its start`,
-  'drag 100': () =>
-    (seen.drag100 ?? 0) < 100
-      ? `moved only ${Math.round(seen.drag100 ?? 0)} px`
-      : (seen.drag100Off ?? 0) < 0.5 || `cards were dropped up to ${seen.drag100Off.toFixed(1)} px from their start`,
+  'drag 1': () => dragCheck('drag1'),
+  'drag 100': () => dragCheck('drag100'),
   resize: () =>
     (seen.resized ?? 0) < 100
       ? `widened only ${Math.round(seen.resized ?? 0)} px`
-      : (seen.resizeSaved ?? 0) >= 100 || `the release kept only +${Math.round(seen.resizeSaved ?? 0)} px`,
+      : Math.abs((seen.resizeSaved ?? 0) - RESIZE) < 0.5 || `the new width wasn't saved: the demo server holds +${Math.round(seen.resizeSaved ?? 0)} px, not +${RESIZE} px`,
 };
 
 // ---------- numbers ----------
@@ -621,7 +667,7 @@ function report(r) {
   const fx = (v, k = 1, u = '') => (v == null ? '-' : Math.round(v * k) + u);
   const off = (v) => (v == null ? '-' : `${v.toFixed(1)} px`);
   lines.push(
-    `Checks: pan ${fx(sn.panned, 1, ' px')} · zoom down to ${fx(sn.zoomMin, 100, '%')} · pinch up to ${fx(sn.pinchMax, 100, '%')} · drag 1 ${fx(sn.drag1, 1, ' px')} (dropped ${off(sn.drag1Off)} from start) · drag 100 ${fx(sn.drag100, 1, ' px')} (${sn.selected ?? '-'} selected, dropped up to ${off(sn.drag100Off)} from start) · resize +${fx(sn.resized, 1, ' px')} (saved +${fx(sn.resizeSaved, 1, ' px')})`
+    `Checks: pan ${fx(sn.panned, 1, ' px')} · zoom down to ${fx(sn.zoomMin, 100, '%')} · pinch up to ${fx(sn.pinchMax, 100, '%')} · drag 1 ${fx(sn.drag1, 1, ' px')} (drop off by ${off(sn.drag1Off)}, saved off by ${off(sn.drag1Saved)}) · drag 100 ${fx(sn.drag100, 1, ' px')} (${sn.selected ?? '-'} selected, drop off by up to ${off(sn.drag100Off)}, saved off by up to ${off(sn.drag100Saved)}) · resize +${fx(sn.resized, 1, ' px')} (saved +${fx(sn.resizeSaved, 1, ' px')})`
   );
   return lines.join('\n');
 }
@@ -649,6 +695,7 @@ async function openBoard(root, boardId) {
 async function bench(root) {
   status('preparing the board…');
   const seedInfo = await seed();
+  openId = seedInfo.boardId;
   status('opening the board…');
   const { fetchMs, openMs } = await openBoard(root, seedInfo.boardId);
   // Let the boot intro leave and pictures near the screen load.

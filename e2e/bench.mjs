@@ -9,7 +9,8 @@
 // With runs > 1 the page is reloaded for each run (the seeded board is kept) and the median of each
 // number is printed at the end, with the Checks line and how many cards each run selected.
 // Exit code 1 if any run failed or any gesture didn't do its job (the page marks such a test FAILED:
-// too little movement, or a box that didn't select exactly 100 cards); failed runs are named, and
+// too little movement, a box that didn't select exactly 100 cards, or a drop or a new width that the
+// demo server doesn't hold afterwards); failed runs are named, and
 // left out of the medians. "drag 100" is skipped, with a note, on a board without a full 10 × 10 block. lib.mjs launches Edge by default; on Linux/WSL without Edge run it as
 //   PW=$PWD/e2e/node_modules/playwright-core PW_CHANNEL=chromium node --require $PWD/.zeview/helpers/zv-pw-wsl.cjs e2e/bench.mjs n=1000 runs=3
 // (the preload adds --disable-gpu, without which headless Chromium in WSL fires no animation frames).
@@ -124,7 +125,7 @@ if (runs > 1 && ok.length) {
   // A board is reused only while every card is on its grid cell, so "reused" on every run after the
   // first means no run left a card moved on the demo server.
   const px = (v) => (Number.isFinite(v) ? v.toFixed(1) : '-');
-  console.log(`Board per run: ${ok.map((r) => (r.seed.seeded ? 'seeded' : 'reused')).join(', ')} · dropped from start (drag 1 / drag 100), per run: ${ok.map((r) => `${px(r.seen.drag1Off)}/${px(r.seen.drag100Off)}`).join(', ')} px`);
+  console.log(`Board per run: ${ok.map((r) => (r.seed.seeded ? 'seeded' : 'reused')).join(', ')} · saved drop off by (drag 1 / drag 100), per run: ${ok.map((r) => `${px(r.seen.drag1Saved)}/${px(r.seen.drag100Saved)}`).join(', ')} px`);
 }
 if (failures.length) {
   console.log(`\nBENCH FAILED (${failures.length}):\n  ${failures.join('\n  ')}`);
