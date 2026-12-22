@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { DEFAULT_LIMITS, bornOrder, boundsOf, edgePoint, fit, intersects, packTight, pinch, stackOrder, toWorld as worldAt, zoomAt as zoomedAt } from '@scope/board-core';
+import { DEFAULT_LIMITS, bornOrder, boundsOf, createBoard, edgePoint, fit, intersects, packTight, pinch, stackOrder, toWorld as worldAt, zoomAt as zoomedAt } from '@scope/board-core';
 import { api, openEvents, uploadFile, uploadFiles, uploadLimit } from './api.js';
 import { PIECE, cancelUpload, getJobs, onFinished, repickUpload, resumeUploads, retryUpload, startUpload, subscribe } from './uploads.js';
 import { bootDone } from './boot.js';
@@ -12,6 +12,7 @@ import CoverPicker from './Cover.jsx';
 import { setInClipper } from './clipper.js';
 import ImageEditor from './ImageEditor.jsx';
 import FarSnapshot from './FarSnapshot.jsx';
+import { createCardIndex, placeOf } from './cardIndex.js';
 import { CULL_AFTER, GRID, cullKeyAt, dotsAt, useFastPan } from './fastpan.js';
 import LabelPicker from './Labels.jsx';
 import ColorPicker from './ColorPicker.jsx';
@@ -176,7 +177,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const fileInput = useRef(null);
   const cameraInput = useRef(null);
   const rects = useRef(new Map());
-  const undoStack = useRef([]);
+  // The board engine. It only keeps the undo steps so far; the rest of the board moves into it step by step.
+  const [engine] = useState(() => createBoard());
   const fresh = useRef(new Set());
   const creating = useRef(new Map());
   const gesture = useRef(null);
@@ -377,6 +379,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     setRectsVersion((v) => v + 1);
   }, []);
   // Measured rectangle, or a guess for a card that was never on screen.
+  const [cardIndex] = useState(createCardIndex);
   const rectOf = (c) => rects.current.get(c.id) || { x: c.x, y: c.y, w: c.w || DEFAULT_W[c.type], h: 200 };
   const scheduleMeasure = useCallback(() => {
     cancelAnimationFrame(measureFrame.current);
@@ -469,10 +472,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   }, [zoomAt, panTo]);
 
   // ---------- writes ----------
-  const pushUndo = useCallback((fn) => {
-    undoStack.current.push(fn);
-    if (undoStack.current.length > 100) undoStack.current.shift();
-  }, []);
+  const pushUndo = engine.undo.push;
 
   // Highest z handed out so far, including ones not rendered yet: two cards made before the next render
   // (two uploads finishing together) would otherwise get the same z and stack in no particular order.
@@ -654,10 +654,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   );
 
   const undo = useCallback(async () => {
-    const fn = undoStack.current.pop();
-    if (!fn) return notify('Nothing to undo');
     try {
-      await fn();
+      if (!(await engine.undo.undo())) notify('Nothing to undo');
     } catch (e) {
       notify(e);
       load();
@@ -1824,10 +1822,10 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           const z = toWorld(b.x2, b.y2);
           const next = new Set(g.base);
           const area = { x: a.x, y: a.y, w: z.x - a.x, h: z.y - a.y };
-          for (const c of Object.values(S.current.cards)) {
-            if (c.column_id && S.current.cards[c.column_id]) continue;
-            if (intersects(rectOf(c), area)) next.add(c.id);
-          }
+          const { cards: cs, topCards } = S.current;
+          cardIndex.update(topCards, rects.current);
+          const inside = cardIndex.near(area).map((id) => cs[id]).filter((c) => intersects(rectOf(c), area));
+          for (const c of inside.sort(stackOrder)) next.add(c.id);
           setSel(next);
         } else if (g.type === 'maybe-drag') {
           if (Math.hypot(ev.clientX - g.sx, ev.clientY - g.sy) < 4) return;
@@ -2324,6 +2322,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     topCards.sort(bornOrder);
     return { topCards, kidsOf };
   }, [cards]);
+  S.current.topCards = topCards;
 
   const cullKey = cullKeyAt(view, canvasSize, topCards.length);
   const clipCard = clip?.cardId;
@@ -2335,16 +2334,13 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const shown = useMemo(() => {
     if (cullKey === 'all') return topCards;
     const [tile, i0, j0, i1, j1] = cullKey.split(':').map(Number);
-    const x0 = i0 * tile;
-    const y0 = j0 * tile;
-    const x1 = i1 * tile;
-    const y1 = j1 * tile;
-    return topCards.filter((c) => {
-      if (sel.has(c.id) || editing === c.id || dragIds.has(c.id) || c.id === clipCard || c.id === clipColumn) return true; // a playing video goes on off screen
-      // Its place from the card, only its size as measured: a card that just moved here must show.
-      const r = rects.current.get(c.id) || { w: c.w || DEFAULT_W[c.type], h: 320 };
-      return c.x < x1 && c.x + r.w > x0 && c.y < y1 && c.y + r.h > y0;
-    });
+    const area = { x: i0 * tile, y: j0 * tile, w: (i1 - i0) * tile, h: (j1 - j0) * tile };
+    cardIndex.update(topCards, rects.current);
+    // Its place from the card, only its size as measured: a card that just moved here must show.
+    const near = cardIndex.near(area).filter((id) => intersects(placeOf(cards[id], rects.current.get(id)), area));
+    // Drawn wherever they are. A playing video goes on off screen.
+    const always = [...sel, editing, ...dragIds, clipCard, clipColumn].filter((id) => cards[id] && !(cards[id].column_id && cards[cards[id].column_id]));
+    return [...new Set([...near, ...always])].map((id) => cards[id]).sort(bornOrder); // as topCards
   }, [topCards, cullKey, sel, editing, dragIds, clipCard, clipColumn]);
 
   // Far out, images load the 256 px mini instead of the 800 px thumbnail.
