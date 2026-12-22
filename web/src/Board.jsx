@@ -1711,6 +1711,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         e.preventDefault();
         const handle = t.closest('[data-handle]').dataset.handle;
         if (handle === 'resize') {
+          if (engine.getState().resizing.size) return; // another finger is pulling one: the engine knows only that card
           engine.setElements([{ id, type: c.type, x: c.x, y: c.y, w: c.w || DEFAULT_W[c.type], h: null, z: c.z ?? 0, parent: null, order: null }]);
           stopResize.current = sendPointer(engine, e);
           return;

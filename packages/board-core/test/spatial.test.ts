@@ -78,3 +78,11 @@ test('a cell size that cannot work is refused', () => {
   expect(() => createSpatialIndex({ cell: 0 })).toThrow('cell 0');
   expect(() => createSpatialIndex({ cell: NaN })).toThrow(RangeError);
 });
+
+test('absurdly far out it still answers', () => {
+  const index = createSpatialIndex();
+  index.set('far', box(1e20, 0));
+  index.set('a', box(0, 0));
+  expect(index.near(box(0, 0, 10, 10))).toEqual(['a']);
+  expect(index.near(box(1e20 - 1e18, 0, 2e18, 10))).toEqual(['far']);
+});

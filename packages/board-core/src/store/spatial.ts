@@ -40,6 +40,8 @@ export function createSpatialIndex({ cell = DEFAULT_CELL }: { cell?: number } = 
     const j0 = Math.floor(y / cell);
     const i1 = Math.floor((x + w) / cell);
     const j1 = Math.floor((y + h) / cell);
+    // So far out that adding one to a bucket's number changes nothing: counting through them would never end.
+    if (![i0, j0, i1, j1].every(Number.isSafeInteger)) return null;
     if ((i1 - i0 + 1) * (j1 - j0 + 1) > most) return null;
     const cells: number[] = [];
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) cells.push(j * ROW + i);
