@@ -2,15 +2,13 @@
 // the one in the state, which hosts render from. Zooms and jumps change both at once. A pan changes only the
 // first, so nothing renders per step, and the state follows when the pan ends, has been still for a moment
 // (a wheel never says it is done), or when the host needs it.
+import { clock } from '../clock.ts';
 import { FIT, WHEEL, type Limits, type Timings } from '../config/index.ts';
 import { boundsOf } from '../math/index.ts';
 import type { createFrames } from '../store/frames.ts';
 import type { createStore } from '../store/store.ts';
 import type { BoardElement, BoardHost, Point, Rect, View, WheelInput } from '../types.ts';
 import { clampScale, fit, toWorld, zoomAt } from './view.ts';
-
-// The core is typed without a DOM and without Node; both have these.
-const clock = globalThis as unknown as { setTimeout(fn: () => void, ms: number): unknown; clearTimeout(timer: unknown): void };
 
 const isView = ({ x, y, s }: View) => [x, y, s].every(Number.isFinite);
 const sameView = (a: View, b: View) => a.x === b.x && a.y === b.y && a.s === b.s;

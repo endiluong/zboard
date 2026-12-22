@@ -57,7 +57,7 @@ export interface BoardState {
   readonly selectedLink: string | null;
 
   /** What a pointer is doing, from the press on: a drag that hasn't moved yet is one too. The rest here lives as long. */
-  readonly gesture: 'pan' | 'resize' | 'connect' | 'drag' | 'marquee' | 'tool' | null;
+  readonly gesture: 'hold' | 'pan' | 'pinch' | 'resize' | 'connect' | 'drag' | 'marquee' | 'tool' | null;
   /**
    * The elements being dragged, bottom first, as to draw them until they are dropped: on top, and out of the
    * element they sat in. `elements` changes at the drop. How far they are is in `transient.drag`.
@@ -71,6 +71,8 @@ export interface BoardState {
   readonly linkPreview: { readonly from: string; readonly x: number; readonly y: number } | null;
   /** A toolbar button being dragged, and where the pointer is on the page. */
   readonly tool: { readonly type: string; readonly clientX: number; readonly clientY: number } | null;
+  /** The element under a finger that stays there. picked: long enough, so it comes along when the finger moves. */
+  readonly hold: { readonly id: string; readonly picked: boolean } | null;
   /** The elements whose width is being pulled now. */
   readonly resizing: ReadonlySet<string>;
 }
@@ -173,8 +175,12 @@ export interface BoardEvents {
   connect: { from: string; to: string };
   /** at: the world point under the pointer, or in the middle of the canvas for a click. */
   create: { type: string; how: 'click' | 'drop'; at: Point; dropTarget: DropTarget | null };
-  /** ids: the elements it is for, or null for the board. target: what the press was on. */
-  menu: { clientX: number; clientY: number; at: Point; ids: string[] | null; target?: unknown };
+  /** ids: the elements it is for, or null for the board. target: what the press was on. hold: by a finger that stayed. */
+  menu: { clientX: number; clientY: number; at: Point; ids: string[] | null; how: 'press' | 'hold'; target?: unknown };
+  /** A finger touched an element, or the empty board, and it is selected already. The mouse has no tap: it selects on the press. */
+  tap: { id: string | null; target?: unknown };
+  /** Asks to open or edit what is there; which of the two is the app's choice. */
+  activate: { hit: Hit; how: 'double-click' | 'double-tap'; clientX: number; clientY: number; at: Point; target?: unknown };
 }
 
 export interface BoardOptions {
@@ -208,6 +214,8 @@ export interface Board {
   pointerUp(e: PointerInput): void;
   /** Ends the gesture without changing any element. */
   pointerCancel(e: PointerInput): void;
+  /** The browser's dblclick. A double tap is found without it. */
+  doubleClick(e: PointerInput): void;
   /** A press on a toolbar button that makes such an element. Its moves go through pointerMove like any other. */
   startTool(type: string, e: PointerInput): void;
   /** While Space is held the main button moves the board. */

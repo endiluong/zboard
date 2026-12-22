@@ -1,8 +1,7 @@
 import { given } from './given.ts';
 
 // When things happen: every tuned number of the input code, with its reason. The values are
-// zboard's own (web/src/Board.jsx). The touch ones (hold, holdEmpty, doubleTap, swipe) and `settle` are not
-// read yet: they come with the touch gestures and the redraw.
+// zboard's own (web/src/Board.jsx). `settle` is not read yet: it comes with the redraw.
 export interface Timings {
   hold: number;
   holdEmpty: number;

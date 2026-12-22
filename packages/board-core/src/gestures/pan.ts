@@ -28,7 +28,7 @@ export const pan: Gesture<Pan> = {
     const on = id !== undefined && elements.has(id) ? id : null;
     const selects = on !== null && !selection.has(on);
     const ids = on === null ? null : selects ? [on] : [...selection];
-    const data = { clientX: e.clientX, clientY: e.clientY, at: toWorld(e.clientX, e.clientY), ids, target: press.target };
+    const data = { clientX: e.clientX, clientY: e.clientY, at: toWorld(e.clientX, e.clientY), ids, how: 'press' as const, target: press.target };
     return { state: selects ? { selection: new Set([on]) } : {}, event: { type: 'menu', data } };
   },
 };

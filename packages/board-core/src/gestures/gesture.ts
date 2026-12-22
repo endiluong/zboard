@@ -28,7 +28,7 @@ export interface Press {
 }
 
 /** The part of the state that lives only as long as the gesture. When it is over the router clears it. */
-export type Live = Pick<BoardState, 'resizing' | 'dragging' | 'dropTarget' | 'marquee' | 'linkPreview' | 'tool'>;
+export type Live = Pick<BoardState, 'resizing' | 'dragging' | 'dropTarget' | 'marquee' | 'linkPreview' | 'tool' | 'hold'>;
 
 export interface Change {
   state?: Partial<Live & Pick<BoardState, 'selection'>>;
@@ -36,6 +36,8 @@ export interface Change {
   transient?: Partial<Omit<Transient, 'view'>>;
   /** Moves the board so that its view starts here. */
   pan?: Point;
+  /** Shows this view at once. */
+  view?: View;
   /** Told to the app. The patches of a commit are applied to the elements first. */
   event?: EventOf;
 }

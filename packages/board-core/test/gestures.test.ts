@@ -255,7 +255,7 @@ test('a right press let go within 4 px opens the menu, for the selection when it
   board.on('selectionChange', seen);
   const click = (h: Hit, x = 150) => (down(h, at(150, 60, { button: 2, target: 'what was pressed' })), move(x, 60), up(x, 60, { button: 2 }));
   click(EMPTY);
-  expect(events.at(-1)).toEqual(['menu', { clientX: 150, clientY: 60, at: { x: 50, y: 10 }, ids: null, target: 'what was pressed' }]);
+  expect(events.at(-1)).toEqual(['menu', { clientX: 150, clientY: 60, at: { x: 50, y: 10 }, ids: null, how: 'press', target: 'what was pressed' }]);
   click(on('a'), 153);
   expect([(events.at(-1)![1] as BoardEvents['menu']).ids, selection()]).toEqual([['a'], ['a']]);
   board.select(['a', 'b']);
@@ -329,7 +329,7 @@ test('a toolbar button: a click makes one in the middle, a drag of 5 px where it
 });
 
 // ---------- who may start ----------
-test('a pen works as a mouse; a finger only pulls handles until step 9', () => {
+test('a pen works as a mouse, and a finger on a handle pulls it at once', () => {
   const { down, move, up, state } = setup();
   const pen = { pointerType: 'pen' as const };
   down(on('a'), at(0, 0, pen));
@@ -337,12 +337,23 @@ test('a pen works as a mouse; a finger only pulls handles until step 9', () => {
   up(10, 0, pen);
   expect(state().elements.get('a')!.x).toBe(10);
   const touch = { pointerType: 'touch' as const };
-  down(on('b'), at(0, 0, touch));
-  expect([state().gesture, [...state().selection]]).toEqual([null, ['a']]);
   down({ kind: 'handle', id: 'b', handle: 'move' }, at(0, 0, touch));
   move(10, 0, touch);
   up(10, 0, touch);
   expect(state().elements.get('b')!.x).toBe(310);
+});
+
+test('a double click asks to open or edit; on a control it does nothing', () => {
+  const { board, down, up, events } = setup();
+  const twice = (h: Hit, more = {}) => (down(h, at(150, 60, more)), up(150, 60, more), board.doubleClick(at(150, 60, { target: 'title' })));
+  const heard: BoardEvents['activate'][] = [];
+  board.on('activate', (e) => heard.push(e));
+  twice(on('a'));
+  twice({ kind: 'link', id: 'arrow' });
+  twice({ kind: 'ui', id: 'a' });
+  twice(on('a'), { pointerType: 'touch' }); // the browser's dblclick after a double tap
+  expect(heard).toEqual([on('a'), { kind: 'link', id: 'arrow' }].map((hit) => ({ hit, how: 'double-click', clientX: 150, clientY: 60, at: { x: 50, y: 10 }, target: 'title' })));
+  expect(events).toEqual([]);
 });
 
 test('the app can set its own timings', () => {

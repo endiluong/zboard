@@ -1,6 +1,5 @@
 // The core driven by plain objects in Node: no adapter, no DOM, no framework. It keeps the API from
 // becoming React-shaped. If something can only be tested through React, the API is wrong.
-// Touch joins as it moves into the core (step 9 of docs/engine-extract-plan.md).
 import { expect, test } from 'vitest';
 import * as core from '@scope/board-core';
 import { createBoard, type BoardElement, type Hit, type PointerInput } from '@scope/board-core';

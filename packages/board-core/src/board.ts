@@ -47,7 +47,8 @@ export function createBoard(options: BoardOptions = {}): Board {
     pointerDown: input.down,
     pointerMove: input.move,
     pointerUp: input.up,
-    pointerCancel: (e) => input.cancel(e.pointerId),
+    pointerCancel: input.cancel,
+    doubleClick: input.doubleClick,
     startTool: input.startTool,
     setSpacePan: input.setSpacePan,
 
@@ -84,7 +85,7 @@ export function createBoard(options: BoardOptions = {}): Board {
 
     undo,
     destroy() {
-      input.cancel();
+      input.stop();
       viewport.stop();
       store.clear();
       frames.clear();
