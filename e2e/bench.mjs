@@ -82,16 +82,20 @@ const ok = results.filter(Boolean);
 if (runs > 1 && ok.length) {
   const med = (xs) => {
     const s = xs.filter(Number.isFinite).sort((a, b) => a - b);
-    return s.length ? s[Math.floor((s.length - 1) / 2)] : NaN;
+    if (!s.length) return NaN;
+    const h = s.length >> 1;
+    return s.length % 2 ? s[h] : (s[h - 1] + s[h]) / 2; // an even count: the mean of the two middle values
   };
   const f = (v) => (Number.isFinite(v) ? v.toFixed(1) : '-');
   const r0 = ok[0];
   console.log(`--- median of ${runs} runs: n=${r0.n}, images=${r0.images}, headless Chromium ---`);
   if (ok.length < runs) console.log(`FAILED runs: ${runs - ok.length} of ${runs} (left out of every median below)`);
-  console.log(`open → first paint (warm): ${Math.round(med(ok.map((r) => r.openMs)))} ms`);
+  console.log(`load board: ${Math.round(med(ok.map((r) => r.fetchMs)))} ms · then first paint: ${Math.round(med(ok.map((r) => r.openMs)))} ms`);
   console.log(`with no input: js50 ${f(med(ok.map((r) => r.refresh.idle50)))}, js95 ${f(med(ok.map((r) => r.refresh.idle95)))} ms`);
-  const cols = ['frames', 'p50', 'p95', 'p99', 'max', 'over16', 'js50', 'js95'];
-  console.log(['test'.padEnd(9), ...cols.map((c) => (c === 'over16' ? '>16.7' : c).padStart(7))].join(''));
+  const cols = ['frames', 'p50', 'p95', 'p99', 'max', 'over16', 'js50', 'js95', 'endMax'];
+  const head = { over16: '>16.7', endMax: 'endmax' };
+  const w = (c) => (c === 'endMax' ? 8 : 7);
+  console.log(['test'.padEnd(9), ...cols.map((c) => (head[c] || c).padStart(w(c)))].join(''));
   for (const t of r0.tests) {
     const mine = ok.map((r) => r.tests.find((x) => x.name === t.name));
     const good = mine.filter((x) => x && !x.error);
@@ -103,7 +107,7 @@ if (runs > 1 && ok.length) {
     }
     const row = cols.map((c) => {
       const v = med(good.map((x) => x[c]));
-      return (c === 'frames' ? String(v) : c.startsWith('over') ? f(v) + '%' : f(v)).padStart(7);
+      return (c === 'frames' ? String(Math.round(v)) : c.startsWith('over') ? f(v) + '%' : f(v)).padStart(w(c));
     });
     console.log(t.name.padEnd(9) + row.join('') + tail);
   }
