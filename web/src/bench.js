@@ -1,0 +1,584 @@
+// Speed bench for the online demo build: open it with ?bench=1 (see docs/perf-baseline.md).
+// Loaded only then (main.jsx imports it on demand), so the normal app never carries it.
+//
+// It seeds a board of made-up notes and generated pictures in this browser's own demo server
+// (nothing goes over the network), opens it in the real app, then plays scripted input with
+// synthetic events, one step per animation frame, and times every frame:
+//   pan (wheel), zoom (Ctrl+wheel), pinch (two touch pointers), drag 1 card, drag 100 cards, resize.
+// Settings: n (notes, default 10000), images (default n/10), auto=0 to wait for a Start tap.
+// e2e/bench.mjs drives the same page in headless Chromium; it reads window.__bench.
+import { createElement } from 'react';
+import { api } from './api.js';
+import App from './App.jsx';
+
+const q = new URLSearchParams(location.search);
+const int = (v, d, max) => (v != null && /^\d+$/.test(v) ? Math.min(max, Number(v)) : d);
+const N = int(q.get('n'), 10000, 50000);
+const IMAGES = int(q.get('images'), Math.round(N / 10), 5000);
+const AUTO = q.get('auto') !== '0';
+
+// Grid cells: notes are 240 wide and at most ~3 lines, pictures 240×180.
+const CELL_W = 280;
+const CELL_H = 260;
+const PIC_W = 400;
+const PIC_H = 300;
+
+const state = (window.__bench = { done: false, status: 'starting', result: null, text: '' });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const frame = () => new Promise((r) => requestAnimationFrame(r));
+
+// ---------- panel ----------
+let panel;
+function ui() {
+  panel = document.createElement('div');
+  panel.className = 'zb-bench';
+  panel.innerHTML = `<style>
+.zb-bench{position:fixed;left:8px;bottom:8px;z-index:100000;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;
+background:rgba(20,20,24,.92);color:#eee;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;border-radius:8px;padding:8px 10px;box-sizing:border-box;-webkit-user-select:text;user-select:text}
+.zb-bench pre{margin:6px 0;white-space:pre;font:inherit}
+.zb-bench button{font:13px system-ui,sans-serif;margin:4px 6px 0 0;padding:6px 12px;border-radius:6px;border:0;background:#3b82f6;color:#fff}
+.zb-bench button.alt{background:#555}
+.zb-bench .st{color:#9cf}
+</style><div class="st"></div><pre hidden></pre><div class="btns"></div>`;
+  document.body.appendChild(panel);
+}
+function status(s) {
+  state.status = s;
+  panel.querySelector('.st').textContent = `Bench n=${N}, images=${IMAGES}: ${s}`;
+}
+function button(label, fn, alt) {
+  const b = document.createElement('button');
+  b.textContent = label;
+  if (alt) b.className = 'alt';
+  b.onclick = fn;
+  panel.querySelector('.btns').appendChild(b);
+  return b;
+}
+
+// Copy as plain text. navigator.clipboard needs a secure page (https or localhost); on a LAN
+// address over http, or older Safari, fall back to a selected textarea and execCommand.
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {}
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
+  document.body.appendChild(ta);
+  ta.select();
+  ta.setSelectionRange(0, text.length);
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {}
+  ta.remove();
+  return ok;
+}
+
+// ---------- made-up content ----------
+function rng(seed) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const WORDS = 'amber basil cedar delta ember fable grove harbor indigo juniper kettle lantern meadow nickel orchard pepper quartz river saffron timber umber velvet willow xenon yarrow zephyr paint brush glaze primer layer wash shade tone mix blend'.split(' ');
+const COLORS = [null, null, null, 'yellow', 'blue', 'green', 'pink'];
+function noteHtml(r, i) {
+  const words = (k) => Array.from({ length: k }, () => WORDS[Math.floor(r() * WORDS.length)]).join(' ');
+  const title = words(2 + Math.floor(r() * 3));
+  return `<p><b>${i + 1}. ${title}</b></p><p>${words(4 + Math.floor(r() * 8))}</p>`;
+}
+
+// A picture drawn on a canvas: gradient, a few shapes and its number. JPEG, so it is small.
+function makePicture(i) {
+  const r = rng(i + 7);
+  const c = document.createElement('canvas');
+  c.width = PIC_W;
+  c.height = PIC_H;
+  const x = c.getContext('2d');
+  const h = Math.floor(r() * 360);
+  const g = x.createLinearGradient(0, 0, PIC_W, PIC_H);
+  g.addColorStop(0, `hsl(${h},70%,55%)`);
+  g.addColorStop(1, `hsl(${(h + 80) % 360},70%,35%)`);
+  x.fillStyle = g;
+  x.fillRect(0, 0, PIC_W, PIC_H);
+  for (let k = 0; k < 6; k++) {
+    x.fillStyle = `hsla(${Math.floor(r() * 360)},80%,70%,0.7)`;
+    x.beginPath();
+    x.arc(r() * PIC_W, r() * PIC_H, 15 + r() * 60, 0, Math.PI * 2);
+    x.fill();
+  }
+  x.fillStyle = '#fff';
+  x.font = 'bold 64px sans-serif';
+  x.fillText(String(i + 1), 20, PIC_H - 24);
+  return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('canvas toBlob failed'))), 'image/jpeg', 0.8));
+}
+
+// ---------- seeding (kept between runs: same n and images reuse the board) ----------
+const lsGet = (k) => {
+  try {
+    return JSON.parse(localStorage.getItem(k));
+  } catch {
+    return null;
+  }
+};
+const lsSet = (k, v) => {
+  try {
+    localStorage.setItem(k, JSON.stringify(v));
+  } catch {}
+};
+
+// One picture file per image card (each its own address, like a real board), shared by every bench board.
+async function picturePool(count) {
+  let pool = lsGet('zb:bench:pics') || [];
+  if (pool.length) {
+    const alive = await api('GET', `/api/files/${pool[pool.length - 1]}/info`).then(
+      () => true,
+      () => false
+    );
+    if (!alive) pool = []; // the demo was started over
+  }
+  for (let i = pool.length; i < count; i++) {
+    if (i % 10 === 0) status(`making pictures ${i}/${count}`);
+    const blob = await makePicture(i);
+    const r = await api('POST', `/api/upload?name=bench-${i + 1}.jpg`, await blob.arrayBuffer(), 'image/jpeg');
+    pool.push(r.files[0].id);
+    if (i % 25 === 24) lsSet('zb:bench:pics', pool);
+  }
+  lsSet('zb:bench:pics', pool);
+  return pool.slice(0, count);
+}
+
+async function seed() {
+  const key = `zb:bench:board:${N}:${IMAGES}`;
+  const total = N + IMAGES;
+  const old = lsGet(key);
+  if (old) {
+    const d = await api('GET', `/api/boards/${old}`).catch(() => null);
+    if (d && d.cards.length === total) return { boardId: old, seeded: false, ms: 0 };
+  }
+  const t0 = performance.now();
+  const pics = await picturePool(IMAGES);
+  status('making the board');
+  const made = await api('POST', '/api/boards/root/cards', { type: 'board', title: `Bench ${N} notes, ${IMAGES} images`, x: 40 + Math.random() * 400, y: 40 + Math.random() * 300 });
+  const boardId = made.card.data.boardId;
+  // Pictures spread evenly among the notes, in a square-ish grid.
+  const cols = Math.ceil(Math.sqrt(total));
+  const r = rng(N * 31 + IMAGES);
+  const every = IMAGES ? total / IMAGES : Infinity;
+  let note = 0;
+  let pic = 0;
+  const all = [];
+  for (let i = 0; i < total; i++) {
+    const x = (i % cols) * CELL_W;
+    const y = Math.floor(i / cols) * CELL_H;
+    const isPic = pic < IMAGES && (note >= N || i >= Math.floor(pic * every + every / 2) - 1);
+    if (isPic) all.push({ type: 'image', x, y, w: 240, data: { fileId: pics[pic++] } });
+    else {
+      all.push({ type: 'note', x, y, w: 240, color: COLORS[Math.floor(r() * COLORS.length)], data: { html: noteHtml(r, note) } });
+      note++;
+    }
+  }
+  const BATCH = 2000;
+  for (let i = 0; i < all.length; i += BATCH) {
+    status(`adding cards ${i}/${total}`);
+    await api('POST', `/api/boards/${boardId}/cards`, { cards: all.slice(i, i + BATCH) });
+  }
+  lsSet(key, boardId);
+  return { boardId, seeded: true, ms: performance.now() - t0 };
+}
+
+// ---------- synthetic input ----------
+const canvas = () => document.querySelector('.canvas');
+const center = () => {
+  const r = canvas().getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2, r };
+};
+function wheel(dx, dy, ctrl = false) {
+  const c = center();
+  canvas().dispatchEvent(new WheelEvent('wheel', { deltaX: dx, deltaY: dy, deltaMode: 0, ctrlKey: ctrl, clientX: c.x, clientY: c.y, bubbles: true, cancelable: true }));
+}
+// PointerEvent exists in every target browser (Safari 13+); the plain-MouseEvent path is a safety net.
+function pointer(type, el, x, y, o = {}) {
+  const init = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: 0, buttons: type === 'pointerup' ? 0 : 1, pointerId: 1, pointerType: 'mouse', isPrimary: true, ...o };
+  const ev = typeof PointerEvent === 'function' ? new PointerEvent(type, init) : Object.assign(new MouseEvent(type, init), { pointerId: init.pointerId, pointerType: init.pointerType });
+  el.dispatchEvent(ev);
+}
+// The element under a screen point, skipping this panel.
+const at = (x, y) => document.elementsFromPoint(x, y).find((el) => !el.closest('.zb-bench')) || document.body;
+
+// Calls step(p) once per animation frame for ms (p goes 0 → 1), recording every frame's length.
+// frames.work: per frame, the main-thread time from the input to the end of the work it queued
+// (event handlers and React's render and commit; not style, layout or paint). A message posted
+// after the input runs after React's own scheduled render task, which input renders don't split.
+async function timed(ms, step) {
+  const frames = [];
+  const work = (frames.work = []);
+  const ch = new MessageChannel();
+  let w0 = 0;
+  ch.port1.onmessage = () => work.push(performance.now() - w0);
+  await frame();
+  return new Promise((resolve) => {
+    let start = 0;
+    let last = 0;
+    function tick(t) {
+      if (!start) start = last = t;
+      else {
+        frames.push(t - last);
+        last = t;
+      }
+      const p = Math.min(1, (t - start) / ms);
+      w0 = performance.now();
+      try {
+        step(p);
+      } catch (e) {
+        console.error(e);
+      }
+      ch.port2.postMessage(0);
+      if (p < 1) requestAnimationFrame(tick);
+      else setTimeout(() => (ch.port1.close(), resolve(frames)), 50);
+    }
+    requestAnimationFrame(tick);
+  });
+}
+
+// Wait until nothing has happened for a moment: the board's zoom settle (350 ms) and layer redraw.
+async function settle(ms = 700) {
+  await sleep(ms);
+  await frame();
+  await frame();
+}
+
+const viewOf = () => {
+  const m = /translate\(([-\d.e]+)px, ([-\d.e]+)px\) scale\(([-\d.e]+)\)/.exec(document.querySelector('.world')?.style.transform || '');
+  return m ? { x: +m[1], y: +m[2], s: +m[3] } : { x: 0, y: 0, s: 1 };
+};
+// Ctrl+wheel at the centre until the zoom is s (outside the timed part).
+async function zoomTo(s) {
+  for (let i = 0; i < 40; i++) {
+    const cur = viewOf().s;
+    if (Math.abs(Math.log(s / cur)) < 0.005) break;
+    wheel(0, -Math.log(s / cur) / 0.0025, true);
+    await frame();
+  }
+}
+
+// A card element of the given type near the centre of the screen, with its screen box.
+function cardNearCenter(type) {
+  const c = center();
+  let best = null;
+  for (const el of document.querySelectorAll(type ? `.world .card-${type}[data-card-id]` : '.world [data-card-id]')) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 20 || r.left < c.r.left || r.top < c.r.top || r.right > c.r.right || r.bottom > c.r.bottom) continue;
+    const d = Math.hypot(r.left + r.width / 2 - c.x, r.top + r.height / 2 - c.y);
+    if (!best || d < best.d) best = { el, r, d };
+  }
+  return best;
+}
+// Point on the empty board just above-left of a card (cards sit on a grid with gaps).
+function gapNear(card) {
+  const x = card.r.left - 14;
+  const y = card.r.top - 14;
+  const el = at(x, y);
+  return el.closest('[data-card-id], .sel-frame, button, .toolbar, .float-bar') ? null : { x, y, el };
+}
+function clickEmpty() {
+  const card = cardNearCenter(null);
+  const g = card && gapNear(card);
+  if (!g) return;
+  pointer('pointerdown', g.el, g.x, g.y);
+  pointer('pointerup', document.body, g.x, g.y);
+}
+
+// What each test saw happen, read from inline styles only (no layout work inside timed frames), so
+// the result shows the synthetic input really reached the board in this browser.
+let seen = {};
+const watch = (k, v, pick = Math.max) => (seen[k] = seen[k] == null ? v : pick(seen[k], v));
+const px = (el, prop) => parseFloat(el?.style[prop]) || 0;
+
+// ---------- tests ----------
+const TESTS = [
+  {
+    name: 'pan',
+    run: () => {
+      // Smooth loop, back to the start: 1500 × 900 px, on the wheel (trackpad-style).
+      let lx = 0;
+      let ly = 0;
+      const x0 = viewOf().x;
+      return timed(3000, (p) => {
+        const a = p * Math.PI * 2;
+        const x = Math.sin(a) * 1500;
+        const y = (1 - Math.cos(a)) * 450;
+        wheel(x - lx, y - ly);
+        lx = x;
+        ly = y;
+        watch('panned', Math.abs(viewOf().x - x0));
+      });
+    },
+  },
+  {
+    name: 'zoom',
+    run: () => {
+      // Ctrl+wheel at the centre: 100% → 15% → 100%.
+      const s0 = viewOf().s;
+      return timed(3000, (p) => {
+        const target = s0 * Math.exp(Math.log(0.15) * Math.sin(p * Math.PI));
+        wheel(0, -Math.log(target / viewOf().s) / 0.0025, true);
+        watch('zoomMin', viewOf().s, Math.min);
+      });
+    },
+  },
+  {
+    name: 'pinch',
+    run: async () => {
+      // Two touch pointers around the centre: apart 160 → 480 px (300%) and back.
+      const c = center();
+      const d0 = 80;
+      const ids = [41, 42];
+      const pts = (d) => [
+        [c.x - d, c.y],
+        [c.x + d, c.y],
+      ];
+      const t = { pointerType: 'touch', button: 0, buttons: 1 };
+      // On the board itself: on a phone a floating bar may sit over the centre.
+      pts(d0).forEach(([x, y], i) => pointer('pointerdown', canvas(), x, y, { ...t, pointerId: ids[i], isPrimary: i === 0 }));
+      const frames = await timed(3000, (p) => {
+        const d = d0 * (1 + 2 * Math.sin(p * Math.PI));
+        pts(d).forEach(([x, y], i) => pointer('pointermove', document.body, x, y, { ...t, pointerId: ids[i], isPrimary: i === 0 }));
+        watch('pinchMax', viewOf().s);
+      });
+      pts(d0).forEach(([x, y], i) => pointer('pointerup', document.body, x, y, { ...t, buttons: 0, pointerId: ids[i], isPrimary: i === 0 }));
+      return frames;
+    },
+  },
+  {
+    name: 'drag 1',
+    run: async () => {
+      const card = cardNearCenter('note');
+      if (!card) throw new Error('no note on screen');
+      const x0 = card.r.left + card.r.width / 2;
+      const y0 = card.r.top + Math.min(30, card.r.height / 2);
+      const left0 = px(card.el, 'left');
+      pointer('pointerdown', card.el, x0, y0);
+      const frames = await timed(2500, (p) => {
+        const a = p * Math.PI * 2;
+        pointer('pointermove', document.body, x0 + Math.sin(a) * 300, y0 + (1 - Math.cos(a)) * 150);
+        watch('drag1', Math.abs(px(card.el, 'left') - left0));
+      });
+      pointer('pointerup', document.body, x0, y0);
+      await settle(300);
+      clickEmpty();
+      return frames;
+    },
+  },
+  {
+    name: 'drag 100',
+    prep: async () => {
+      // At 50% enough cards are near; select a 10 × 10 block with a box from a gap (it may reach off screen).
+      await zoomTo(0.5);
+      await settle();
+      const card = cardNearCenter(null);
+      const g = card && gapNear(card);
+      if (!g) throw new Error('no gap to start a box from');
+      const s = viewOf().s;
+      const x1 = g.x + (10 * CELL_W - 30) * s;
+      const y1 = g.y + (10 * CELL_H - 30) * s;
+      pointer('pointerdown', g.el, g.x, g.y);
+      pointer('pointermove', document.body, (g.x + x1) / 2, (g.y + y1) / 2);
+      pointer('pointermove', document.body, x1, y1);
+      pointer('pointerup', document.body, x1, y1);
+      await settle();
+      return { card, selected: document.querySelectorAll('.world .sel-frame').length };
+    },
+    run: async ({ card }) => {
+      const x0 = card.r.left + card.r.width / 2;
+      const y0 = card.r.top + Math.min(20, card.r.height / 2);
+      const left0 = px(card.el, 'left');
+      pointer('pointerdown', card.el, x0, y0);
+      const frames = await timed(2500, (p) => {
+        const a = p * Math.PI * 2;
+        pointer('pointermove', document.body, x0 + Math.sin(a) * 250, y0 + (1 - Math.cos(a)) * 120);
+        watch('drag100', Math.abs(px(card.el, 'left') - left0));
+      });
+      pointer('pointerup', document.body, x0, y0);
+      await settle(500);
+      clickEmpty();
+      await zoomTo(1);
+      return frames;
+    },
+  },
+  {
+    name: 'resize',
+    prep: async () => {
+      const card = cardNearCenter('note');
+      if (!card) throw new Error('no note on screen');
+      const x = card.r.left + card.r.width / 2;
+      const y = card.r.top + 20;
+      pointer('pointerdown', card.el, x, y);
+      pointer('pointerup', document.body, x, y);
+      await settle(300);
+      const h = document.querySelector(`.sel-frame[data-handle-for="${CSS.escape(card.el.dataset.cardId)}"] [data-handle="resize"]`);
+      if (!h) throw new Error('no resize handle');
+      return { h, el: card.el };
+    },
+    run: async ({ h, el }) => {
+      const r = h.getBoundingClientRect();
+      const x0 = r.left + r.width / 2;
+      const y0 = r.top + r.height / 2;
+      pointer('pointerdown', h, x0, y0);
+      const w0 = px(el, 'width');
+      const frames = await timed(2500, (p) => {
+        pointer('pointermove', document.body, x0 + Math.sin(p * Math.PI) * 300, y0);
+        watch('resized', px(el, 'width') - w0);
+      });
+      pointer('pointerup', document.body, x0, y0);
+      await settle(300);
+      clickEmpty();
+      return frames;
+    },
+  },
+];
+
+// ---------- numbers ----------
+// "Over 16.7 ms" allows 0.5 ms for timer jitter: a frame on time at 60 Hz reads 16.6-16.9 ms.
+const JITTER = 0.5;
+function stats(frames) {
+  const s = [...frames].sort((a, b) => a - b);
+  const pick = (p) => (s.length ? s[Math.min(s.length - 1, Math.floor(s.length * p))] : NaN);
+  const over = (ms) => (s.length ? (100 * s.filter((f) => f > ms + JITTER).length) / s.length : NaN);
+  return { frames: s.length, p50: pick(0.5), p95: pick(0.95), p99: pick(0.99), max: s.length ? s[s.length - 1] : NaN, over16: over(16.7), over8: over(8.3) };
+}
+// The screen's refresh rate from idle animation frames (median), rounded to a usual rate.
+async function refreshRate() {
+  const f = await timed(1000, () => {});
+  const med = stats(f).p50;
+  const hz = 1000 / med;
+  const usual = [30, 48, 50, 60, 72, 75, 90, 100, 120, 144, 165, 240].reduce((a, b) => (Math.abs(b - hz) < Math.abs(a - hz) ? b : a));
+  return { hz: Math.abs(usual - hz) / hz < 0.08 ? usual : Math.round(hz), raw: hz };
+}
+function memory() {
+  const m = performance.memory; // Chromium only
+  return m ? `${Math.round(m.usedJSHeapSize / 1048576)} MB JS heap used (of ${Math.round(m.totalJSHeapSize / 1048576)} MB)` : 'not exposed by this browser';
+}
+function device() {
+  const ua = navigator.userAgent;
+  const iPadOS = /Macintosh/.test(ua) && navigator.maxTouchPoints > 1; // iPadOS asks for desktop pages
+  return {
+    ua,
+    platform: iPadOS ? 'iPad (desktop-mode UA)' : navigator.userAgentData?.platform || navigator.platform || '',
+    screen: `${screen.width}x${screen.height}`,
+    viewport: `${innerWidth}x${innerHeight}`,
+    dpr: window.devicePixelRatio || 1,
+    cores: navigator.hardwareConcurrency || null,
+    memoryGb: navigator.deviceMemory || null,
+  };
+}
+
+const f1 = (v) => (Number.isFinite(v) ? v.toFixed(1) : '-');
+function report(r) {
+  const pad = (s, n) => String(s).padEnd(n);
+  const lpad = (s, n) => String(s).padStart(n);
+  const lines = [
+    `ZBoard bench · ${new Date(r.at).toISOString().slice(0, 16).replace('T', ' ')} UTC`,
+    `Board: ${r.n} notes + ${r.images} images (${r.n + r.images} cards), ${r.seed.seeded ? `seeded in ${(r.seed.ms / 1000).toFixed(1)} s` : 'seed reused'}`,
+    `Open board → first paint: ${Math.round(r.openMs)} ms`,
+    `Device: ${r.device.platform} · screen ${r.device.screen} @${r.device.dpr}x · window ${r.device.viewport}${r.device.cores ? ` · ${r.device.cores} cores` : ''}${r.device.memoryGb ? ` · ${r.device.memoryGb} GB` : ''}`,
+    `Refresh: ~${r.refresh.hz} Hz (measured ${r.refresh.raw.toFixed(1)}), frame budget ${(1000 / r.refresh.hz).toFixed(1)} ms`,
+    `Memory: ${r.memory}`,
+    `UA: ${r.device.ua}`,
+    '',
+    `${pad('test', 9)}${lpad('frames', 7)}${lpad('p50', 7)}${lpad('p95', 7)}${lpad('p99', 7)}${lpad('max', 7)}${lpad('>16.7', 7)}${lpad('>8.3', 7)}${lpad('js50', 7)}${lpad('js95', 7)}`,
+  ];
+  for (const t of r.tests) {
+    if (t.error) lines.push(`${pad(t.name, 9)} failed: ${t.error}`);
+    else lines.push(`${pad(t.name, 9)}${lpad(t.frames, 7)}${lpad(f1(t.p50), 7)}${lpad(f1(t.p95), 7)}${lpad(f1(t.p99), 7)}${lpad(f1(t.max), 7)}${lpad(f1(t.over16) + '%', 7)}${lpad(f1(t.over8) + '%', 7)}${lpad(f1(t.js50), 7)}${lpad(f1(t.js95), 7)}`);
+  }
+  lines.push('(ms per frame; >16.7 / >8.3: share of frames longer than that, +0.5 ms for timer jitter;');
+  lines.push(' js50 / js95: main-thread JS per frame for the input and React, without layout and paint)');
+  const sn = r.seen;
+  const fx = (v, k = 1, u = '') => (v == null ? '-' : Math.round(v * k) + u);
+  lines.push(
+    `Checks: pan ${fx(sn.panned, 1, ' px')} · zoom down to ${fx(sn.zoomMin, 100, '%')} · pinch up to ${fx(sn.pinchMax, 100, '%')} · drag 1 ${fx(sn.drag1, 1, ' px')} · drag 100 ${fx(sn.drag100, 1, ' px')} (${r.tests.find((t) => t.name === 'drag 100')?.note || '-'}) · resize +${fx(sn.resized, 1, ' px')}`
+  );
+  return lines.join('\n');
+}
+
+// ---------- run ----------
+async function openBoard(root, boardId) {
+  // Same starting view every run: 100%, top-left of the grid just inside the screen.
+  lsSet('zb:view:' + boardId, { x: 30, y: 30, s: 1 });
+  history.replaceState(null, '', `${location.pathname}${location.search}#/b/${boardId}`);
+  const t0 = performance.now();
+  root.render(createElement(App));
+  for (let i = 0; i < 3000 && !document.querySelector('.world [data-card-id]'); i++) await sleep(5);
+  await frame();
+  await frame();
+  return performance.now() - t0;
+}
+
+async function bench(root) {
+  status('preparing the board…');
+  const seedInfo = await seed();
+  status('opening the board…');
+  const openMs = await openBoard(root, seedInfo.boardId);
+  // Let the boot intro leave and pictures near the screen load.
+  for (let i = 0; i < 100 && document.getElementById('boot'); i++) await sleep(100);
+  await settle(1500);
+  status('measuring the refresh rate…');
+  const refresh = await refreshRate();
+  const tests = [];
+  seen = {};
+  for (const t of TESTS) {
+    status(`running: ${t.name}`);
+    try {
+      const prep = t.prep ? await t.prep() : {};
+      await settle();
+      const frames = await t.run(prep);
+      const js = stats(frames.work || []);
+      const out = { name: t.name, ...stats(frames), js50: js.p50, js95: js.p95 };
+      if (prep.selected != null) out.note = `${prep.selected} selected`;
+      tests.push(out);
+    } catch (e) {
+      tests.push({ name: t.name, error: e.message || String(e) });
+    }
+    await settle();
+  }
+  return { at: Date.now(), n: N, images: IMAGES, seed: seedInfo, openMs, refresh, memory: memory(), device: device(), tests, seen };
+}
+
+export async function runBench(root) {
+  ui();
+  const start = async () => {
+    panel.querySelector('.btns').innerHTML = '';
+    try {
+      const result = await bench(root);
+      state.result = result;
+      state.text = report(result);
+      status('done');
+      const pre = panel.querySelector('pre');
+      pre.textContent = state.text;
+      pre.hidden = false;
+      const copy = button('Copy results', async () => {
+        copy.textContent = (await copyText(state.text)) ? 'Copied' : 'Copy failed: select the text';
+        setTimeout(() => (copy.textContent = 'Copy results'), 2000);
+      });
+      button('Run again', () => location.reload(), true);
+      button('Hide', () => (panel.style.display = 'none'), true);
+    } catch (e) {
+      state.error = e.message || String(e);
+      status(`failed: ${state.error}`);
+      button('Try again', () => location.reload(), true);
+    }
+    state.done = true;
+  };
+  if (AUTO) start();
+  else {
+    status('ready. Close other tabs, keep the device plugged in, then tap Start.');
+    button('Start', start);
+  }
+}
