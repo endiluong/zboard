@@ -3,10 +3,12 @@
 // the server's data layer (server/src/db.js) in the browser on SQLite compiled to WebAssembly.
 // Usage (from web/): node demo/build.mjs [base]   base defaults to /zboard/ (the Pages address).
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import react from '@vitejs/plugin-react';
+import { packageSource } from '../packages.mjs';
 import { pdfAssets } from '../pdf-assets.mjs';
 
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -37,7 +39,7 @@ export async function buildDemo({ quiet = false } = {}) {
     base,
     configFile: false,
     logLevel,
-    plugins: [react(), pdfAssets()],
+    plugins: [react(), packageSource(), pdfAssets()],
     define: { __ZB_DEMO__: 'true' },
     build: { outDir: out, emptyOutDir: true },
   });
@@ -49,7 +51,7 @@ export async function buildDemo({ quiet = false } = {}) {
     configFile: false,
     logLevel,
     publicDir: false,
-    plugins: [browserServer, workerMeta],
+    plugins: [packageSource(), browserServer, workerMeta],
     build: {
       outDir: out,
       emptyOutDir: false,
@@ -57,7 +59,7 @@ export async function buildDemo({ quiet = false } = {}) {
       minify: true,
     },
   });
-  fs.copyFileSync(path.join(web, 'node_modules/@sqlite.org/sqlite-wasm/dist/sqlite3.wasm'), path.join(out, 'sqlite3.wasm'));
+  fs.copyFileSync(createRequire(import.meta.url).resolve('@sqlite.org/sqlite-wasm/sqlite3.wasm'), path.join(out, 'sqlite3.wasm'));
 
   // 3. Install as an app from the Pages address; no Jekyll processing on Pages.
   const manifest = JSON.parse(fs.readFileSync(path.join(web, 'public/manifest.webmanifest'), 'utf8'));
@@ -75,7 +77,7 @@ export async function buildBackendForNode(file) {
     configFile: false,
     logLevel: 'warn',
     publicDir: false,
-    plugins: [browserServer],
+    plugins: [packageSource(), browserServer],
     build: {
       outDir: path.dirname(file),
       emptyOutDir: false,

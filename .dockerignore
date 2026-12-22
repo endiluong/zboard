@@ -1,6 +1,7 @@
 .git
 **/node_modules
 web/dist
+web/dist-demo
 data
 backup
 .env

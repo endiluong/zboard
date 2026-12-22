@@ -13,7 +13,7 @@ The helpers live in the checkout under test. Set this once, from inside that che
 
 ## Launch
 
-- Install: `(cd server && npm ci) && (cd web && npm ci) && (cd e2e && npm install --no-save --no-package-lock)` from the checkout under test (once per checkout or worktree; e2e has no lockfile, so never let npm write one)
+- Install: `(cd server && npm ci) && npm ci && (cd e2e && npm install --no-save --no-package-lock)` from the checkout under test (once per checkout or worktree; e2e has no lockfile, so never let npm write one; the `npm ci` at the root installs web/ and packages/, which are npm workspaces)
 - Build: `(cd web && npm run build)`. Express serves only the build that exists at start-up.
 - Start: `$H/zv-app.sh start "$RUN_DIR"` from inside the checkout under test. It picks the first free port from 3300 up, uses `$RUN_DIR/app-data` as an empty data dir, password `testpw`, auto-backup off, and writes `PORT`, `PID`, `URL`, `ROOT` to `$RUN_DIR/app.env`.
 - Ready when: `curl -s -o /dev/null -w '%{http_code}' $URL/api/me` returns 401 (the helper waits for it)

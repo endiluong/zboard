@@ -22,12 +22,10 @@ if ($LASTEXITCODE) { throw 'npm ci failed in server/' }
 Pop-Location
 
 Write-Host 'Installing and building the web app...'
-Push-Location web
-npm ci --no-audit --no-fund --loglevel=error
-if ($LASTEXITCODE) { throw 'npm ci failed in web/' }
-npm run build --silent | Out-Null
+npm ci --workspace web --no-audit --no-fund --loglevel=error
+if ($LASTEXITCODE) { throw 'npm ci failed for web/' }
+npm run build --workspace web --silent | Out-Null
 if ($LASTEXITCODE) { throw 'web build failed' }
-Pop-Location
 
 $port = (Select-String -Path .env -Pattern '^PORT=(\d+)').Matches.Groups[1].Value
 if (-not $port) { $port = 3000 }
