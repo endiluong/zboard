@@ -150,6 +150,53 @@ Seeding (first run only): 0.6 s for n=300, 2.2 s for n=1000, 36 s for n=10000. E
 line: pan 1500 px · zoom down to 15% · pinch up to 300% · drag 1 300 px · drag 100 500 px (100
 selected) · resize +300 px.
 
+### After step 3 (fast path for panning), headless Chromium
+
+Same machine, day and command as above; the step 3 build. "Before" was measured again just before it,
+on the step 2 commit. Pan only: zoom, pinch, drag and resize run the same code as before, so their
+differences show how much the numbers vary between runs.
+
+| pan | js50 before | js50 after | js95 before | js95 after |
+| --- | --- | --- | --- | --- |
+| n=1000 | 0.8 | 0.6 | 2.0 | 1.9 |
+| n=10000 | 0.9 | 0.6 | 2.3 | 2.1 |
+
+```
+median of 3 runs: n=1000, images=100, headless Chromium
+open → first paint: 64 ms
+test      frames    p50    p95    p99    max  >16.7   >8.3   js50   js95
+pan          181   16.7   16.7   16.8   16.8   0.0% 100.0%    0.6    1.9
+zoom         179   16.7   16.8   16.8   50.1   0.6% 100.0%    7.8   12.5
+pinch        181   16.7   16.7   16.8   16.8   0.0% 100.0%    0.8    1.1
+drag 1       151   16.7   16.7   16.8   16.8   0.0% 100.0%    1.5    2.0
+drag 100     151   16.7   16.7   16.8   16.8   0.0% 100.0%    4.1    6.2
+resize       151   16.7   16.8   16.8   16.8   0.0% 100.0%    1.6    2.2
+```
+
+```
+median of 3 runs: n=10000, images=1000, headless Chromium
+open → first paint: 189 ms
+test      frames    p50    p95    p99    max  >16.7   >8.3   js50   js95
+pan          181   16.7   16.8   16.8   16.8   0.0% 100.0%    0.6    2.1
+zoom         178   16.7   16.8   16.8   66.7   0.6% 100.0%    6.6   14.5
+pinch        181   16.7   16.7   16.8   16.8   0.0% 100.0%    0.8    1.4
+drag 1       151   16.7   16.7   16.8   16.8   0.0% 100.0%    5.0    5.9
+drag 100     151   16.7   16.7   16.8   16.8   0.0% 100.0%    7.7    9.9
+resize       151   16.7   16.8   16.8   16.8   0.0% 100.0%    5.4    5.8
+```
+
+What js50 / js95 can't show here: they end when a message posted after the input arrives, which is after
+the browser's own style and paint work for that frame, so about 0.2 ms is there with no board work at all.
+js95 is the renders that bring new cards in at a tile edge; the fast path keeps those. The bench also stops
+its clock before the next frame's callback, where the fast path writes the transforms; a test build that
+wrote them inside the input gave the same numbers (0.6 / 1.8 at n=1000). Chrome's own script counter
+(CDP `ScriptDuration`), on 1,100 notes, median of 3 loops of 181 frames:
+
+| script time per frame | before | after |
+| --- | --- | --- |
+| small pan, no tile edge crossed | 0.17 ms | 0.05 ms |
+| the bench's pan loop | 0.32 ms | 0.22 ms |
+
 ### Owner's PC
 
 ```
