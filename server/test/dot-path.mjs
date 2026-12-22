@@ -4,6 +4,7 @@
 //   node server/test/dot-path.mjs
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -60,23 +61,41 @@ try {
     check(r.status === 200 && body.length > 50, `GET /files/<id>${p} serves the file`, `${r.status}, ${body.length} bytes`);
   }
 
-  // A secret next to the data folder, inside the dot folder, and one in the data folder itself. (Plain
-  // ../ segments are resolved by fetch() before the request leaves, so they are sent encoded.)
-  fs.writeFileSync(path.join(TMP, '.hidden', 'secret.txt'), 'secret');
-  fs.writeFileSync(path.join(DATA, 'secret.txt'), 'secret');
+  // A secret next to the data folder, inside the dot folder, and one in the data folder itself. These
+  // paths go out as written (http.request; fetch() would resolve ../ and turn /files/.. into /, which the
+  // web app answers when web/dist is built). None may reach a file: each must be refused (4xx) with
+  // neither secret in the body, whether or not web/dist exists.
+  fs.writeFileSync(path.join(TMP, '.hidden', 'secret.txt'), 'secret-in-dot-folder');
+  fs.writeFileSync(path.join(DATA, 'secret.txt'), 'secret-in-data-folder');
+  const raw = (p) =>
+    new Promise((resolve, reject) => {
+      const req = http.request({ host: 'localhost', port, path: p, headers: { cookie } }, (r) => {
+        let body = '';
+        r.setEncoding('latin1');
+        r.on('data', (d) => (body += d));
+        r.on('end', () => resolve({ status: r.statusCode, body }));
+      });
+      req.on('error', reject);
+      req.end();
+    });
   for (const p of [
+    '/files/..',
+    '/files/../secret.txt',
+    '/files/../../secret.txt',
+    '/files/../../../.hidden/secret.txt',
     '/files/..%2Fsecret.txt',
     '/files/..%2F..%2Fsecret.txt',
     '/files/%2e%2e%2fsecret.txt',
-    '/files/..',
+    '/files/%2e%2e/secret.txt',
     '/files/.hidden',
+    '/files/x/../../secret.txt',
+    `/files/${file.id}/../../secret.txt`,
     `/files/${file.id}%2F..%2F..%2Fsecret.txt`,
     `/files/.${file.id}`,
     `/files/${file.id}.png`,
   ]) {
-    const r = await get(p);
-    const body = await r.text();
-    check(r.status === 404 && !body.includes('secret'), `${p} is not found`, `${r.status} ${body.slice(0, 60)}`);
+    const r = await raw(p);
+    check(r.status >= 400 && r.status < 500 && !r.body.includes('secret-in'), `${p} is refused`, `${r.status} ${r.body.slice(0, 60)}`);
   }
 } finally {
   proc.kill();
