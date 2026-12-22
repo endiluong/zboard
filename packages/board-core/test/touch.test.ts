@@ -227,3 +227,21 @@ test('a mouse does not get in between while a finger is down', () => {
   up(0);
   expect(selection()).toEqual([]);
 });
+
+test('a finger never stays down: not when a listener throws, not when its lifting was never told', () => {
+  const { board, down, move, up, state } = setup();
+  const stop = board.on('commit', () => {
+    throw new Error('from the app');
+  });
+  down(on('a'), 0);
+  vi.advanceTimersByTime(280);
+  move(20);
+  expect(() => up(20)).toThrow('from the app');
+  stop();
+  down(EMPTY, 0, 0, 2);
+  expect(state().gesture).toBe('hold');
+  down(EMPTY, 0, 0, 2); // the same finger again
+  expect(state().gesture).toBe('hold');
+  up(0, 0, 2);
+  expect([state().gesture, board.isBusy()]).toEqual([null, false]);
+});

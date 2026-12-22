@@ -325,6 +325,8 @@ test('a toolbar button: a click makes one in the middle, a drag of 5 px where it
   board.startTool('note', at(20, 300));
   move(200, 300);
   board.pointerCancel(at(200, 300));
+  board.startTool('note', at(20, 300, { button: 2 }));
+  up(20, 300, { button: 2 });
   expect(events).toHaveLength(2);
 });
 

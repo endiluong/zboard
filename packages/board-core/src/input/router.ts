@@ -87,15 +87,20 @@ export function createRouter({ store, frames, viewport, limits, timings, policy,
   /** Whatever ends for this pointer: its gesture, and what its finger was waiting for. */
   function release(e: PointerInput, cancelled: boolean) {
     const ended = active?.pointers.includes(e.pointerId) ? active : null;
-    if (ended) finish(cancelled ? null : ended.end(e));
-    touch.up(e, cancelled);
-    if (ended?.name === 'pinch') touch.panOn();
+    try {
+      if (ended) finish(cancelled ? null : ended.end(e));
+    } finally {
+      // Also when a listener throws: a finger that stays "down" would make a pinch of every next touch.
+      touch.up(e, cancelled);
+      if (ended?.name === 'pinch') touch.panOn();
+    }
   }
 
   return {
     down(e: PointerInput) {
       if (!host) return;
       lastType = e.pointerType;
+      if (touch.isDown(e.pointerId)) release(e, true); // the browser never said that it was lifted
       // A second finger makes a pinch of a pan or of a finger that is waiting. Nothing else is disturbed by
       // another finger or button.
       if (e.pointerType === 'touch' && touch.isDown() && (!active || active.name === 'pan')) return touch.down(e, { kind: 'empty' });
@@ -109,7 +114,7 @@ export function createRouter({ store, frames, viewport, limits, timings, policy,
       GESTURES.some((gesture) => begin(gesture as Gesture<unknown>, e, press));
     },
     startTool(type: string, e: PointerInput) {
-      if (!active && !touch.isDown()) begin(tool(type), e, { hit: { kind: 'ui' }, button: 'main', held: [] });
+      if (!active && !touch.isDown() && buttonOf(e, false, platform) === 'main') begin(tool(type), e, { hit: { kind: 'ui' }, button: 'main', held: [] });
     },
     move(e: PointerInput) {
       touch.move(e);

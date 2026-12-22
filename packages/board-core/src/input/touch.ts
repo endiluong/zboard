@@ -85,7 +85,8 @@ export function createTouch({ store, timings, policy, toWorld, begin, stop }: Op
   }
 
   return {
-    isDown: () => fingers.size > 0,
+    /** This finger, or any. */
+    isDown: (pointerId?: number) => (pointerId === undefined ? fingers.size > 0 : fingers.has(pointerId)),
     down(e: PointerInput, hit: Hit) {
       if (fingers.size >= 2) return;
       const [first] = fingers.values();
