@@ -2501,7 +2501,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     );
   }, [arrows, rectsVersion, tempArrow, selArrow]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Arrow bar floats above the selected arrow's middle.
   // Overlays below are placed on screen from `view`, outside the world layer. During a fast pan React
   // doesn't render, so each one that is drawn must also be listed in `followsView` further down, or it
   // stays put while the board moves and jumps when the pan ends.
