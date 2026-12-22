@@ -3,7 +3,7 @@
 import type { BoardElement, Patch, Rect, SelectMode } from '../types.ts';
 
 // The same content, also in objects and lists inside: a reload from the server makes new ones of everything.
-function sameContent(a: unknown, b: unknown): boolean {
+export function sameContent(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false;
   // Plain data only. Anything else (a Date, a Map) counts as changed: its content isn't in its keys.
@@ -55,10 +55,10 @@ export function keptIds(set: ReadonlySet<string>, elements: ReadonlyMap<string, 
   return kept.length === set.size ? set : new Set(kept);
 }
 
-export function keptRects(rects: ReadonlyMap<string, Rect>, elements: ReadonlyMap<string, unknown>): ReadonlyMap<string, Rect> {
+export function keptEntries<V>(map: ReadonlyMap<string, V>, elements: ReadonlyMap<string, unknown>): ReadonlyMap<string, V> {
   return withoutIds(
-    rects,
-    [...rects.keys()].filter((id) => !elements.has(id))
+    map,
+    [...map.keys()].filter((id) => !elements.has(id))
   );
 }
 

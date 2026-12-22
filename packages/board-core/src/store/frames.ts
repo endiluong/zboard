@@ -8,7 +8,7 @@ export function createFrames(initial: Transient) {
     get: () => transient,
     set(change: Partial<Transient>) {
       const next = { ...transient, ...change };
-      if (next.view === transient.view && next.resize === transient.resize) return;
+      if (next.view === transient.view && next.resize === transient.resize && next.drag === transient.drag) return;
       transient = next;
       for (const fn of [...listeners]) fn(next);
     },

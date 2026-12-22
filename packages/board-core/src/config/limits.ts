@@ -1,3 +1,5 @@
+import { given } from './given.ts';
+
 export interface Limits {
   minScale: number;
   maxScale: number;
@@ -23,8 +25,7 @@ export const FIT = Object.freeze({
 
 /** The app's limits over the defaults. Throws on numbers that can't work, where they are set. */
 export function limitsFrom(own: Partial<Limits> = {}): Limits {
-  const given = Object.fromEntries(Object.entries(own).filter(([, v]) => v !== undefined));
-  const limits: Limits = { ...DEFAULT_LIMITS, ...given };
+  const limits: Limits = { ...DEFAULT_LIMITS, ...given(own) };
   if (!(limits.minScale > 0 && limits.maxScale >= limits.minScale)) throw new RangeError(`limits: minScale ${limits.minScale} must be above 0 and not above maxScale ${limits.maxScale}`);
   if (!(limits.minWidth > 0)) throw new RangeError(`limits: minWidth ${limits.minWidth} must be above 0`);
   return limits;

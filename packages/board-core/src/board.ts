@@ -1,6 +1,6 @@
-import { DEFAULT_UNDO_LIMIT, limitsFrom } from './config/index.ts';
-import { keptIds, keptRects, mergedRects, patched, replaced, selected, withoutIds } from './store/collections.ts';
-import { createRouter } from './input/router.ts';
+import { DEFAULT_UNDO_LIMIT, limitsFrom, timingsFrom } from './config/index.ts';
+import { keptEntries, keptIds, mergedRects, patched, replaced, selected, withoutIds } from './store/collections.ts';
+import { createRouter, IDLE } from './input/router.ts';
 import { createFrames } from './store/frames.ts';
 import { createStore } from './store/store.ts';
 import { createUndo } from './store/undo.ts';
@@ -16,6 +16,7 @@ const topLevel = (elements: BoardState['elements']) => [...elements.values()].fi
 /** One board. Make a new one per board id, so undo and selection never carry over to another board. */
 export function createBoard(options: BoardOptions = {}): Board {
   const limits = limitsFrom(options.limits);
+  const timings = timingsFrom(options.timings);
   const undo = createUndo(options.undoLimit ?? DEFAULT_UNDO_LIMIT);
 
   const store = createStore({
@@ -23,16 +24,17 @@ export function createBoard(options: BoardOptions = {}): Board {
     rects: new Map(),
     view: validView(options.view ?? START, START, limits),
     selection: EMPTY,
-    resizing: EMPTY,
+    selectedLink: null,
+    ...IDLE,
   });
-  const frames = createFrames({ view: store.get().view, resize: null });
-  const viewport = createViewport({ store, frames, limits, host: options.host });
-  const input = createRouter({ store, limits, policy: options.policy ?? {}, host: options.host, show: frames.set });
+  const frames = createFrames({ view: store.get().view, resize: null, drag: null });
+  const viewport = createViewport({ store, frames, limits, timings, host: options.host });
+  const input = createRouter({ store, frames, viewport, limits, timings, policy: options.policy ?? {}, platform: options.platform, host: options.host });
 
-  // Rects and selection only ever name elements the board has.
+  // Rects, the selection and what is dragged only ever name elements the board has.
   const setElements = (elements: ReadonlyMap<string, BoardElement>) => {
-    const { rects, selection } = store.get();
-    store.update({ elements, rects: keptRects(rects, elements), selection: keptIds(selection, elements) });
+    const { rects, selection, dragging } = store.get();
+    store.update({ elements, rects: keptEntries(rects, elements), selection: keptIds(selection, elements), dragging: keptEntries(dragging, elements) });
   };
 
   return {
@@ -46,6 +48,8 @@ export function createBoard(options: BoardOptions = {}): Board {
     pointerMove: input.move,
     pointerUp: input.up,
     pointerCancel: (e) => input.cancel(e.pointerId),
+    startTool: input.startTool,
+    setSpacePan: input.setSpacePan,
 
     setElements: (list) => setElements(replaced(store.get().elements, list)),
     applyPatches: (patches) => store.update({ elements: patched(store.get().elements, patches) }),
@@ -65,7 +69,7 @@ export function createBoard(options: BoardOptions = {}): Board {
     },
     toWorld: viewport.toWorld,
     wheel: viewport.wheel,
-    isBusy: () => store.get().resizing.size > 0 || viewport.isPanning(),
+    isBusy: () => store.get().gesture !== null || viewport.isPanning(),
 
     select(ids, mode = 'replace') {
       const { selection, elements } = store.get();
@@ -75,7 +79,8 @@ export function createBoard(options: BoardOptions = {}): Board {
       const { selection, elements } = store.get();
       store.update({ selection: selected(selection, topLevel(elements).map((el) => el.id), 'replace', elements) });
     },
-    clearSelection: () => store.get().selection.size && store.update({ selection: EMPTY }),
+    selectLink: (id) => store.update({ selectedLink: id }),
+    clearSelection: () => store.update({ selection: store.get().selection.size ? EMPTY : store.get().selection, selectedLink: null }),
 
     undo,
     destroy() {

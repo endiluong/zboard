@@ -2,7 +2,7 @@
 // the one in the state, which hosts render from. Zooms and jumps change both at once. A pan changes only the
 // first, so nothing renders per step, and the state follows when the pan ends, has been still for a moment
 // (a wheel never says it is done), or when the host needs it.
-import { DEFAULT_TIMINGS, FIT, WHEEL, type Limits } from '../config/index.ts';
+import { FIT, WHEEL, type Limits, type Timings } from '../config/index.ts';
 import { boundsOf } from '../math/index.ts';
 import type { createFrames } from '../store/frames.ts';
 import type { createStore } from '../store/store.ts';
@@ -22,10 +22,11 @@ interface Options {
   store: ReturnType<typeof createStore>;
   frames: ReturnType<typeof createFrames>;
   limits: Limits;
+  timings: Timings;
   host?: BoardHost;
 }
 
-export function createViewport({ store, frames, limits, host }: Options) {
+export function createViewport({ store, frames, limits, timings, host }: Options) {
   let still: unknown = null; // the timer of a pan with steps the state doesn't have yet
   const now = () => frames.get().view;
   const canvas = (): Rect => host?.canvasRect() ?? { x: 0, y: 0, w: 0, h: 0 };
@@ -33,6 +34,12 @@ export function createViewport({ store, frames, limits, host }: Options) {
     const { x, y } = canvas();
     return { x: clientX - x, y: clientY - y };
   };
+
+  /** Where an element is, and as big as it was last drawn; a guess for one that never was. */
+  function boxOf(el: BoardElement): Rect {
+    const { w, h } = store.get().rects.get(el.id) ?? host?.estimateSize?.(el) ?? { w: el.w, h: el.h ?? 0 };
+    return { x: el.x, y: el.y, w, h };
+  }
 
   function stopTimer() {
     clock.clearTimeout(still);
@@ -54,11 +61,13 @@ export function createViewport({ store, frames, limits, host }: Options) {
     if (host?.panNeedsState?.(next)) return set(next);
     frames.set({ view: next });
     stopTimer();
-    still = clock.setTimeout(endPan, DEFAULT_TIMINGS.panStill);
+    still = clock.setTimeout(endPan, timings.panStill);
   }
   const zoom = (clientX: number, clientY: number, factor: number) => set(zoomAt(now(), inside(clientX, clientY), factor, limits));
 
   return {
+    canvasRect: canvas,
+    boxOf,
     set,
     panTo,
     endPan,
