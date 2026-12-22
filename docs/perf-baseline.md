@@ -56,8 +56,10 @@ The Checks line shows how far each drop landed from its start, and anything over
 Dragged cards do come to the top of the stack. The resize is put back to its start width after the
 timed part, outside the numbers. Between tests, Escape clears the selection. A test fails if a card
 is still selected after it, or if the width couldn't be put back. A kept board is reused only while
-every card is still on its grid cell. Otherwise (moved by hand, or by an older version of the bench)
-it is deleted and seeded again.
+every card is still on its grid cell and at its seeded size. Otherwise (moved by hand or by an older
+version of the bench, or left wide by a run cut short during the resize) it is deleted and seeded again.
+On a board without a full 10 × 10 block of cards (under 100 cards, or 101 to 109) drag 100 is skipped
+with a note, and that is not a failure.
 
 Settings, in the address:
 

@@ -10,7 +10,7 @@
 // number is printed at the end, with the Checks line and how many cards each run selected.
 // Exit code 1 if any run failed or any gesture didn't do its job (the page marks such a test FAILED:
 // too little movement, or a box that didn't select exactly 100 cards); failed runs are named, and
-// left out of the medians. lib.mjs launches Edge by default; on Linux/WSL without Edge run it as
+// left out of the medians. "drag 100" is skipped, with a note, on a board without a full 10 × 10 block. lib.mjs launches Edge by default; on Linux/WSL without Edge run it as
 //   PW=$PWD/e2e/node_modules/playwright-core PW_CHANNEL=chromium node --require $PWD/.zeview/helpers/zv-pw-wsl.cjs e2e/bench.mjs n=1000 runs=3
 // (the preload adds --disable-gpu, without which headless Chromium in WSL fires no animation frames).
 import fs from 'node:fs';
@@ -97,6 +97,10 @@ if (runs > 1 && ok.length) {
   const w = (c) => (c === 'endMax' ? 8 : 7);
   console.log(['test'.padEnd(9), ...cols.map((c) => (head[c] || c).padStart(w(c)))].join(''));
   for (const t of r0.tests) {
+    if (t.skipped) {
+      console.log(`${t.name.padEnd(9)} skipped: ${t.skipped}`); // the same in every run: it depends on n and images only
+      continue;
+    }
     const mine = ok.map((r) => r.tests.find((x) => x.name === t.name));
     const good = mine.filter((x) => x && !x.error);
     const bad = mine.filter((x) => x?.error);
