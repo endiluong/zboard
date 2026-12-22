@@ -1,0 +1,21 @@
+wheel pan commits during/after 0 2
+PASS wheel pan distance
+PASS middle drag pan follows
+PASS middle drag pan stays, no menu
+PASS right drag pan follows
+PASS right drag pan stays, no menu
+PASS space drag pan follows
+PASS space drag pan stays, no menu
+PASS right click without drag opens the menu
+PASS fit right after a pan shows the cards
+PASS drawing stroke follows a wheel pan
+big board 3600px pan commits 25
+PASS far-out pan
+pan then reload after 360 ms: moved [ 0, 0 ]
+PASS pan then reload after 500 ms keeps the view
+PASS no page errors (desktop)
+PASS one-finger pan from empty board
+PASS one-finger pan from a card
+pinch then one finger moved [ 30, 40 ]
+PASS no page errors (phone)
+FAILS=0
