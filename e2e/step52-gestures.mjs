@@ -240,6 +240,32 @@ await touch('touchEnd');
 await sleep(300);
 check(lifted === null && near((await pc(a).boundingBox()).x, boxA.x + 50) && (await saved(a)).x === a0.x + 60, 'a quick swipe from a card pans the board and leaves the card alone');
 
+// Leaving the board with a finger on a card: held only, and dragged.
+for (const by of [0, 40]) {
+  const was = await saved(a);
+  await p.evaluate((id) => (location.hash = `#/b/${id}`), board.child?.id ?? board.data.boardId);
+  await sleep(700);
+  await p.goBack();
+  await pc(a).waitFor();
+  await sleep(500);
+  const h = await center(pc(a));
+  await touch('touchStart', h.x, h.y);
+  await sleep(400);
+  if (by) {
+    await touch('touchMove', h.x + 10, h.y);
+    await touch('touchMove', h.x + by, h.y);
+  }
+  await p.goForward();
+  await sleep(500);
+  await touch('touchEnd');
+  await sleep(400);
+  const alive = await p.locator('.canvas').count();
+  check(alive === 1 && (await saved(a)).x === was.x + by, `leaving the board with a finger on a card, ${by ? 'dragged' : 'held only'}: the app goes on, the move is kept`, JSON.stringify({ alive, x: (await saved(a)).x, was: was.x }));
+  await p.goBack();
+  await pc(a).waitFor();
+  await sleep(500);
+}
+
 const at3 = await center(pc(a));
 await p.touchscreen.tap(at3.x, at3.y);
 await sleep(120);

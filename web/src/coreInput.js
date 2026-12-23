@@ -167,8 +167,6 @@ export function useCoreInput(engine, app) {
 
     const last = new Map(); // where each pointer was last
     const stops = [
-      stopState,
-      stopFrames,
       followPointers(engine, (e) => {
         now().pointer.current = { x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch' };
         if (e.type === 'pointermove') last.set(e.pointerId, pointerInput(e));
@@ -207,7 +205,9 @@ export function useCoreInput(engine, app) {
     ];
     return () => {
       // The board goes in the middle of a gesture (the browser's Back): a dragged card is dropped where it is,
-      // and anything else ends without a result.
+      // and anything else ends without a result. Nothing is drawn any more: the page's elements are gone.
+      stopState();
+      stopFrames();
       const end = engine.getState().gesture === 'drag' ? engine.pointerUp : engine.pointerCancel;
       for (const e of last.values()) end(e);
       stops.forEach((stop) => stop());
@@ -218,6 +218,7 @@ export function useCoreInput(engine, app) {
     onPointerDown(e) {
       const { S, rects, idAt, isMac, space, stopTyping, setColorOpen, searchTag } = latest.current;
       if (e.target.closest('.ctx-menu')) return;
+      latest.current.pointer.current = { x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch' }; // a tap has no move
       const busy = engine.getState().gesture;
       const hit = hitAt(e, { idAt, isMac, editing: S.current.editing });
       engine.setRects(rects.current, { replace: true }); // for the selection box, and a card that comes out of a column

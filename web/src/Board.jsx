@@ -125,8 +125,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const canvasRef = useRef(null);
   const needsRender = useRef(null); // (view) => bool: a pan step React must see, set on every render
   // The board engine. It keeps the undo steps, moves the view and resizes cards; the rest of the board moves
-  // into it step by step. It has every card but not the selection, so only the card whose
-  // handle is pulled gets another width.
+  // into it step by step. It could resize the whole selection at once; canResize keeps
+  // it to the card whose handle is pulled.
   const [engine] = useState(() =>
     createBoard({
       view: loadView(boardId) || { x: 80, y: 40, s: 1 },
@@ -142,7 +142,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         panNeedsState: (v) => needsRender.current(v),
         estimateSize: (el) => ({ w: el.w, h: 200 }),
       },
-      policy: { canMove: (ids) => canMoveRef.current(ids) },
+      policy: { canMove: (ids) => canMoveRef.current(ids), canResize: (id, pulled) => id === pulled },
       platform: IS_MAC ? 'mac' : 'other',
     })
   );
@@ -377,7 +377,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   // Card rectangles in world units, measured from offsets (never on pan). Cards culled off
   // screen keep their last size and follow their card's place; while dragging, only the dragged cards are measured again.
   const measureFrame = useRef(0);
-  const cardNode = (id) => worldRef.current.querySelector(`[data-card-id="${CSS.escape(id)}"]`);
+  const cardNode = (id) => worldRef.current?.querySelector(`[data-card-id="${CSS.escape(id)}"]`);
   const measure = useCallback((only) => {
     const world = worldRef.current;
     if (!world) return;

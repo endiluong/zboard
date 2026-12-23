@@ -140,6 +140,20 @@ await frames();
 check(near((await box(labelled)).width, 350) && (await saved(labelled)) === 700, 'a width changed elsewhere during a cancelled pull stays', String((await box(labelled)).width));
 await page.mouse.up();
 
+// With several cards selected only the one whose handle is pulled gets another width.
+const others = async () => (await api('GET', '/api/boards/root')).cards.filter((c) => c.id !== note.id).map((c) => `${c.id}:${c.w}`).join();
+const wide = [await saved(note), await others()];
+await page.keyboard.press('Control+a');
+await sleep(100);
+at = await center(frame(note).locator('[data-handle="resize"]'));
+await page.mouse.move(at.x, at.y);
+await page.mouse.down();
+await pull(at, 30);
+await page.mouse.up();
+await sleep(400);
+check((await saved(note)) === wide[0] + 60 && (await others()) === wide[1], 'with everything selected, only the pulled card is resized', `${wide[0]} -> ${await saved(note)}`);
+await page.keyboard.press('Escape');
+
 // Another device deletes the card while it is held: letting go saves nothing.
 const [gone] = (await api('POST', '/api/boards/root/cards', { cards: [{ type: 'note', x: 1500, y: 80, w: 240, data: { html: 'Gone soon' } }] })).cards;
 await page.waitForSelector(`[data-card-id="${gone.id}"]`);

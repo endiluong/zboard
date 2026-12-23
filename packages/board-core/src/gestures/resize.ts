@@ -20,7 +20,7 @@ export const resize: Gesture<Resize> = {
     const from = new Map<string, Pick<Rect, 'w'>>();
     for (const id of ids) {
       const el = elements.get(id);
-      if (el && !(el.parent && elements.has(el.parent)) && (policy.canResize?.(id) ?? true)) from.set(id, { w: el.w });
+      if (el && !(el.parent && elements.has(el.parent)) && (policy.canResize?.(id, hit.id) ?? true)) from.set(id, { w: el.w });
     }
     return from.size ? { clientX: e.clientX, from } : null;
   },
