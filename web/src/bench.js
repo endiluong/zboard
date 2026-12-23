@@ -298,9 +298,38 @@ async function settle(ms = 700) {
 }
 
 const viewOf = () => {
-  const m = /translate\(([-\d.e]+)px, ([-\d.e]+)px\) scale\(([-\d.e]+)\)/.exec(document.querySelector('.world')?.style.transform || '');
-  return m ? { x: +m[1], y: +m[2], s: +m[3] } : { x: 0, y: 0, s: 1 };
+  // A browser may write translate(30px, 0px) as translate(30px).
+  const m = /translate\(([-\d.e]+)px(?:, ([-\d.e]+)px)?\) scale\(([-\d.e]+)\)/.exec(document.querySelector('.world')?.style.transform || '');
+  return m ? { x: +m[1], y: +(m[2] || 0), s: +m[3] } : { x: 0, y: 0, s: 1 };
 };
+const viewText = (v = viewOf()) => `${Math.round(v.x)},${Math.round(v.y)} at ${Math.round(v.s * 100)}%`;
+// The view every test starts from: 100%, the grid's top-left corner just inside the screen.
+const HOME = 30;
+const offHome = (v = viewOf()) => Math.hypot(v.x - HOME, v.y - HOME);
+async function goHome() {
+  if (Math.abs(viewOf().s - 1) > 0.001) await zoomTo(1);
+  for (let i = 0; i < 5 && offHome() > 0.5; i++) {
+    const v = viewOf();
+    wheel(v.x - HOME, v.y - HOME);
+    await settle(200);
+  }
+  if (offHome() > 0.5) throw new Error(`could not put the view back: ${viewText()}`);
+}
+// Real fingers and mice are kept off the board while the tests run (the scripted input isn't trusted
+// events): one finger moves the view under the test. Counted, so the result says it happened.
+let realPresses = 0;
+function blockRealInput() {
+  const types = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'mousedown', 'mousemove', 'mouseup', 'click', 'dblclick', 'contextmenu', 'touchstart', 'touchmove', 'touchend', 'touchcancel', 'wheel'];
+  const stop = (e) => {
+    if (!e.isTrusted) return;
+    e.stopImmediatePropagation();
+    if (e.cancelable) e.preventDefault();
+    if (e.type === 'pointerdown') realPresses++;
+  };
+  const opts = { capture: true, passive: false };
+  for (const t of types) window.addEventListener(t, stop, opts);
+  return () => types.forEach((t) => window.removeEventListener(t, stop, opts));
+}
 // Ctrl+wheel at the centre until the zoom is s (outside the timed part).
 async function zoomTo(s) {
   for (let i = 0; i < 40; i++) {
@@ -669,13 +698,14 @@ function report(r) {
   lines.push(
     `Checks: pan ${fx(sn.panned, 1, ' px')} · zoom down to ${fx(sn.zoomMin, 100, '%')} · pinch up to ${fx(sn.pinchMax, 100, '%')} · drag 1 ${fx(sn.drag1, 1, ' px')} (drop off by ${off(sn.drag1Off)}, saved off by ${off(sn.drag1Saved)}) · drag 100 ${fx(sn.drag100, 1, ' px')} (${sn.selected ?? '-'} selected, drop off by up to ${off(sn.drag100Off)}, saved off by up to ${off(sn.drag100Saved)}) · resize +${fx(sn.resized, 1, ' px')} (saved +${fx(sn.resizeSaved, 1, ' px')})`
   );
+  lines.push(`View after each test: ${r.moved.length ? `moved: ${r.moved.join(' · ')} (put back before the next)` : 'back where it started'} · touches or clicks during the run: ${r.realPresses}${r.realPresses ? ' (ignored)' : ''}`);
   return lines.join('\n');
 }
 
 // ---------- run ----------
 async function openBoard(root, boardId) {
   // Same starting view every run: 100%, top-left of the grid just inside the screen.
-  lsSet('zb:view:' + boardId, { x: 30, y: 30, s: 1 });
+  lsSet('zb:view:' + boardId, { x: HOME, y: HOME, s: 1 });
   history.replaceState(null, '', `${location.pathname}${location.search}#/b/${boardId}`);
   // Two parts: loading the board from the demo server (its database and the transfer), then drawing it.
   // fetchBoard fills the board cache, so Board draws from it at once, as when a board opens from the
@@ -704,6 +734,7 @@ async function bench(root) {
   status('measuring the refresh rate…');
   const refresh = await refreshRate();
   const tests = [];
+  const moved = [];
   seen = {};
   for (const t of TESTS) {
     const skipped = t.skip?.();
@@ -716,12 +747,20 @@ async function bench(root) {
     let frames = null;
     let error = null;
     try {
+      await goHome();
       prep = t.prep ? await t.prep() : {};
       await settle();
       frames = await t.run(prep);
     } catch (e) {
-      error = e;
+      const onBoard = document.querySelectorAll('.world [data-card-id]').length;
+      error = new Error(`${e.message || e} (view ${viewText()}, ${onBoard} cards drawn)`);
     }
+    if (!error) {
+      // Before the cleanup: a drop that wasn't saved also can't be put back, and this says why.
+      const ok = CHECKS[t.name]?.() ?? true;
+      if (ok !== true) error = new Error(ok);
+    }
+    if (Math.abs(viewOf().s - 1) < 0.01 && offHome() > 1) moved.push(`${t.name} ${viewText()}`);
     // The next test starts from the same place even if this one failed halfway: the board as seeded,
     // nothing selected, 100%.
     try {
@@ -731,11 +770,7 @@ async function bench(root) {
     }
     const left = await clearSelection();
     if (Math.abs(viewOf().s - 1) > 0.001) await zoomTo(1);
-    if (!error) {
-      const ok = CHECKS[t.name]?.() ?? true;
-      if (ok !== true) error = new Error(ok);
-      else if (left) error = new Error(`${left} cards still selected after Escape`);
-    }
+    if (left) error ||= new Error(`${left} cards still selected after Escape`);
     if (error) tests.push({ name: t.name, error: error.message || String(error) });
     else {
       const js = stats(frames.work || []);
@@ -743,7 +778,7 @@ async function bench(root) {
     }
     await settle();
   }
-  return { at: Date.now(), n: N, images: IMAGES, seed: seedInfo, fetchMs, openMs, refresh, memory: memory(), device: device(), tests, seen, failed: tests.filter((t) => t.error).map((t) => t.name) };
+  return { at: Date.now(), n: N, images: IMAGES, seed: seedInfo, fetchMs, openMs, refresh, memory: memory(), device: device(), tests, moved, realPresses, seen, failed: tests.filter((t) => t.error).map((t) => t.name) };
 }
 
 export async function runBench(root) {
@@ -751,7 +786,9 @@ export async function runBench(root) {
   const start = async () => {
     panel.querySelector('.btns').innerHTML = '';
     try {
-      const result = await bench(root);
+      realPresses = 0;
+      const unblock = blockRealInput();
+      const result = await bench(root).finally(unblock);
       state.result = result;
       state.text = report(result);
       status(result.failed.length ? `done, but failed: ${result.failed.join(', ')}` : 'done');

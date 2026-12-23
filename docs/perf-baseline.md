@@ -29,8 +29,8 @@ demo's server runs inside the browser (`web/demo/sw.js`) and keeps its data in t
    | pan | wheel (trackpad-style) loop, 1500 × 900 px and back, at 100% | 3 s |
    | zoom | Ctrl+wheel at the centre, 100% → 15% → 100% | 3 s |
    | pinch | two touch pointers, 100% → 300% → 100% | 3 s |
-   | drag 1 | one note, a loop of 300 × 300 px, dropped 40 px right of and below its start | 2.5 s |
-   | drag 100 | a 10 × 10 block, box-selected at 50%, same loop | 2.5 s |
+   | drag 1 | one note, a loop of 600 × 300 px, dropped 40 px right of and below its start | 2.5 s |
+   | drag 100 | a 10 × 10 block, box-selected at 50%, a loop of 500 × 240 px, same drop | 2.5 s |
    | resize | one note, +300 px wide, released there (so the release saves it) | 2.5 s |
 
 5. Shows one block of text: device, refresh rate, open time, memory (Chromium only), and per test:
@@ -63,7 +63,8 @@ same frame as the last move would save the move before it and leave the cards a 
 The Checks line shows how far each drop landed from where it should, on screen and on the server, and
 anything over 0.5 px fails the test.
 Dragged cards do come to the top of the stack. The resize is put back to its start width after the
-timed part, outside the numbers. Between tests, Escape clears the selection. A test fails if a card
+timed part, outside the numbers. Between tests, Escape clears the selection, and the board goes back to where it started. Real touches,
+clicks and the wheel are ignored while the tests run, and the last line says how many there were. A test fails if a card
 is still selected after it, or if the cards or the width couldn't be put back. A kept board is reused only while
 every card is still on its grid cell and at its seeded size. Otherwise (moved by hand or by an older
 version of the bench, or left wide by a run cut short during the resize) it is deleted and seeded again.
@@ -288,12 +289,39 @@ of this step, a7d876c, not again after the review fixes):
 
 ### iPad
 
+Taken by the owner 2026-12-23, before steps 4 to 10 (`main-rework` at aad0506), 10,000 notes + 1,000
+images: Safari 27.2, screen 820×1180 @2x, window 1180×734, 60 Hz. Median of 3 runs for each number, after
+the seeding run. Only this size was run (owner's choice).
+
 ```
-(paste: n=300, n=1000, n=10000; iPadOS version)
+load board: 82 ms · then first paint: 35 ms
+with no input: js50 2.0, js95 2.0 ms
+test      frames    p50    p95    p99    max  >16.7   js50   js95  endmax
+pan          182   17.0   17.0   17.0   17.0   0.0%    2.0    6.0    17.0
+zoom         120   17.0   54.0   62.0   67.0  25.6%    6.0   54.0    17.0
+pinch        181   17.0   17.0   17.0   17.0   0.0%    3.0    4.0    17.0
+drag 1       151   17.0   17.0   17.0   18.0   0.7%    4.0    5.0    17.0
+drag 100     151   17.0   17.0   17.0   18.0   0.7%    5.0    7.0    33.0
+resize       151   17.0   17.0   17.0   17.0   0.0%    4.0    6.0    17.0
 ```
+
+Safari counts whole milliseconds, and its idle frames already read 2 ms, so the 2 ms target can't be
+checked exactly there. **Zoom is the one test that misses the frame target.** Nearly all of its slow
+frames are main-thread work.
 
 ### iPhone 13 Pro
 
+Taken by the owner 2026-12-23, the same build and board: Safari 27.2, screen 390×844 @3x, window 390×699,
+60 Hz. **One run, not a median.**
+
 ```
-(paste: n=300, n=1000, n=10000; iOS version)
+load board: 119 ms · then first paint: 62 ms
+with no input: js50 2.0, js95 2.0 ms
+test      frames    p50    p95    p99    max  >16.7   js50   js95  endmax
+pan          178   17.0   17.0   35.0   37.0   4.5%    2.0    6.0    17.0
+zoom         105   17.0   99.0  110.0  110.0  21.0%    7.0   71.0    22.0
+pinch        180   17.0   17.0   22.0   39.0   1.7%    2.0    4.0    17.0
+drag 1       151   17.0   17.0   17.0   19.0   0.7%    5.0    6.0    17.0
+drag 100     151   17.0   17.0   18.0   24.0   1.3%    5.0    7.0    47.0
+resize       151   17.0   17.0   17.0   17.0   0.0%    3.0    6.0    18.0
 ```
