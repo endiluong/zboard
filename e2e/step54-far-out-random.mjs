@@ -20,7 +20,7 @@ await B.evaluate(() => localStorage.setItem('zb:view:root', JSON.stringify({ x: 
 const { page: A } = await login(br, { width: 1180, height: 734 });
 const errs = []; A.on('pageerror', (e) => errs.push(e.message));
 await sleep(500);
-const view = (p) => p.evaluate(() => { const [, x, y = 0, s] = /translate\(([-\d.]+)px(?:, ([-\d.]+)px)?\) scale\(([-\d.]+)\)/.exec(document.querySelector('.world').style.transform).map(Number); return { x, y, s }; });
+const view = (p) => p.evaluate(() => { const [, x, y = 0, s] = /translate\(([-\d.e]+)px(?:, ([-\d.e]+)px)?\) scale\(([-\d.e]+)\)/.exec(document.querySelector('.world').style.transform).map(Number); return { x, y, s }; });
 let bad = 0, looked = 0;
 const ROUNDS = 45;
 let zoom = 0.45;

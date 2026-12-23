@@ -26,7 +26,7 @@ const shot = async (name) => process.env.SHOT_DIR && page.screenshot({ path: `${
 const look = () =>
   page.evaluate((all) => {
     const c = document.querySelector('.canvas').getBoundingClientRect();
-    const [, x, y = 0, s] = /translate\(([-\d.]+)px(?:, ([-\d.]+)px)?\) scale\(([-\d.]+)\)/.exec(document.querySelector('.world').style.transform).map(Number);
+    const [, x, y = 0, s] = /translate\(([-\d.e]+)px(?:, ([-\d.e]+)px)?\) scale\(([-\d.e]+)\)/.exec(document.querySelector('.world').style.transform).map(Number);
     const near = all.filter((k) => k.x * s + x < c.width && (k.x + 240) * s + x > 0 && k.y * s + y < c.height && (k.y + 40) * s + y > 0);
     const has = new Set([...document.querySelectorAll('.world > .card')].map((el) => el.dataset.cardId));
     return { near: near.length, missing: near.filter((k) => !has.has(k.id)).length, drawn: has.size };
@@ -171,7 +171,7 @@ await api('PATCH', '/api/cards', { cards: kids.map((k) => ({ id: k.id, data: { h
 await sleep(700);
 await pan(20, 0, -50);
 await sleep(300);
-const [, topY] = /translate\([-\d.]+px, ([-\d.]+)px/.exec(await page.locator('.world').evaluate((w) => w.style.transform)).map(Number);
+const [, topY] = /translate\([-\d.e]+px, ([-\d.e]+)px/.exec(await page.locator('.world').evaluate((w) => w.style.transform)).map(Number);
 const long = await drawnList();
 check(short > 0 && gone === 0 && long > short && -topY / 0.45 > short, 'a column whose cards grew while it was off the screen is there when the screen comes to its new end', JSON.stringify({ short, gone, long, top: Math.round(-topY / 0.45) }));
 

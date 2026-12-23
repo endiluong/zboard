@@ -35,8 +35,9 @@ function hash(text, h = 7) {
 export function createCardIndex() {
   const index = createSpatialIndex();
   // id -> { w, h: how big it counts as, box: where, content: a number for what is in it, seen: that number when it
-  // was last measured, again: look at it again }
+  // was last measured }
   const held = new Map();
+  const again = new Set(); // measured again at the same size: nothing else says that they are sure now
   const looks = new WeakMap(); // a card's data -> { w, file, cover, h, content }: made again only when one changes
   let cards = [];
   let rects = new Map();
@@ -73,9 +74,10 @@ export function createCardIndex() {
         const c = nextCards[i];
         const r = nextRects.get(c.id);
         nextDrawn[i] = r;
-        const old = held.get(c.id);
-        const same = cards[i] === c && drawn[i] === r && !old.again;
+        // Every card comes past here each time a few come in, so no lookup by id before this.
+        const same = cards[i] === c && drawn[i] === r && !(again.size && again.has(c.id));
         if (same && c.type !== 'column') continue;
+        const old = held.get(c.id);
         const { h, content } = lookAt(c, kids, files);
         if (same && old.content === content) continue; // the cards in a column change without it
         if (cards[i]?.id !== c.id) sameIds = false;
@@ -97,6 +99,7 @@ export function createCardIndex() {
           held.delete(c.id);
         }
       }
+      again.clear();
       cards = nextCards;
       rects = nextRects;
       drawn = nextDrawn;
@@ -105,8 +108,8 @@ export function createCardIndex() {
     measured(id) {
       const card = held.get(id);
       if (!card || card.seen === card.content) return;
+      if (card.seen !== undefined) again.add(id); // the first time its size is new, which is enough
       card.seen = card.content;
-      card.again = true;
     },
     near: index.near,
     boxOf: (id) => held.get(id)?.box,
