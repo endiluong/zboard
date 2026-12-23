@@ -1,7 +1,7 @@
 // The engine reads mouse, pen and touch (packages/board-core), and this file connects that to Board.jsx: what
-// is under the pointer, what takes a drop, and what the app does about it. Off until it is asked for:
-// ?input=core in the address turns it on in this browser, ?input=old off again. Without it Board.jsx still
-// reads them itself. Step 10 of docs/engine-extract-plan.md.
+// is under the pointer, what takes a drop, and what the app does about it. ?input=old in the address
+// goes back to Board.jsx's own gestures in this browser, ?input=core returns to the engine's. The old ones stay
+// until these have proven themselves. Step 10 of docs/engine-extract-plan.md.
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { followPointers, pointerInput } from '@scope/board-dom';
 import { sortBetween } from './util.js';
@@ -10,11 +10,11 @@ export const CORE_INPUT = (() => {
   const asked = new URLSearchParams(location.search).get('input');
   try {
     // Remembered, so it also holds in the app on a phone's home screen, which has no address bar.
-    if (asked === 'core') localStorage.setItem('zb:input', 'core');
+    if (asked === 'old') localStorage.setItem('zb:input', 'old');
     else if (asked) localStorage.removeItem('zb:input');
-    return localStorage.getItem('zb:input') === 'core';
+    return localStorage.getItem('zb:input') !== 'old';
   } catch {
-    return asked === 'core'; // no storage
+    return asked !== 'old'; // no storage
   }
 })();
 
