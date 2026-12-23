@@ -440,7 +440,11 @@ function FileBody({ card, editing, selected, inColumn, colW, file, actions, lowR
   const tileH = (cardW - 2) * (picture || (text ? 5 / 4 : pdf ? 4 / 3 : 3 / 4));
   const labelRoom = tileH - (canRead ? 44 : 10) - (picture ? 6 : text ? 56 : 40);
   const most = Math.min(labelRows(labelRoom), inColumn ? Infinity : 2);
-  const fileFit = useMemo(() => fitLabels(d.labels, cardW, cardW, LABEL_PAD, most), [d.labels, cardW, most]);
+  // A page too short for a row above the button (a slide or a banner on a narrow card): one row beside it,
+  // and the button is only its icon.
+  const beside = !!picture && canRead && tileH < 68 && d.labels?.length > 0;
+  const pad = LABEL_PAD + (beside ? 34 : 0);
+  const fileFit = useMemo(() => fitLabels(d.labels, cardW, cardW, pad, most), [d.labels, cardW, pad, most]);
   const readHere = canRead && (
     <button className="file-read" onClick={() => actions.readInCard(card.id)} aria-label="Read here" data-tip="Read here, in the card">
       <Icon name="book" size={15} />
@@ -461,7 +465,7 @@ function FileBody({ card, editing, selected, inColumn, colW, file, actions, lowR
           at={textAt}
         />
       ) : (pdf || video) && file.width ? (
-        <div className="img-wrap file-page" style={{ ...(pageBox || { aspectRatio: `${file.width} / ${Math.min(file.height, file.width * MAX_TALL.video)}` }), backgroundColor: file.color || '#ffffff' }}>
+        <div className={'img-wrap file-page' + (beside ? ' labels-beside' : '')} style={{ ...(pageBox || { aspectRatio: `${file.width} / ${Math.min(file.height, file.width * MAX_TALL.video)}` }), backgroundColor: file.color || '#ffffff' }}>
           {/* ?v: a redrawn preview gets a new address, so no cache shows the old one. */}
           <SafeImg src={`/files/${fileId}/${sizeName(lowRes)}?v=${file.width}x${file.height}`} alt={file.name || ''} draggable={false} loading="lazy" decoding="async" />
           {video && (

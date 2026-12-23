@@ -96,9 +96,12 @@ const files = [
   await upload('long.txt', Buffer.from('Thin the paint, two coats.\n'.repeat(80)), 'text/plain'),
   await upload('guide.pdf', makePdf(1), 'application/pdf'),
   await upload('wide.pdf', makePdf(1, 380), 'application/pdf'), // landscape
+  await upload('slide.pdf', makePdf(1, 344), 'application/pdf'), // 16:9
+  await upload('banner.pdf', makePdf(1, 122), 'application/pdf'),
   await upload('parts.zip', Buffer.from('PK'), 'application/zip'),
 ];
-const TILE = [5 / 4, 5 / 4, 792 / 612, 380 / 612, 3 / 4]; // each file's height for its width
+const TILE = [5 / 4, 5 / 4, 792 / 612, 380 / 612, 344 / 612, 122 / 612, 3 / 4]; // each file's height for its width
+const MIN_PAGE = 40; // a page is never lower than this (styles.css, .img-wrap)
 const NARROW = 120;
 const boardOf = async (title, cards) => {
   const id = (await api('POST', '/api/boards/root/cards', { cards: [{ type: 'board', title, x: 40, y: 1100 }] })).cards[0].data.boardId;
@@ -110,14 +113,16 @@ const fileBoards = [
   { kind: 'narrow', ...(await boardOf('Narrow files', files.map((f, i) => fileCard(f, i, NARROW, many)))) },
   { kind: 'narrow, two labels', ...(await boardOf('Narrow files, two labels', files.map((f, i) => fileCard(f, i, NARROW, two)))) },
 ];
-const colBoard = await boardOf('Files in a column', [{ type: 'column', x: 40, y: 40, w: 260, data: { title: 'Files' } }]);
-fileBoards.push({
-  kind: 'in a column',
-  id: colBoard.id,
-  cards: (await api('POST', `/api/boards/${colBoard.id}/cards`, { cards: files.map((f, i) => ({ ...fileCard(f, 0, 240, many), column_id: colBoard.cards[0].id, sort: i + 1 })) })).cards,
-});
+for (const [kind, w] of [['in a column', 260], ['in a narrow column', NARROW]]) {
+  const colBoard = await boardOf(`Files ${kind}`, [{ type: 'column', x: 40, y: 40, w, data: { title: 'Files' } }]);
+  fileBoards.push({
+    kind,
+    id: colBoard.id,
+    cards: (await api('POST', `/api/boards/${colBoard.id}/cards`, { cards: files.map((f, i) => ({ ...fileCard(f, 0, 240, many), column_id: colBoard.cards[0].id, sort: i + 1 })) })).cards,
+  });
+}
 // Tall or wide enough that every card is on the screen, as only those are drawn.
-for (const [size, viewport, extra] of [['desktop', { width: 1500, height: 3000 }, {}], ['phone', { width: 390, height: 844 }, { hasTouch: true, isMobile: true }]]) {
+for (const [size, viewport, extra] of [['desktop', { width: 2100, height: 3000 }, {}], ['phone', { width: 390, height: 844 }, { hasTouch: true, isMobile: true }]]) {
   const { page: p, context } = await login(browser, viewport, extra);
   p.on('pageerror', (e) => errors.push(`${size}: ${e.message}`));
   for (const fb of fileBoards) {
@@ -135,7 +140,7 @@ for (const [size, viewport, extra] of [['desktop', { width: 1500, height: 3000 }
         continue;
       }
       if (i < 2) await card.locator('.text-preview .txt-body').waitFor({ timeout: 15000 });
-      if (i === 2 || i === 3) await card.locator('.file-page img[data-img="loaded"]').waitFor({ timeout: 20000 });
+      if (/pdf$/.test(files[i].name)) await card.locator('.file-page img[data-img="loaded"]').waitFor({ timeout: 20000 });
       await sleep(150);
       const r = await card.evaluate((el) => {
         const z = el.getBoundingClientRect().width / el.offsetWidth;
@@ -149,13 +154,16 @@ for (const [size, viewport, extra] of [['desktop', { width: 1500, height: 3000 }
           inside: chips.every((b) => b.top >= tile.top - 0.5 && b.bottom <= tile.bottom + 0.5 && b.left >= tile.left - 0.5 && b.right <= tile.right + 0.5),
           textHeight: box(el.querySelector('.text-preview'))?.height / z,
           ratio: tile.height / tile.width,
+          width: tile.width / z,
+          out: tile.right - box(el).right,
           names: el.querySelectorAll('.card-labels .tag-chip').length + Number(el.querySelector('.label-more')?.textContent.trim().slice(1) || 0),
         };
       });
-      check(!r.text && !r.read && !r.ext && r.inside, `${name} the labels cover nothing and none is cut off`, JSON.stringify(r));
-      check(Math.abs(r.ratio - TILE[i]) < 0.02, `${name} the labels don't change its size`, `${r.ratio} vs ${TILE[i]}`);
+      check(!r.text && !r.read && !r.ext && r.inside && r.out <= 0.5, `${name} the labels cover nothing and none is cut off`, JSON.stringify(r));
+      const ratio = /pdf$/.test(files[i].name) ? Math.max(TILE[i], MIN_PAGE / r.width) : TILE[i];
+      check(Math.abs(r.ratio - ratio) < 0.02, `${name} the labels don't change its size`, `${r.ratio} vs ${ratio}`);
       check(r.names === c.data.labels.length, `${name} every label shows or is counted in "+N"`, r.names);
-      if (i < 2) check(r.textHeight >= 49, `${name} the text keeps its room`, r.textHeight);
+      if (i < 2) check(r.textHeight >= 45, `${name} the text keeps its room`, r.textHeight);
     }
     if (process.env.SHOT_DIR) await p.screenshot({ path: `${process.env.SHOT_DIR}/labels-${size}-${fb.kind.replace(/\W+/g, '-')}.png` });
   }

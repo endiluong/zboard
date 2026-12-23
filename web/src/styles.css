@@ -3659,6 +3659,7 @@ button.move-fold:hover {
 
 /* ---------- file cards (PDFs and other files) ---------- */
 .file-page {
+  width: 100%; /* else a very wide page, held at .img-wrap's 40px height, runs out of the card's side */
   border-bottom: 1px solid var(--line);
 }
 .file-page img {
@@ -4225,6 +4226,18 @@ button.move-fold:hover {
    as many show as fit (Cards.jsx, fileFit). On a tile the text or the big extension ends above them. */
 .file-page > .file-read ~ .card-labels {
   bottom: 44px;
+}
+.file-page.labels-beside > .file-read ~ .card-labels {
+  right: 44px;
+  bottom: 9px;
+}
+.file-page.labels-beside > .file-read {
+  width: 28px;
+  padding: 0;
+  justify-content: center;
+}
+.file-page.labels-beside > .file-read span {
+  display: none;
 }
 .file-tile:has(> .card-labels) {
   display: flex;
