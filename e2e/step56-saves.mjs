@@ -1,0 +1,169 @@
+// Saving over a slow connection: what is typed while an earlier save is still on its way stays on the screen
+// and reaches the server, and saves of one card arrive in the order they were made (web/src/sync.js).
+import { api, BASE, center, check, done, drag, launch, login, sleep } from './lib.mjs';
+
+const home = async () => (await api('GET', '/api/boards/root')).cards;
+const cardOf = async (id) => (await home()).find((c) => c.id === id);
+const until = async (ok, ms = 6000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(60)) if (await ok()) return true;
+  return false;
+};
+const browser = await launch();
+const { page } = await login(browser);
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+
+// Holds requests back: `hold(method, path)` answers how long to wait before one is sent, and before its answer
+// is handed over.
+let hold = () => ({});
+await page.route('**/api/**', async (route) => {
+  const req = route.request();
+  const { before = 0, after = 0 } = hold(req.method(), new URL(req.url()).pathname) || {};
+  await sleep(before);
+  const res = await route.fetch().catch(() => null);
+  if (!res) return route.abort().catch(() => {});
+  const body = await res.body();
+  await sleep(after);
+  await route.fulfill({ response: res, body }).catch(() => {});
+});
+const creates = (m, p) => m === 'POST' && p.endsWith('/cards');
+const nth = (n, is, wait) => {
+  let i = 0;
+  return (m, p) => is(m, p) && i++ === n && wait;
+};
+const patches = (m, p) => m === 'PATCH' && p === '/api/cards';
+const box = await page.locator('.canvas').boundingBox();
+const at = (x, y) => ({ x: box.x + x, y: box.y + y });
+const tool = (name) => page.locator('.toolbar .tool', { hasText: name }).first();
+const make = async (name, x, y) => drag(page, await center(tool(name)), at(x, y));
+const away = async () => page.mouse.click(at(1150, 700).x, at(1150, 700).y);
+
+// ---------- a new to-do list, its answer comes while the first item is typed ----------
+hold = (m, p) => creates(m, p) && { after: 700 };
+await make('To-do', 150, 100);
+await page.keyboard.type('Groceries');
+await page.keyboard.press('Enter');
+await sleep(100);
+await page.keyboard.type('milk and eggs', { delay: 90 }); // longer than the answer takes
+check(await page.evaluate(() => document.activeElement?.classList.contains('todo-text') && document.activeElement.value === 'milk and eggs'), 'new to-do list: the cursor stays in the item, with all that was typed');
+await away();
+check(await until(async () => (await home()).some((c) => c.type === 'todo' && c.data.title === 'Groceries' && c.data.items?.[0]?.text === 'milk and eggs')), 'and the server has the title and the item');
+await sleep(300);
+check((await page.locator('.card-todo .todo-title').inputValue()) === 'Groceries' && (await page.locator('.card-todo .todo-text').inputValue().catch(() => null)) === 'milk and eggs', 'and so has the screen, once every answer is in');
+
+// ---------- a new board named before its answer ----------
+await make('Board', 500, 100);
+await page.keyboard.type('Minis');
+await page.keyboard.press('Enter');
+const names = [];
+for (let i = 0; i < 12; i++) {
+  names.push(await page.locator('.card-board .board-title').innerText().catch(() => ''));
+  await sleep(100);
+}
+check(names.every((n) => n === 'Minis'), 'new board: its name stays while the server makes it', names.join());
+check(await until(async () => (await home()).some((c) => c.type === 'board' && c.child?.title === 'Minis')), 'and the server has the name');
+
+// The name is left at the very moment the answer comes, before the page has drawn it.
+hold = () => ({});
+await page.evaluate(() => {
+  const real = window.fetch;
+  window.fetch = async (url, opts) => {
+    const res = await real(url, opts);
+    const steps = window.leaveAfter;
+    if (steps == null || opts?.method !== 'POST' || !String(url).endsWith('/cards')) return res;
+    window.leaveAfter = null;
+    const json = await res.json();
+    res.json = async () => {
+      let turn = Promise.resolve();
+      for (let i = 0; i < steps; i++) turn = turn.then(() => {});
+      turn.then(() => document.activeElement.blur());
+      return json;
+    };
+    return res;
+  };
+});
+let unnamed = 0;
+for (let steps = 0; steps < 24; steps += 2) {
+  await page.evaluate((n) => (window.leaveAfter = n), steps);
+  hold = (m, p) => creates(m, p) && { after: 250 };
+  await make('Board', 800, 100);
+  await page.keyboard.type('Quick');
+  await until(async () => !(await page.locator('.board-title-input').count()), 3000);
+  await sleep(150);
+  const quick = (await home()).filter((c) => c.type === 'board' && c.child?.title !== 'Minis');
+  unnamed += quick.some((c) => c.child?.title !== 'Quick');
+  await api('POST', '/api/cards/delete', { ids: quick.map((c) => c.id) });
+}
+check(!unnamed, 'and is never lost, however close to its answer it is typed', `${unnamed} of 12 lost`);
+
+// ---------- two saves of one card ----------
+const { cards } = await api('POST', '/api/boards/root/cards', {
+  cards: [
+    { type: 'todo', x: 150, y: 350, data: { title: 'Steps', items: [{ id: 'a1', text: 'one', done: false }, { id: 'a2', text: 'two', done: false }] } },
+    { type: 'note', x: 500, y: 350, data: { html: 'mine' } },
+  ],
+});
+const [todo, note] = cards;
+const boxes = page.locator(`[data-card-id="${todo.id}"] input[type=checkbox]`);
+await boxes.first().waitFor();
+const ticks = () => boxes.evaluateAll((els) => els.map((e) => +e.checked).join(''));
+
+hold = nth(0, patches, { before: 600 }); // the first save is held up on its way to the server
+await boxes.nth(0).click();
+await boxes.nth(1).click();
+await sleep(1500);
+check((await cardOf(todo.id)).data.items.map((i) => +i.done).join('') === '11', 'two ticks: the server ends with both, though the first was slow');
+check((await ticks()) === '11', 'and so does the screen', await ticks());
+
+hold = nth(0, patches, { after: 500 }); // the answer to the first comes when the second is made
+await boxes.nth(0).click();
+await boxes.nth(1).click();
+const seen = new Set();
+for (let i = 0; i < 25; i++) {
+  seen.add(await ticks());
+  await sleep(50);
+}
+check([...seen].join() === '00', 'two ticks taken off: an older answer never brings one back', [...seen].join());
+
+// ---------- the other tab ----------
+hold = (m, p) => patches(m, p) && { before: 700 };
+await boxes.nth(0).click();
+await sleep(50);
+await api('PATCH', '/api/cards', { cards: [{ id: todo.id, color: 'green' }] }); // another tab, meanwhile
+await page.locator(`[data-card-id="${todo.id}"].c-green`).waitFor({ timeout: 3000 }).catch(() => {});
+check((await ticks()) === '10' && (await page.locator(`[data-card-id="${todo.id}"].c-green`).count()) === 1, "another tab's change shows, without taking back the tick that is being saved", await ticks());
+await sleep(900);
+const both = await cardOf(todo.id);
+check(both.color === 'green' && both.data.items[0].done, 'and the server has both');
+
+// ---------- deleted while a save is on its way ----------
+hold = nth(0, patches, { after: 600 });
+await page.mouse.click(...Object.values(await center(page.locator(`[data-card-id="${note.id}"]`))));
+await page.keyboard.press('Shift+ArrowRight'); // a nudge
+await page.keyboard.press('Delete');
+let back = 0;
+for (let i = 0; i < 20; i++) {
+  back += i > 1 && (await page.locator(`[data-card-id="${note.id}"]`).count());
+  await sleep(60);
+}
+check(!back && !(await cardOf(note.id)), 'a card deleted right after a change goes at once and stays away');
+await page.keyboard.press('Control+z');
+await page.locator(`[data-card-id="${note.id}"]`).waitFor({ timeout: 4000 }).catch(() => {});
+await sleep(500);
+check((await page.locator(`[data-card-id="${note.id}"]`).count()) === 1 && !!(await cardOf(note.id)), 'undo brings it back');
+
+// ---------- the page is reloaded with a save still waiting for its turn ----------
+// Slowed down by the browser itself: a request held back above would end with the page.
+await page.unrouteAll({ behavior: 'wait' });
+const net = await page.context().newCDPSession(page);
+await net.send('Network.emulateNetworkConditions', { offline: false, latency: 600, downloadThroughput: -1, uploadThroughput: -1 });
+await boxes.nth(0).click();
+await sleep(150);
+await boxes.nth(1).click();
+await sleep(50);
+await page.reload();
+check(await until(async () => (await cardOf(todo.id)).data.items.map((i) => +i.done).join('') === '01'), 'a page that is reloaded still sends what was waiting');
+
+check(!errors.length, 'no page errors', errors.join(' | '));
+await browser.close();
+done();

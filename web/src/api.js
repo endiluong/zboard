@@ -10,6 +10,11 @@ export const setUnauthorizedHandler = (fn) => {
   onUnauthorized = fn;
 };
 
+// pagehide comes before the page counts as hidden.
+let leaving = false;
+window.addEventListener('pagehide', () => (leaving = true));
+window.addEventListener('pageshow', () => (leaving = false));
+
 export async function api(method, url, body, type) {
   const opts = { method, headers: { 'X-Client-Id': clientId }, credentials: 'same-origin' };
   if (body instanceof FormData) opts.body = body;
@@ -19,6 +24,8 @@ export async function api(method, url, body, type) {
   } else if (body !== undefined) {
     opts.headers['Content-Type'] = 'application/json';
     opts.body = JSON.stringify(body);
+    // The page is going away (sync.js, flush): the browser finishes this one all the same. It takes at most 64 KB so.
+    if ((leaving || document.visibilityState === 'hidden') && opts.body.length < 20_000) opts.keepalive = true;
   }
   let res;
   try {

@@ -34,4 +34,5 @@ jobs:
       - run: npm test
       - name: Web app with the packages
         run: node web/test/packages.mjs
+      - run: node web/test/sync.mjs
       - run: npm run build --workspace web
