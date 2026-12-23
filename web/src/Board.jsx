@@ -15,7 +15,7 @@ import { setInClipper } from './clipper.js';
 import ImageEditor from './ImageEditor.jsx';
 import FarSnapshot from './FarSnapshot.jsx';
 import { dropTargetAt, hitAt, useBoardInput } from './boardInput.js';
-import { createCardIndex, placeOf } from './cardIndex.js';
+import { createCardIndex, guessHeight, placeOf } from './cardIndex.js';
 import { CULL_AFTER, cullKeyAt } from './culling.js';
 import LabelPicker from './Labels.jsx';
 import ColorPicker from './ColorPicker.jsx';
@@ -1980,17 +1980,35 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   useEffect(() => {
     if (clipCard && !cards[clipCard]) setClip(null);
   }, [clipCard, cards]);
-  const shown = useMemo(() => {
-    if (cullKey === 'all') return topCards;
+  const near = useMemo(() => {
+    if (cullKey === 'all') return null;
     const [tile, i0, j0, i1, j1] = cullKey.split(':').map(Number);
     const area = { x: i0 * tile, y: j0 * tile, w: (i1 - i0) * tile, h: (j1 - j0) * tile };
-    cardIndex.update(topCards, rects.current);
+    cardIndex.update(topCards, rects.current, kidsOf, files);
     // Its place from the card, only its size as measured: a card that just moved here must show.
-    const near = cardIndex.near(area).filter((id) => intersects(placeOf(cards[id], rects.current.get(id)), area));
+    return cardIndex.near(area).filter((id) => intersects(placeOf(cards[id], rects.current.get(id), () => guessHeight(cards[id], kidsOf, files)), area));
+  }, [topCards, kidsOf, files, cullKey]);
+  // An arrow is drawn between two measured cards. The other end of one that starts near the screen may be a card
+  // that was never drawn: it is drawn wherever it is, until it is measured.
+  const arrowEnds = useMemo(() => {
+    if (!near) return '';
+    const topOf = (id) => (cards[cards[id].column_id] ? cards[id].column_id : id);
+    const here = new Set(near);
+    const ends = new Set();
+    for (const { from_card, to_card } of Object.values(arrows)) {
+      for (const [a, b] of [[from_card, to_card], [to_card, from_card]]) {
+        if (!rects.current.has(b) && cards[a] && cards[b] && here.has(topOf(a))) ends.add(topOf(b));
+      }
+    }
+    return [...ends].join();
+  }, [near, arrows, cards, rectsVersion]);
+  const shown = useMemo(() => {
+    if (!near) return topCards;
     // Drawn wherever they are. A playing video goes on off screen.
     const always = [...sel, editing, ...dragIds, clipCard, clipColumn].filter((id) => cards[id] && !(cards[id].column_id && cards[cards[id].column_id]));
-    return [...new Set([...near, ...always])].map((id) => cards[id]).sort(bornOrder); // as topCards
-  }, [topCards, cullKey, sel, editing, dragIds, clipCard, clipColumn]);
+    const ends = arrowEnds.split(',').filter((id) => cards[id]);
+    return [...new Set([...near, ...ends, ...always])].map((id) => cards[id]).sort(bornOrder); // as topCards
+  }, [topCards, near, arrowEnds, sel, editing, dragIds, clipCard, clipColumn]);
 
   // Far out, images load the 256 px mini instead of the 800 px thumbnail.
   // Swapping every image between thumbnail and mini mid-zoom reloads hundreds at once (measured:
@@ -2506,7 +2524,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           style={{ width: Math.ceil(canvasSize.w / dotStep) + 2 * GRID, height: Math.ceil(canvasSize.h / dotStep) + 2 * GRID, backgroundSize: `${GRID}px ${GRID}px`, '--dot-r': `${1.2 / dotSize}px` }}
         />
         <div className={snap && snapReady ? 'world snap' : 'world'} ref={worldRef}>
-          <FarSnapshot active={snap} scale={settledS} worldRef={worldRef} rects={rects} cards={cards} files={files} skip={liveIds} version={rectsVersion} onDrawn={setSnapReady} />
+          <FarSnapshot active={snap} scale={settledS} worldRef={worldRef} rects={rects} cards={cards} files={files} skip={liveIds} version={rectsVersion} drawn={shownKey} onDrawn={setSnapReady} />
           {arrowLayer}
           {cardLayer}
           {selFrames}

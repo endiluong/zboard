@@ -29,7 +29,7 @@ function roundRect(g, x, y, w, h, r) {
   g.fill();
 }
 
-export default function FarSnapshot({ active, scale, worldRef, rects, cards, files, skip, version, onDrawn }) {
+export default function FarSnapshot({ active, scale, worldRef, rects, cards, files, skip, version, drawn, onDrawn }) {
   const canvasRef = useRef(null);
   const timer = useRef(0);
   const since = useRef(0); // when it became active
@@ -166,7 +166,8 @@ export default function FarSnapshot({ active, scale, worldRef, rects, cards, fil
       clearTimeout(timer.current);
       world?.removeEventListener('load', soon, true);
     };
-  }, [active, scale, cards, files, skip, version, worldRef, rects, onDrawn]);
+    // drawn: which cards the page has. One that comes back at its old size changes nothing else.
+  }, [active, scale, cards, files, skip, version, drawn, worldRef, rects, onDrawn]);
   useEffect(() => (active ? () => onDrawn(false) : undefined), [active, onDrawn]);
 
   if (!active) {

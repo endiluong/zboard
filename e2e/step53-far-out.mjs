@@ -18,7 +18,7 @@ const at = async (x, y, s) => {
   await sleep(500); // the last view is saved by now, so the reload doesn't save it over this one
   await page.evaluate((v) => localStorage.setItem('zb:view:root', JSON.stringify(v)), { x, y, s });
   await page.reload();
-  await page.waitForSelector('.world > .card');
+  await page.waitForSelector('.world', { state: 'attached' });
   await sleep(1500);
 };
 const shot = async (name) => process.env.SHOT_DIR && page.screenshot({ path: `${process.env.SHOT_DIR}/${name}.png` });
@@ -90,6 +90,47 @@ const y0 = await end();
 await api('PATCH', '/api/cards', { cards: [{ id: kid1.id, data: { html: '<p>one</p><p>two</p><p>three</p><p>four</p>' } }] });
 await sleep(700);
 check((await end()) > y0 + 20, 'a card that grows in a column takes the arrow of the one below along', `${y0} ${await end()}`);
+
+// Moved away and back: the cards were measured before, so only their coming back can redraw the picture.
+await at(-300, -200, 0.17);
+await page.waitForSelector('.world.snap', { state: 'attached' });
+const live = () => page.locator('.world > .card:not([data-painted])').count();
+for (const dx of [45, -45]) {
+  await pan(20, dx, 0);
+  await sleep(1200);
+  check((await live()) === 0, `moved ${dx > 0 ? 'away' : 'back'}: every card is in the picture again`, String(await live()));
+}
+
+// Tall cards never drawn before, with the screen far below their top: still there.
+const tall = (await api('POST', '/api/boards/root/cards', { cards: [
+  { type: 'column', x: -5000, y: 0, w: 280, data: { title: 'Tall column' } },
+  { type: 'note', x: -4600, y: 0, w: 240, data: { html: '<p>A line of the long note</p>'.repeat(120) } },
+  { type: 'note', x: -4300, y: 0, w: 240, data: { html: 'Many words without a break. '.repeat(300) } },
+  { type: 'todo', x: -4000, y: 0, w: 240, data: { title: 'Long list', items: Array.from({ length: 90 }, (_, i) => ({ id: String(i), text: `Item ${i}` })) } },
+  { type: 'drawing', x: -3700, y: 0, w: 100, data: { vw: 100, vh: 3000, strokes: [] } },
+] })).cards;
+await api('POST', '/api/boards/root/cards', { cards: Array.from({ length: 40 }, (_, i) => ({ type: 'note', column_id: tall[0].id, sort: i, data: { html: `Kid ${i}` } })) });
+for (const s of [0.9, 0.45, 0.22]) {
+  await at(5100 * s, -1800 * s, s);
+  const gone = await page.evaluate((all) => all.filter((c) => !document.querySelector(`[data-card-id="${c.id}"]`)).map((c) => c.data.title || c.type), tall);
+  check(!gone.length, `at ${s * 100}% tall cards that start far above the screen are there`, gone.join());
+}
+
+// An arrow from a card on the screen to one off it that was never drawn, also one in a column.
+const [here, off, far, box] = (await api('POST', '/api/boards/root/cards', { cards: [
+  { type: 'note', x: -20000, y: 0, w: 240, data: { html: 'Here' } },
+  { type: 'note', x: -21200, y: 0, w: 240, data: { html: 'Off the screen' } },
+  { type: 'note', x: -60000, y: 0, w: 240, data: { html: 'Far away' } },
+  { type: 'column', x: -20000, y: -9000, w: 280, data: { title: 'Up there' } },
+] })).cards;
+const inBox = (await api('POST', '/api/boards/root/cards', { cards: [{ type: 'note', column_id: box.id, sort: 1, data: { html: 'In it' } }] })).cards[0];
+for (const [a, b] of [[here, off], [far, here], [here, inBox]]) await api('POST', '/api/boards/root/arrows', { from_card: a.id, to_card: b.id });
+for (const s of [0.45, 0.22, 0.17]) {
+  await at(20050 * s, 200 * s, s);
+  const lines = await page.locator('.arrow').count();
+  const extra = await page.locator(`.world > .card:is([data-card-id="${far.id}"], [data-card-id="${box.id}"])`).count();
+  check(lines === 3 && extra === 0, `at ${s * 100}% arrows to cards off the screen are drawn, and the far cards aren't kept`, JSON.stringify({ lines, extra }));
+}
 
 check(!errors.length, 'no page errors', errors.join());
 await browser.close();
