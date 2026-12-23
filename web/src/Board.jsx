@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { DEFAULT_LIMITS, bornOrder, createBoard, edgePoint, intersects, packTight, pinch, stackOrder } from '@scope/board-core';
-import { boxIn, dotsAt, drawResize, drawView, listenWheel, sendPointer } from '@scope/board-dom';
+import { bornOrder, createBoard, edgePoint, intersects, packTight, stackOrder } from '@scope/board-core';
+import { boxIn, dotsAt, drawResize, drawView, listenWheel } from '@scope/board-dom';
 import { useBoard, useBoardEvent } from '@scope/board-react';
 import { api, openEvents, uploadFile, uploadFiles, uploadLimit } from './api.js';
 import { PIECE, cancelUpload, getJobs, onFinished, repickUpload, resumeUploads, retryUpload, startUpload, subscribe } from './uploads.js';
@@ -14,7 +14,7 @@ import CoverPicker from './Cover.jsx';
 import { setInClipper } from './clipper.js';
 import ImageEditor from './ImageEditor.jsx';
 import FarSnapshot from './FarSnapshot.jsx';
-import { CORE_INPUT, dropTargetAt, hitAt, useCoreInput } from './coreInput.js';
+import { dropTargetAt, hitAt, useBoardInput } from './boardInput.js';
 import { createCardIndex, placeOf } from './cardIndex.js';
 import { CULL_AFTER, cullKeyAt } from './culling.js';
 import LabelPicker from './Labels.jsx';
@@ -124,14 +124,14 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const dotsRef = useRef(null);
   const canvasRef = useRef(null);
   const needsRender = useRef(null); // (view) => bool: a pan step React must see, set on every render
-  // The board engine. It keeps the undo steps, moves the view and resizes cards; the rest of the board moves
-  // into it step by step. It could resize the whole selection at once; canResize keeps
+  // The board engine. It keeps the undo steps, reads the pointers, moves the view and resizes cards; the
+  // rest of the board moves into it step by step. It could resize the whole selection at once; canResize keeps
   // it to the card whose handle is pulled.
   const [engine] = useState(() =>
     createBoard({
       view: loadView(boardId) || { x: 80, y: 40, s: 1 },
       host: {
-        hitAt: (e) => (CORE_INPUT ? hitAt(e, { idAt: cardIdAt, isMac: IS_MAC, editing: S.current.editing }) : { kind: 'handle', id: cardIdAt(e.target), handle: 'resize' }), // without core input the only presses it is given
+        hitAt: (e) => hitAt(e, { idAt: cardIdAt, isMac: IS_MAC, editing: S.current.editing }),
         findDropTarget: (e, carried) => dropTargetAt(e, carried, { idAt: cardIdAt, find: findHint, typeOf: (id) => S.current.cards[id]?.type }),
         canvasRect() {
           const el = canvasRef.current;
@@ -222,7 +222,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const rects = useRef(new Map());
   const fresh = useRef(new Set());
   const creating = useRef(new Map());
-  const gesture = useRef(null);
   const space = useRef(false);
   const pointer = useRef(null);
   const toastTimer = useRef(null);
@@ -419,31 +418,18 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   }, [measure]);
   // While a handle is pulled its card's width goes straight into the page, once per frame; `cards` gets it on
   // release. Measuring moves the frame and the arrows along.
-  const stopResize = useRef(null);
   useEffect(() => {
     const shown = (id, w) => (S.current.cards[id] ? shownWidth(S.current.cards[id], w) : w);
-    const stop = drawResize(engine, { nodeOf: cardNode, shownWidth: shown, onDraw: measure });
-    return () => {
-      stop();
-      stopResize.current?.();
-    };
+    return drawResize(engine, { nodeOf: cardNode, shownWidth: shown, onDraw: measure });
   }, [engine, measure]);
-  useLayoutEffect(() => {
-    if (!resizing.size) return;
-    const canvas = canvasRef.current;
-    canvas.classList.add('gesturing');
-    // Another finger may be dragging a card meanwhile: that gesture (gesture.current) goes on.
-    return () => gesture.current || canvas.classList.remove('gesturing');
-  }, [resizing]);
   // The engine gets every change to the cards here, and nowhere else: from this tab, the server or another
-  // device. Not during a drag, whoever runs it: the drop brings them, so the engine keeps
-  // the cards as they were picked up.
+  // device. Not during a drag: the drop brings them, so the engine keeps the
+  // cards as they were picked up.
   useLayoutEffect(() => {
     if (!dragIds.size || resizing.size) engine.setElements(Object.values(cards).map(elementOf));
   }, [engine, cards, dragIds, resizing]);
   useLayoutEffect(() => {
-    const g = gesture.current;
-    const busy = [...(g?.type === 'drag' ? g.ids : []), ...engine.getState().dragging.keys(), ...engine.getState().resizing];
+    const busy = [...engine.getState().dragging.keys(), ...engine.getState().resizing];
     measure(busy.length ? new Set(busy) : null);
   }, [cards, measure, engine]);
 
@@ -462,7 +448,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const el = worldRef.current;
     if (!el) return;
     const settle = () => {
-      if (gesture.current || touchG.current || engine.isBusy()) {
+      if (engine.isBusy()) {
         redrawTimer.current = setTimeout(settle, 200);
         return;
       }
@@ -683,7 +669,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     [applyArrows, pushUndo, notify]
   );
 
-  // Moves are saved in coreInput.js: a drop in a column or a board needs more than its patches.
+  // Moves are saved in boardInput.js: a drop in a column or a board needs more than its patches.
   useBoardEvent('commit', ({ kind, patches, before }) => kind === 'resize' && patchCards(patches, () => patchCards(before)), { board: engine });
 
   const undo = useCallback(async () => {
@@ -1587,17 +1573,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   }, [boardId]);
 
   // ---------- context menu ----------
-  const openMenuRef = useRef(null);
-  openMenuRef.current = (cx, cy, target) => {
-    const at = toWorld(cx, cy);
-    const id = cardIdAt(target);
-    let ids = null;
-    if (id) {
-      ids = S.current.sel.has(id) ? [...S.current.sel] : [id];
-      if (!S.current.sel.has(id)) setSel(new Set([id]));
-    }
-    showMenu(cx, cy, at, ids);
-  };
   const showMenu = (cx, cy, at, ids) => {
     setColorOpen(false);
     setCtx({ x: cx, y: cy, ids, at: { x: Math.round(at.x), y: Math.round(at.y) } });
@@ -1682,84 +1657,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     [toWorld, boardId]
   );
 
-  // ---------- pointer gestures ----------
-  const onPointerDown = useCallback(
-    (e) => {
-      if (lightbox) return;
-      let t = e.target;
-      if (t.closest('.ctx-menu')) return;
-      // With Shift or Ctrl a press on a selected card's handle over another card is a press on that card,
-      // so it can be added to the selection. Over its own card or empty board the handle keeps the press.
-      if (e.button === 0 && (e.shiftKey || e.metaKey || (e.ctrlKey && !IS_MAC)) && t.closest('.sel-frame')) {
-        const under = document.elementsFromPoint(e.clientX, e.clientY).find((el) => !el.closest('.sel-frame'));
-        const id = under?.closest('[data-card-id]')?.dataset.cardId;
-        if (id && id !== cardIdAt(t)) t = under;
-      }
-      pointer.current = { x: e.clientX, y: e.clientY };
-      lastPointerType.current = e.pointerType;
-      if (e.pointerType === 'touch' && !t.closest('[data-handle]')) {
-        touchDownRef.current(e);
-        return;
-      }
-      const v = viewNow();
-      let g = null;
-      // Right button (or Ctrl+click on a Mac): pan when dragged, context menu when released in place.
-      const menuButton = e.button === 2 || (IS_MAC && e.button === 0 && e.ctrlKey);
-      if (e.button === 1 || menuButton || (space.current && e.button === 0)) {
-        e.preventDefault();
-        g = { type: 'pan', sx: e.clientX, sy: e.clientY, vx: v.x, vy: v.y, menu: menuButton, target: t };
-      } else if (e.button !== 0) {
-        return;
-      } else if (t.closest('[data-handle]')) {
-        const id = cardIdAt(t);
-        const c = S.current.cards[id];
-        if (!c) return;
-        e.preventDefault();
-        const handle = t.closest('[data-handle]').dataset.handle;
-        if (handle === 'resize') {
-          if (engine.getState().resizing.size) return; // another finger is pulling one
-          stopResize.current = sendPointer(engine, e);
-          return;
-        }
-        if (handle === 'move') g = { type: 'maybe-drag', ids: S.current.sel.has(id) ? [...S.current.sel] : [id], sx: e.clientX, sy: e.clientY };
-        else g = { type: 'arrow', from: id };
-      } else if (t.closest('input, textarea, select, button, a, video, .card-reader, [contenteditable="true"], .float-bar, .format-bar')) {
-        return;
-      } else if (t.closest('.tag-chip')) {
-        e.preventDefault(); // keep focus in the search box that is about to open
-        window.dispatchEvent(new CustomEvent('zb:search', { detail: { tag: t.closest('.tag-chip').dataset.tag } }));
-        return;
-      } else if (t.closest('[data-arrow-id]')) {
-        setSelArrow(t.closest('[data-arrow-id]').dataset.arrowId);
-        setSel(EMPTY);
-        return;
-      } else if (t.closest('[data-card-id]')) {
-        const id = t.closest('[data-card-id]').dataset.cardId;
-        if (S.current.editing === id) return;
-        let next = S.current.sel;
-        if (e.shiftKey || e.ctrlKey || e.metaKey) {
-          next = new Set(next);
-          if (next.has(id)) next.delete(id);
-          else next.add(id);
-        } else if (!next.has(id)) next = new Set([id]);
-        setSel(next);
-        setSelArrow(null);
-        if (S.current.editing) document.activeElement?.blur?.();
-        if (!next.has(id)) return;
-        g = { type: 'maybe-drag', ids: [...next], sx: e.clientX, sy: e.clientY };
-      } else {
-        if (S.current.editing) document.activeElement?.blur?.();
-        setSelArrow(null);
-        setColorOpen(false);
-        const base = e.shiftKey ? new Set(S.current.sel) : EMPTY;
-        if (!e.shiftKey) setSel(EMPTY);
-        g = { type: 'box', sx: e.clientX, sy: e.clientY, base };
-      }
-      beginRef.current(g, e.pointerId);
-    },
-    [lightbox]
-  );
-
   // Dropping into a board, macOS style. While a board is the target the dragged cards shrink to a
   // small thumbnail hanging just below-right of the pointer, so the board under it stays visible;
   // on drop a copy of each card is sucked into the board. Direct DOM work: it runs on every pointer
@@ -1827,164 +1724,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const canMoveRef = useRef(null);
   canMoveRef.current = canMove;
 
-  // Track one pointer gesture until release (window listeners, so drops anywhere count).
-  const beginRef = useRef(null);
-  beginRef.current = (g0, pointerId) => {
-    // A card that can't be moved: dragging it moves the board instead.
-    if (g0.type === 'maybe-drag' && !canMove(g0.ids)) g0 = { type: 'pan', sx: g0.sx, sy: g0.sy, vx: viewNow().x, vy: viewNow().y };
-    gesture.current = g0;
-    canvasRef.current?.classList.add('gesturing'); // lets drags pass over playing videos
-      const move = (ev) => {
-        if (ev.pointerId !== pointerId) return; // another finger, e.g. on a resize handle
-        pointer.current = { x: ev.clientX, y: ev.clientY };
-        const g = gesture.current;
-        if (!g) return;
-        const s = viewNow().s;
-        if (g.type === 'pan') {
-          engine.panTo(g.vx + ev.clientX - g.sx, g.vy + ev.clientY - g.sy);
-        } else if (g.type === 'arrow') {
-          setTempArrow({ from: g.from, ...toWorld(ev.clientX, ev.clientY) });
-        } else if (g.type === 'box') {
-          const b = { x1: Math.min(g.sx, ev.clientX), y1: Math.min(g.sy, ev.clientY), x2: Math.max(g.sx, ev.clientX), y2: Math.max(g.sy, ev.clientY) };
-          setBox(b);
-          const a = toWorld(b.x1, b.y1);
-          const z = toWorld(b.x2, b.y2);
-          const next = new Set(g.base);
-          const area = { x: a.x, y: a.y, w: z.x - a.x, h: z.y - a.y };
-          const { cards: cs, topCards } = S.current;
-          cardIndex.update(topCards, rects.current);
-          const inside = cardIndex.near(area).map((id) => cs[id]).filter((c) => intersects(rectOf(c), area));
-          for (const c of inside.sort(stackOrder)) next.add(c.id);
-          setSel(next);
-        } else if (g.type === 'maybe-drag') {
-          if (Math.hypot(ev.clientX - g.sx, ev.clientY - g.sy) < 4) return;
-          const cs = S.current.cards;
-          // Cards inside a selected column move with it.
-          const ids = g.ids.filter((id) => cs[id] && !(cs[id].column_id && g.ids.includes(cs[id].column_id)));
-          const origin = new Map();
-          const lifted = {};
-          // Dragged cards ride on top of everything, keeping their order among themselves.
-          let z = topZ();
-          const byZ = [...ids].sort((a, b) => stackOrder(cs[a], cs[b]));
-          const allOnTop = byZ.every((id, i) => (cs[id].z ?? 0) === z - byZ.length + 1 + i);
-          for (const id of byZ) {
-            const c = cs[id];
-            origin.set(id, { x: c.x, y: c.y, column_id: c.column_id, sort: c.sort, z: c.z });
-            if (c.column_id && cs[c.column_id]) {
-              const r = rects.current.get(id);
-              lifted[id] = { ...c, column_id: null, x: r?.x ?? c.x, y: r?.y ?? c.y, w: r?.w ?? c.w, z: ++z };
-            } else if (!allOnTop) lifted[id] = { ...c, z: ++z };
-          }
-          zHigh.current = Math.max(zHigh.current, z);
-          if (Object.keys(lifted).length) setCards((p) => ({ ...p, ...lifted }));
-          const start = new Map(ids.map((id) => [id, lifted[id] ? { x: lifted[id].x, y: lifted[id].y, w: cs[id].w } : { x: cs[id].x, y: cs[id].y, w: cs[id].w }]));
-          gesture.current = { type: 'drag', ids, origin, start, sx: g.sx, sy: g.sy, hasColumn: ids.some((id) => cs[id].type === 'column') };
-          setDragIds(new Set(ids));
-          setEditing(null);
-        } else if (g.type === 'drag') {
-          const dx = (ev.clientX - g.sx) / s;
-          const dy = (ev.clientY - g.sy) / s;
-          setCards((p) => {
-            const n = { ...p };
-            for (const id of g.ids) if (n[id]) n[id] = { ...n[id], x: Math.round(g.start.get(id).x + dx), y: Math.round(g.start.get(id).y + dy) };
-            return n;
-          });
-          const h = findHint(ev.clientX, ev.clientY, new Set(g.ids), { columnsOk: !g.hasColumn });
-          g.hint = h;
-          setHint(h);
-          const over = h?.boardId ? h.el : null;
-          if (over !== g.overEl) {
-            if (g.overEl) delete g.overEl.dataset.dropInto;
-            if (over) over.dataset.dropInto = '';
-            g.overEl = over;
-            shrinkDragged(g, over ? ev : null);
-          }
-        } else if (g.type === 'tool') {
-          if (!g.moved && Math.hypot(ev.clientX - g.sx, ev.clientY - g.sy) < 5) return;
-          g.moved = true;
-          setGhost({ kind: g.kind, x: ev.clientX, y: ev.clientY });
-          const h = findHint(ev.clientX, ev.clientY, EMPTY, { columnsOk: g.kind !== 'column' });
-          g.hint = h?.columnId ? h : null;
-          setHint(g.hint);
-        }
-      };
-
-      const up = (ev) => {
-        if (ev.pointerId !== pointerId) return;
-        if (!engine.getState().resizing.size) canvasRef.current?.classList.remove('gesturing');
-        window.removeEventListener('pointermove', move);
-        window.removeEventListener('pointerup', up);
-        window.removeEventListener('pointercancel', up);
-        const g = gesture.current;
-        gesture.current = null;
-        if (!g) return;
-        if (g.type === 'pan') engine.endPan();
-        if (ev.type === 'pointercancel' && g.type === 'tool') {
-          setGhost(null);
-          setHint(null);
-          return;
-        }
-        if (g.type === 'pan' && g.menu && Math.hypot(ev.clientX - g.sx, ev.clientY - g.sy) < 4) {
-          openMenuRef.current(ev.clientX, ev.clientY, g.target);
-        } else if (g.type === 'arrow') {
-          setTempArrow(null);
-          // A handle counts as its own card (it sits in the frame, outside the card), so a click on it is no arrow.
-          const to = document.elementsFromPoint(ev.clientX, ev.clientY).map(cardIdAt).find(Boolean);
-          if (to && to !== g.from) createArrow(g.from, to);
-        } else if (g.type === 'box') {
-          setBox(null);
-        } else if (g.type === 'drag') {
-          const h = g.hint;
-          if (h?.boardId) suckInto(g, h.el);
-          if (g.overEl) delete g.overEl.dataset.dropInto;
-          shrinkDragged(g, null);
-          setDragIds(EMPTY);
-          setHint(null);
-          const cs = S.current.cards;
-          g.ids = g.ids.filter((id) => cs[id]); // another device can delete a card while it is dragged
-          if (!g.ids.length) return;
-          const back = g.ids.map((id) => ({ id, board_id: boardId, ...g.origin.get(id) }));
-          if (h?.columnId) {
-            let lo = h.before;
-            const patches = g.ids.map((id, i) => {
-              const sort = sortBetween(lo, h.after);
-              lo = sort;
-              return { id, column_id: h.columnId, sort };
-            });
-            patchCards(patches, () => patchCards(back));
-          } else if (h?.boardId) {
-            moveCards(back, h.boardId, g.start);
-          } else {
-            patchCards(
-              g.ids.map((id) => ({ id, x: cs[id].x, y: cs[id].y, z: cs[id].z, column_id: null })),
-              () => patchCards(back.map(({ board_id, ...rest }) => rest))
-            );
-          }
-        } else if (g.type === 'tool') {
-          setGhost(null);
-          setHint(null);
-          const over = document.elementsFromPoint(ev.clientX, ev.clientY).some((el) => el === canvasRef.current);
-          if (!g.moved) {
-            const c = centerWorld();
-            addTool(g.kind, { x: Math.round(c.x - DEFAULT_W[g.kind] / 2), y: Math.round(c.y - 60) });
-          } else if (over) {
-            const w = toWorld(ev.clientX, ev.clientY);
-            const at = { x: Math.round(w.x - 20), y: Math.round(w.y - 20) };
-            if (g.hint?.columnId) Object.assign(at, { column_id: g.hint.columnId, sort: sortBetween(g.hint.before, g.hint.after) });
-            addTool(g.kind, at);
-          }
-        }
-      };
-      window.addEventListener('pointermove', move);
-      window.addEventListener('pointerup', up);
-      window.addEventListener('pointercancel', up);
-  };
-
-  // ---------- touch: one finger pans, two pinch, hold picks up a card ----------
-  const touches = useRef(new Map());
-  const touchG = useRef(null);
-  const lastTap = useRef(null);
-  const lastPointerType = useRef('mouse');
   // A held card swells and shakes (styles.css, [data-lift]). Set on the card's element straight away and
   // in state for its selection frame, which sits outside the card and must swell with it.
   const liftCard = (el, v) => {
@@ -2001,167 +1740,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     panelHoldTimer.current = setTimeout(() => setPanelHold(false), 350);
   };
 
-  const touchDownRef = useRef(null);
-  touchDownRef.current = (e) => {
-    touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    const cur = touchG.current;
-    if (touches.current.size >= 2) {
-      if (cur?.handedOff || touches.current.size > 2) return;
-      clearTimeout(cur?.timer);
-      if (cur?.el) liftCard(cur.el, null);
-      const [a, b] = [...touches.current.values()];
-      touchG.current = { type: 'pinch', d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, m0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, v0: viewNow() };
-      return;
-    }
-    const t = e.target;
-    if (t.closest('input, textarea, select, button, a, video, .card-reader, [contenteditable="true"], .float-bar, .format-bar, .ctx-menu')) {
-      touchG.current = null;
-      return;
-    }
-    if (t.closest('.tag-chip')) {
-      touchG.current = null;
-      window.dispatchEvent(new CustomEvent('zb:search', { detail: { tag: t.closest('.tag-chip').dataset.tag } }));
-      return;
-    }
-    const base = { id: e.pointerId, sx: e.clientX, sy: e.clientY };
-    const arrowEl = t.closest('[data-arrow-id]');
-    const cardEl = t.closest('[data-card-id]');
-    if (arrowEl) {
-      setSelArrow(arrowEl.dataset.arrowId);
-      setSel(EMPTY);
-      touchG.current = null;
-    } else if (cardEl) {
-      const id = cardEl.dataset.cardId;
-      if (S.current.editing === id) return (touchG.current = null);
-      // Holding: the card swells a little with a growing wobble; when it comes free, a big cartoon
-      // shake (styles.css, [data-lift]). Cleared when the finger lifts or the touch turns into a pan.
-      const g = { ...base, type: 'hold-card', card: id, el: cardEl };
-      touchG.current = g;
-      if (!canMove([id])) return; // it stays put; a tap and a swipe work as usual
-      liftCard(cardEl, 'hold');
-      g.timer = setTimeout(() => {
-        if (touchG.current !== g) return;
-        g.handedOff = true;
-        liftCard(cardEl, 'pop');
-        navigator.vibrate?.(15);
-        setSel(new Set([id]));
-        if (S.current.editing) document.activeElement?.blur?.();
-        const p = touches.current.get(e.pointerId) || { x: base.sx, y: base.sy };
-        beginRef.current({ type: 'maybe-drag', ids: [id], sx: p.x, sy: p.y }, e.pointerId);
-      }, 280);
-    } else {
-      const g = { ...base, type: 'hold-empty' };
-      g.timer = setTimeout(() => {
-        if (touchG.current !== g) return;
-        g.fired = true;
-        navigator.vibrate?.(15);
-        openMenuRef.current(e.clientX, e.clientY, null);
-      }, 550);
-      touchG.current = g;
-    }
-  };
-
-  useEffect(() => {
-    const move = (e) => {
-      if (e.pointerType !== 'touch' || !touches.current.has(e.pointerId)) return;
-      touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      const g = touchG.current;
-      if (!g || g.handedOff) return;
-      if (g.type === 'pinch') {
-        if (touches.current.size < 2) return;
-        const [a, b] = [...touches.current.values()];
-        const d = Math.hypot(a.x - b.x, a.y - b.y);
-        const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-        const r = canvasRef.current.getBoundingClientRect();
-        const inside = (p) => ({ x: p.x - r.left, y: p.y - r.top });
-        engine.setView(pinch({ view: g.v0, fingers: { middle: inside(g.m0), apart: g.d0 } }, { middle: inside(m), apart: d }, DEFAULT_LIMITS));
-        return;
-      }
-      if (e.pointerId !== g.id) return;
-      if (g.type === 'hold-card' || g.type === 'hold-empty') {
-        // A quick swipe pans, even when it starts on a card.
-        if (!g.fired && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) > 8) {
-          clearTimeout(g.timer);
-          if (g.el) liftCard(g.el, null);
-          const v = viewNow();
-          touchG.current = { type: 'pan', id: g.id, sx: g.sx, sy: g.sy, vx: v.x, vy: v.y };
-          engine.panTo(v.x + e.clientX - g.sx, v.y + e.clientY - g.sy);
-        }
-        return;
-      }
-      if (g.type === 'pan') engine.panTo(g.vx + e.clientX - g.sx, g.vy + e.clientY - g.sy);
-    };
-    const up = (e) => {
-      if (e.pointerType !== 'touch' || !touches.current.has(e.pointerId)) return;
-      touches.current.delete(e.pointerId);
-      const g = touchG.current;
-      if (!g) return;
-      if (g.type === 'pinch') {
-        const rest = [...touches.current.entries()];
-        if (rest.length === 1) {
-          const [id, p] = rest[0];
-          const v = viewNow();
-          touchG.current = { type: 'pan', id, sx: p.x, sy: p.y, vx: v.x, vy: v.y };
-        } else if (!rest.length) touchG.current = null;
-        return;
-      }
-      if (e.pointerId !== g.id) return;
-      clearTimeout(g.timer);
-      if (g.el) liftCard(g.el, null);
-      touchG.current = null;
-      if (g.type === 'pan') engine.endPan();
-      if (g.handedOff || g.fired || g.type === 'pan' || e.type === 'pointercancel') return;
-      if (g.type === 'hold-card') {
-        const now = Date.now();
-        const lt = lastTap.current;
-        if (lt && lt.id === g.card && now - lt.t < 350) {
-          lastTap.current = null;
-          const c = S.current.cards[g.card];
-          if (c && (c.type === 'board' || c.type === 'image' || c.type === 'file' || c.type === 'drawing' || (c.type === 'link' && c.data.url))) openCard(c);
-          else if (c) startEdit(c.id);
-        } else {
-          lastTap.current = { id: g.card, t: now };
-          holdPanel();
-          setSel(new Set([g.card]));
-          setSelArrow(null);
-          if (S.current.editing && S.current.editing !== g.card) document.activeElement?.blur?.();
-        }
-      } else if (g.type === 'hold-empty') {
-        if (S.current.editing) document.activeElement?.blur?.();
-        setSel(EMPTY);
-        setSelArrow(null);
-        setColorOpen(false);
-      }
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
-    return () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
-    };
-  }, [openCard, startEdit]);
-
-  const onToolDown = (kind, e) => {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    beginRef.current({ type: 'tool', kind, sx: e.clientX, sy: e.clientY, moved: false }, e.pointerId);
-  };
-
-  const onDoubleClick = useCallback(
-    (e) => {
-      if (lastPointerType.current === 'touch') return; // double-tap is handled by the touch code
-      const id = cardIdAt(e.target); // a handle in the selection layer counts as its card
-      if (id) {
-        if (!e.target.closest('input, textarea, button, a, video, .card-reader')) openOrEdit(id, e.target);
-        return;
-      }
-      const ar = e.target.closest('[data-arrow-id]');
-      if (ar) labelArrow(ar.dataset.arrowId);
-    },
-    [openCard, startEdit, applyArrows, notify]
-  );
   const openOrEdit = (id, target) => {
     const c = S.current.cards[id];
     if (!c || S.current.editing === c.id) return;
@@ -2176,9 +1754,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     setTimeout(() => document.querySelector('.item-actions [aria-label="Label"]')?.click(), 0);
   };
 
-  // ---------- the same through the engine (?input=core) ----------
+  // ---------- mouse, pen and touch: the engine's gestures ----------
   const stopTyping = () => S.current.editing && document.activeElement?.blur?.();
-  const viaCore = useCoreInput(engine, {
+  const input = useBoardInput(engine, {
     ...{ S, boardId, cards, sel, selArrow, rects, pointer, space, isMac: IS_MAC, idAt: cardIdAt, canvas: () => canvasRef.current, cardNode },
     ...{ setCards, setSel, setSelArrow, setBox, setHint, setDragIds, setTempArrow, setGhost, setEditing, setColorOpen, liftCard },
     ...{ load, patchCards, moveCards, createArrow, suckInto, shrinkDragged, stopTyping, openMenu: showMenu },
@@ -2384,7 +1962,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     topCards.sort(bornOrder);
     return { topCards, kidsOf };
   }, [cards]);
-  S.current.topCards = topCards;
 
   const cullKey = cullKeyAt(view, canvasSize, topCards.length);
   const clipCard = clip?.cardId;
@@ -2815,7 +2392,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         {canAdd() && (
           <div className="tb-panel tb-tools" aria-hidden={actionsOn || undefined}>
             {TOOLS.map((t) => (
-              <button key={t.kind} className={t.extra ? 'tool tool-extra' : 'tool'} onPointerDown={(e) => (CORE_INPUT ? viaCore.onToolDown : onToolDown)(t.kind, e)} data-tip={`${t.label} — click or drag`} aria-label={t.label} tabIndex={actionsOn ? -1 : undefined}>
+              <button key={t.kind} className={t.extra ? 'tool tool-extra' : 'tool'} onPointerDown={(e) => input.onToolDown(t.kind, e)} data-tip={`${t.label} — click or drag`} aria-label={t.label} tabIndex={actionsOn ? -1 : undefined}>
                 <Icon name={t.icon} size={22} />
                 <span>{t.label}</span>
               </button>
@@ -2889,9 +2466,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       <div
         className={dragIds.size ? 'canvas moving' : 'canvas'}
         ref={canvasRef}
-        onPointerDown={CORE_INPUT ? (e) => lightbox || viaCore.onPointerDown(e) : onPointerDown}
-        onPointerMove={(e) => (pointer.current = { x: e.clientX, y: e.clientY })}
-        onDoubleClick={CORE_INPUT ? viaCore.onDoubleClick : onDoubleClick}
+        onPointerDown={(e) => lightbox || input.onPointerDown(e)}
+        onDoubleClick={input.onDoubleClick}
         onContextMenu={(e) => e.preventDefault()}
         onDragOver={onDragOver}
         onDrop={onDrop}

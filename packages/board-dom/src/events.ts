@@ -17,32 +17,6 @@ export const pointerInput = (e: PointerEvent): PointerInput => ({
 });
 
 /**
- * Gives the board this press and everything that pointer does until it is let go, wherever on the page that
- * is. Answers a function that stops listening and cancels, for a board that is taken off the page meanwhile.
- */
-export function sendPointer(board: Board, down: PointerEvent): () => void {
-  const own = (fn: (e: PointerInput) => void) => (e: PointerEvent) => {
-    if (e.pointerId === down.pointerId) fn(pointerInput(e));
-  };
-  const move = own(board.pointerMove);
-  const up = own((e) => (stop(), board.pointerUp(e)));
-  const cancel = own((e) => (stop(), board.pointerCancel(e)));
-  const stop = () => {
-    window.removeEventListener('pointermove', move);
-    window.removeEventListener('pointerup', up);
-    window.removeEventListener('pointercancel', cancel);
-  };
-  window.addEventListener('pointermove', move);
-  window.addEventListener('pointerup', up);
-  window.addEventListener('pointercancel', cancel);
-  board.pointerDown(pointerInput(down));
-  return () => {
-    stop();
-    board.pointerCancel(pointerInput(down));
-  };
-}
-
-/**
  * Tells the board what every pointer does anywhere on the page. The presses are the host's to give, with
  * pointerDown or startTool: it knows which ones are the board's. seen: called first, for every event.
  */

@@ -1,22 +1,8 @@
 // The engine reads mouse, pen and touch (packages/board-core), and this file connects that to Board.jsx: what
-// is under the pointer, what takes a drop, and what the app does about it. ?input=old in the address
-// goes back to Board.jsx's own gestures in this browser, ?input=core returns to the engine's. The old ones stay
-// until these have proven themselves. Step 10 of docs/engine-extract-plan.md.
+// is under the pointer, what takes a drop, and what the app does about it.
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { followPointers, pointerInput } from '@scope/board-dom';
 import { sortBetween } from './util.js';
-
-export const CORE_INPUT = (() => {
-  const asked = new URLSearchParams(location.search).get('input');
-  try {
-    // Remembered, so it also holds in the app on a phone's home screen, which has no address bar.
-    if (asked === 'old') localStorage.setItem('zb:input', 'old');
-    else if (asked) localStorage.removeItem('zb:input');
-    return localStorage.getItem('zb:input') !== 'old';
-  } catch {
-    return asked !== 'old'; // no storage
-  }
-})();
 
 // Controls that take their own presses.
 const CONTROLS = 'input, textarea, select, button, a, video, .card-reader, [contenteditable="true"], .float-bar, .format-bar, .ctx-menu';
@@ -62,17 +48,16 @@ const cardPatch = ({ parent, order, ...rest }) => ({ ...rest, ...(parent !== und
 const sameIds = (a, b) => a.size === b.size && [...a].every((id) => b.has(id));
 
 /**
- * Shows in Board.jsx what the engine's gestures do, through the same setters its own code uses, and answers the
- * handlers for the canvas and the toolbar. `app` is Board.jsx's side of it, new on every render.
+ * Shows in Board.jsx what the engine's gestures do, through its own setters, and answers the handlers
+ * for the canvas and the toolbar. `app` is Board.jsx's side of it, new on every render.
  */
-export function useCoreInput(engine, app) {
+export function useBoardInput(engine, app) {
   const latest = useRef(app);
   latest.current = app;
   const telling = useRef(false); // the engine is being told, so what it answers is no news
 
   // The selection lives in both. What the app selects goes to the engine once the engine has the cards.
   useLayoutEffect(() => {
-    if (!CORE_INPUT) return;
     telling.current = true;
     engine.select(app.sel);
     engine.selectLink(app.selArrow);
@@ -80,7 +65,6 @@ export function useCoreInput(engine, app) {
   }, [engine, app.sel, app.selArrow, app.cards]);
 
   useEffect(() => {
-    if (!CORE_INPUT) return;
     const now = () => latest.current;
     let shown = engine.getState();
     let drag = null; // { ids, start, old, over, done }: the cards as picked up, for drawing and for putting back

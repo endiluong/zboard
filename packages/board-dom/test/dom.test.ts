@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createBoard, type BoardElement } from '@scope/board-core';
-import { boxIn, dotsAt, drawResize, drawView, followPointers, listenWheel, pointerInput, sendPointer } from '@scope/board-dom';
+import { boxIn, dotsAt, drawResize, drawView, followPointers, listenWheel, pointerInput } from '@scope/board-dom';
 
 const el = (id: string): BoardElement => ({ id, type: 'note', x: 0, y: 0, w: 240, h: null, z: 0, parent: null, order: null });
 const event = (type: string, clientX: number, more: PointerEventInit = {}) => new PointerEvent(type, { pointerId: 1, pointerType: 'mouse', clientX, clientY: 5, button: type === 'pointermove' ? -1 : 0, ...more });
@@ -19,6 +19,14 @@ beforeEach(() => {
 });
 const make = () => createBoard({ host: { hitAt: () => ({ kind: 'handle', id: 'a', handle: 'resize' }), canvasRect: () => ({ x: 0, y: 0, w: 1000, h: 800 }) }, elements: [el('a'), el('b')] });
 
+// A press on the handle of a, with the board listening to the page.
+let stops: (() => void)[] = [];
+afterEach(() => stops.splice(0).forEach((stop) => stop()));
+const press = (board: ReturnType<typeof make>) => {
+  stops.push(followPointers(board));
+  board.pointerDown(pointerInput(event('pointerdown', 0)));
+};
+
 test('a browser event becomes a plain object', () => {
   expect(pointerInput(event('pointerdown', 12, { shiftKey: true, pointerType: 'touch' }))).toMatchObject({ pointerId: 1, pointerType: 'touch', clientX: 12, clientY: 5, button: 0, shiftKey: true, ctrlKey: false });
   expect(pointerInput(event('pointerdown', 0, { pointerType: '' })).pointerType).toBe('mouse');
@@ -30,7 +38,7 @@ test('a pull from press to release: drawn once per frame, measured once, committ
   const commits: unknown[] = [];
   board.on('commit', (c) => commits.push(c.patches));
   drawResize(board, { nodeOf, onDraw: (ids) => measured.push([...ids].join()) });
-  sendPointer(board, event('pointerdown', 0));
+  press(board);
   for (const x of [10, 20, 30]) window.dispatchEvent(event('pointermove', x));
   expect([width('a'), frames.length]).toEqual(['240px', 1]);
   nextFrame();
@@ -69,11 +77,11 @@ test('a cancel, by the browser or because the board goes, puts the width back', 
   for (const how of ['browser', 'app']) {
     const board = make();
     drawResize(board, { nodeOf });
-    const stop = sendPointer(board, event('pointerdown', 0));
+    press(board);
     window.dispatchEvent(event('pointermove', 80));
     nextFrame();
     expect(width('a')).toBe('320px');
-    if (how === 'app') stop();
+    if (how === 'app') board.pointerCancel(pointerInput(event('pointercancel', 80)));
     else window.dispatchEvent(event('pointercancel', 80));
     expect(width('a')).toBe('240px');
   }
@@ -82,7 +90,7 @@ test('a cancel, by the browser or because the board goes, puts the width back', 
 test('another pointer is not listened to, and elements that are not drawn are skipped', () => {
   const board = make();
   drawResize(board, { nodeOf: () => null });
-  sendPointer(board, event('pointerdown', 0));
+  press(board);
   window.dispatchEvent(event('pointermove', 90, { pointerId: 2 }));
   expect(board.getTransient().resize).toBeNull();
   window.dispatchEvent(event('pointermove', 90));
@@ -94,7 +102,7 @@ test('another pointer is not listened to, and elements that are not drawn are sk
 test('an app may show another width, and a stopped drawer draws no more', () => {
   const board = make();
   const stop = drawResize(board, { nodeOf, shownWidth: (_, w) => Math.max(w, 300) });
-  sendPointer(board, event('pointerdown', 0));
+  press(board);
   window.dispatchEvent(event('pointermove', 10));
   nextFrame();
   expect(width('a')).toBe('300px');

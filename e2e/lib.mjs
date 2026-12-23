@@ -20,27 +20,12 @@ export const done = () => {
   process.exitCode = fails ? 1 : 0;
 };
 
-// ZB_INPUT=old: every page uses Board.jsx's own gestures instead of the engine's (web/src/coreInput.js), so each
-// script can run both ways.
-export const CORE_INPUT = process.env.ZB_INPUT !== 'old';
-const withInput = async (context) => {
-  if (!CORE_INPUT) await context.addInitScript(() => {
-      try {
-        localStorage.setItem('zb:input', 'old');
-      } catch {} // a frame without storage
-    });
-  return context;
-};
-
 export async function launch() {
-  const browser = await chromium.launch({ channel: process.env.PW_CHANNEL || 'msedge', headless: process.env.HEADED ? false : true });
-  const { newContext } = browser;
-  browser.newContext = async (options) => withInput(await newContext.call(browser, options));
-  return browser;
+  return chromium.launch({ channel: process.env.PW_CHANNEL || 'msedge', headless: process.env.HEADED ? false : true });
 }
 
 export function chromiumPersistent(dir) {
-  return chromium.launchPersistentContext(dir, { channel: process.env.PW_CHANNEL || 'msedge', headless: !process.env.HEADED }).then(withInput);
+  return chromium.launchPersistentContext(dir, { channel: process.env.PW_CHANNEL || 'msedge', headless: !process.env.HEADED });
 }
 
 export async function login(browser, viewport = { width: 1440, height: 900 }, extra = {}) {
