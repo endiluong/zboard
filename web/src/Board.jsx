@@ -436,7 +436,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     return () => gesture.current || canvas.classList.remove('gesturing');
   }, [resizing]);
   // The engine gets every change to the cards here, and nowhere else: from this tab, the server or another
-  // device. Not on every step of a drag, which it has no part in yet: the drop brings them.
+  // device. Not during a drag, whoever runs it: the drop brings them, so the engine keeps
+  // the cards as they were picked up.
   useLayoutEffect(() => {
     if (!dragIds.size || resizing.size) engine.setElements(Object.values(cards).map(elementOf));
   }, [engine, cards, dragIds, resizing]);

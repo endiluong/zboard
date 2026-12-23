@@ -139,6 +139,24 @@ const frame = await page.locator('.canvas').boundingBox();
 await drop({ x: frame.x / 2, y: 700 });
 check(frame.x > 10 && (await all()).length === before && !(await page.locator('.tool-ghost').count()), 'let go beside the board it makes nothing');
 
+// Leaving the board with a card in hand drops it where it is.
+await page.evaluate((id) => (location.hash = `#/b/${id}`), board.child?.id ?? board.data.boardId);
+await sleep(700);
+await page.goBack();
+await card(b).waitFor();
+await sleep(500);
+from = await grab(b);
+await go(from, { x: from.x + 150, y: from.y + 30 });
+await page.goForward();
+await sleep(500);
+await page.mouse.up();
+await sleep(500);
+now = await saved(b);
+check(now.x === 230 && now.y === 270, 'leaving the board in the middle of a drag keeps the move', JSON.stringify([now.x, now.y]));
+await page.goBack();
+await card(b).waitFor();
+await sleep(500);
+
 // Another device deletes one of two dragged cards.
 const [lost] = await make([note(900, 400, 'Lost')]);
 await card(lost).waitFor();

@@ -165,10 +165,15 @@ export function useCoreInput(engine, app) {
       drag = null;
     });
 
+    const last = new Map(); // where each pointer was last
     const stops = [
       stopState,
       stopFrames,
-      followPointers(engine, (e) => (now().pointer.current = { x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch' })),
+      followPointers(engine, (e) => {
+        now().pointer.current = { x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch' };
+        if (e.type === 'pointermove') last.set(e.pointerId, pointerInput(e));
+        else last.delete(e.pointerId);
+      }),
       engine.on('selectionChange', ({ ids }) => telling.current || now().setSel((s) => (sameIds(s, ids) ? s : ids))),
       engine.on('commit', (commit) => {
         if (commit.kind !== 'move' || !drag) return;
@@ -200,7 +205,13 @@ export function useCoreInput(engine, app) {
       engine.on('tap', ({ id }) => now().onTap(id)),
       engine.on('activate', ({ hit, how, target }) => now().onActivate(hit, how, target)),
     ];
-    return () => stops.forEach((stop) => stop());
+    return () => {
+      // The board goes in the middle of a gesture (the browser's Back): a dragged card is dropped where it is,
+      // and anything else ends without a result.
+      const end = engine.getState().gesture === 'drag' ? engine.pointerUp : engine.pointerCancel;
+      for (const e of last.values()) end(e);
+      stops.forEach((stop) => stop());
+    };
   }, [engine]);
 
   return {
