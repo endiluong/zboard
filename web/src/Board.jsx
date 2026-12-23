@@ -682,7 +682,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     [applyArrows, pushUndo, notify]
   );
 
-  useBoardEvent('commit', ({ patches, before }) => patchCards(patches, () => patchCards(before)), { board: engine });
+  // Moves are saved in coreInput.js: a drop in a column or a board needs more than its patches.
+  useBoardEvent('commit', ({ kind, patches, before }) => kind === 'resize' && patchCards(patches, () => patchCards(before)), { board: engine });
 
   const undo = useCallback(async () => {
     try {
@@ -2177,7 +2178,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const viaCore = useCoreInput(engine, {
     ...{ S, boardId, cards, sel, selArrow, rects, pointer, space, isMac: IS_MAC, idAt: cardIdAt, canvas: () => canvasRef.current, cardNode },
     ...{ setCards, setSel, setSelArrow, setBox, setHint, setDragIds, setTempArrow, setGhost, setEditing, setColorOpen, liftCard },
-    ...{ patchCards, moveCards, createArrow, suckInto, shrinkDragged, stopTyping, openMenu: showMenu },
+    ...{ load, patchCards, moveCards, createArrow, suckInto, shrinkDragged, stopTyping, openMenu: showMenu },
     raise: (z) => (zHigh.current = Math.max(zHigh.current, z)), // new cards go above what was dragged
     searchTag: (tag) => window.dispatchEvent(new CustomEvent('zb:search', { detail: { tag } })),
     create(kind, how, at, column) {

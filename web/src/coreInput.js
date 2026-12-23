@@ -153,12 +153,14 @@ export function useCoreInput(engine, app) {
       if (drag.over) delete drag.over.dataset.dropInto;
       a.shrinkDragged({ ids, start }, null);
       if (!drag.done) {
-        // Cancelled: back to where they were, with whatever else changed meanwhile.
+        // Cancelled: back to where they were. Another device may have moved one meanwhile, and the drag drew over
+        // that, so the board is read again.
         a.setCards((p) => {
           const n = { ...p };
           for (const [id, { x, y, z, w, column_id, sort }] of old) if (n[id]) n[id] = { ...n[id], x, y, z, w, column_id, sort };
           return n;
         });
+        a.load();
       }
       drag = null;
     });

@@ -23,6 +23,8 @@ const browser = await launch();
 const { page, context } = await login(browser, { width: 1500, height: 900 });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
+const patches = []; // what the page saves
+page.on('request', (r) => r.method() === 'PATCH' && r.url().endsWith('/api/cards') && patches.push(r.postDataJSON().cards));
 await page.evaluate(() => localStorage.setItem('zb:view:root', JSON.stringify({ x: 0, y: 0, s: 1 })));
 await page.reload();
 const card = (x) => page.locator(`[data-card-id="${x.id}"]`);
@@ -50,6 +52,25 @@ const every = await chosen();
 await card(b).click({ modifiers: ['Shift'] });
 await sleep(100);
 check(every === ids(a, b, c, col, board, link) && (await chosen()) === ids(a, c, col, board, link), 'Ctrl+A selects all, and a Shift+click takes one of them out');
+await page.keyboard.press('Escape');
+
+// Two drags are two saves and two undo steps, with the fields the server knows.
+patches.length = 0;
+for (const x of [a, b]) {
+  const p = await grab(x);
+  await go(p, { x: p.x + 60, y: p.y + 10 });
+  await page.mouse.up();
+  await sleep(400);
+}
+const fields = patches.map((l) => l.map((x) => Object.keys(x).sort().join()).join(' ')).join(' | ');
+check(patches.length === 2 && fields === 'column_id,id,x,y,z | column_id,id,x,y,z', 'each drag is saved once', fields);
+await page.keyboard.press('Control+z');
+await sleep(400);
+const once = [await saved(a), await saved(b)];
+await page.keyboard.press('Control+z');
+await sleep(400);
+const twice = [await saved(a), await saved(b)];
+check(once[0].x === 140 && once[1].x === 80 && twice[0].x === 80 && twice[1].x === 80, 'and undone with one Ctrl+Z each', JSON.stringify([once, twice].map((l) => l.map((x) => x.x))));
 await page.keyboard.press('Escape');
 
 // Two cards into a column between its two: in the order they were selected.
@@ -146,6 +167,18 @@ if (CORE_INPUT) {
   const box = await card(link).boundingBox();
   now = await saved(link);
   check(near(far, box0.x + 200) && near(box.x, box0.x) && near(box.y, box0.y) && now.x === 80 && now.z === z0 && !(await page.locator('.card.dragging, .canvas.gesturing').count()), 'a cancelled drag puts the card back and saves nothing', JSON.stringify({ far, box, z0, z: now.z }));
+  await page.mouse.up();
+
+  // Another device moves the card during a drag that is then cancelled: that place counts.
+  from = await grab(link);
+  await go(from, { x: from.x + 100, y: from.y - 50 });
+  await api('PATCH', '/api/cards', { cards: [{ id: link.id, x: 600, y: 500 }] });
+  await sleep(400);
+  await go({ x: from.x + 100, y: from.y - 50 }, { x: from.x + 120, y: from.y - 60 });
+  await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, pointerType: 'mouse' })));
+  await sleep(600);
+  const there = await card(link).boundingBox();
+  check(near(there.x, box0.x + 520) && near(there.y, box0.y - 60), 'after a cancelled drag a card is where another device moved it meanwhile', JSON.stringify(there));
   await page.mouse.up();
 }
 await context.close();
