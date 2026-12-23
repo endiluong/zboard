@@ -377,11 +377,12 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   // screen keep their last size and follow their card's place; while dragging, only the dragged cards are measured again.
   const measureFrame = useRef(0);
   const cardNode = (id) => worldRef.current?.querySelector(`[data-card-id="${CSS.escape(id)}"]`);
+  // only: ids or nodes of the cards to look at.
   const measure = useCallback((only) => {
     const world = worldRef.current;
     if (!world) return;
     const m = new Map(rects.current);
-    const els = only ? [...only].map(cardNode).filter(Boolean) : world.querySelectorAll('[data-card-id]');
+    const els = only ? [...only].map((x) => (typeof x === 'string' ? cardNode(x) : x)).filter((el) => el?.isConnected) : world.querySelectorAll('[data-card-id]');
     let changed = false;
     for (const el of els) {
       const id = el.dataset.cardId;
@@ -412,10 +413,19 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   // Measured rectangle, or a guess for a card that was never on screen.
   const [cardIndex] = useState(createCardIndex);
   const rectOf = (c) => rects.current.get(c.id) || { x: c.x, y: c.y, w: c.w || DEFAULT_W[c.type], h: 200 };
-  const scheduleMeasure = useCallback(() => {
-    cancelAnimationFrame(measureFrame.current);
-    measureFrame.current = requestAnimationFrame(() => measure());
-  }, [measure]);
+  const resized = useRef(new Set()); // nodes waiting for the next frame
+  const measureSoon = useCallback(
+    (nodes) => {
+      for (const el of nodes) resized.current.add(el);
+      cancelAnimationFrame(measureFrame.current);
+      measureFrame.current = requestAnimationFrame(() => {
+        const all = resized.current;
+        resized.current = new Set();
+        measure(all);
+      });
+    },
+    [measure]
+  );
   // While a handle is pulled its card's width goes straight into the page, once per frame; `cards` gets it on
   // release. Measuring moves the frame and the arrows along.
   useEffect(() => {
@@ -2000,11 +2010,29 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   // Watch card sizes. Keyed on which cards are rendered, not their positions, so a drag
   // does not re-subscribe every card on every mouse move.
   const shownKey = useMemo(() => shown.map((c) => c.id).join(',') + '|' + [...kidsOf.values()].flat().map((c) => c.id).join(','), [shown, kidsOf]);
+  const watch = useRef(null); // { observer, nodes }
   useEffect(() => {
-    const ro = new ResizeObserver(scheduleMeasure);
-    for (const el of worldRef.current.querySelectorAll('[data-card-id]')) ro.observe(el);
-    return () => ro.disconnect();
-  }, [shownKey, scheduleMeasure]);
+    const observer = new ResizeObserver((entries) => {
+      // A card that grows in a column moves the ones below it, so the whole column is looked at. A card alone
+      // is only itself: measuring every card each time a few come in was most of our work in a pan far out.
+      const nodes = new Set();
+      for (const { target } of entries) {
+        const top = target.parentElement?.closest('[data-card-id]') || target;
+        nodes.add(top);
+        for (const el of top.querySelectorAll('[data-card-id]')) nodes.add(el);
+      }
+      measureSoon(nodes);
+    });
+    watch.current = { observer, nodes: new Set() };
+    return () => observer.disconnect();
+  }, [measureSoon]);
+  useEffect(() => {
+    const { observer, nodes } = watch.current;
+    const now = new Set(worldRef.current.querySelectorAll('[data-card-id]'));
+    for (const el of nodes) if (!now.has(el)) observer.unobserve(el);
+    for (const el of now) if (!nodes.has(el)) observer.observe(el); // tells its size once at the start too
+    watch.current.nodes = now;
+  }, [shownKey, measureSoon]);
 
   const cardLayer = useMemo(
     () =>

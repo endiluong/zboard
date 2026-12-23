@@ -28,6 +28,8 @@ demo's server runs inside the browser (`web/demo/sw.js`) and keeps its data in t
    | --- | --- | --- |
    | pan | wheel (trackpad-style) loop, 1500 × 900 px and back, at 100% | 3 s |
    | zoom | Ctrl+wheel at the centre, 100% → 15% → 100% | 3 s |
+   | far pan | wheel loop at 22%, 3000 × 900 px and back: hundreds of cards on screen, new ones all the time | 3 s |
+   | far zoom | Ctrl+wheel at the centre, 35% → 18% → 35%, three times | 3 s |
    | pinch | two touch pointers, 100% → 300% → 100% | 3 s |
    | drag 1 | one note, a loop of 600 × 300 px, dropped 40 px right of and below its start | 2.5 s |
    | drag 100 | a 10 × 10 block, box-selected at 50%, a loop of 500 × 240 px, same drop | 2.5 s |
@@ -280,6 +282,22 @@ of this step, a7d876c, not again after the review fixes):
 | --- | --- | --- |
 | small pan, no tile edge crossed | 0.17 ms | 0.05 ms |
 | the bench's pan loop | 0.32 ms | 0.22 ms |
+
+### Zooming and moving far out, headless Chromium
+
+2026-12-23, the cloud agents' machine (4 cores, Linux, slower than the one above), `n=10000 runs=3`. The owner's
+recording from the iPad showed the board updating only every 200-550 ms when moved at 20-35%; the bench had
+no such test. **Before** is `main-rework` at 1249971 with this bench, **after** the change that draws only the
+cards near the screen. The code before the engine (aad0506) was as slow as "before".
+
+| test | > 16.7 ms before | after | p95 before | after | js95 before | after |
+| --- | --- | --- | --- | --- | --- | --- |
+| zoom | 14.4% | 0.0% | 33.4 | 16.7 | 30.0 | 7.8 |
+| far pan | 36.2% | 15.0% | 249.9 | 33.4 | 223.5 | 37.5 |
+| far zoom | 8.7% | 0.0% | 33.3 | 16.7 | 34.4 | 8.8 |
+
+Most cards drawn at once: 3,865 before, 628 after. What is left in the far pan is making the new cards
+as they come in.
 
 ### Owner's PC
 

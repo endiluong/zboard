@@ -1,0 +1,96 @@
+// A big board far out: only cards near the screen are drawn, nothing on the screen is missing while it moves,
+// and below 20% a card that isn't in the picture of the board yet shows itself.
+// Needs a server on ZB_URL started from an empty data dir. SHOT_DIR (optional) gets screenshots.
+import { api, check, done, launch, login, sleep } from './lib.mjs';
+
+const COLS = 60;
+const cards = Array.from({ length: 3000 }, (_, i) => ({ type: 'note', x: (i % COLS) * 280, y: Math.floor(i / COLS) * 200, w: 240, data: { html: `<b>${i}</b> note`.repeat(1 + (i % 3)) } }));
+const made = [];
+for (let i = 0; i < cards.length; i += 500) made.push(...(await api('POST', '/api/boards/root/cards', { cards: cards.slice(i, i + 500) })).cards);
+const column = (await api('POST', '/api/boards/root/cards', { cards: [{ type: 'column', x: -400, y: 0, w: 280, data: { title: 'Column' } }] })).cards[0];
+const [kid1, kid2] = (await api('POST', '/api/boards/root/cards', { cards: [1, 2].map((sort) => ({ type: 'note', column_id: column.id, sort, data: { html: `Kid ${sort}` } })) })).cards;
+
+const browser = await launch();
+const { page } = await login(browser, { width: 1180, height: 734 });
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+const at = async (x, y, s) => {
+  await sleep(500); // the last view is saved by now, so the reload doesn't save it over this one
+  await page.evaluate((v) => localStorage.setItem('zb:view:root', JSON.stringify(v)), { x, y, s });
+  await page.reload();
+  await page.waitForSelector('.world > .card');
+  await sleep(1500);
+};
+const shot = async (name) => process.env.SHOT_DIR && page.screenshot({ path: `${process.env.SHOT_DIR}/${name}.png` });
+// Cards by the seeded grid that touch the screen, those among them the page has, and how many it has in all.
+const look = () =>
+  page.evaluate((all) => {
+    const c = document.querySelector('.canvas').getBoundingClientRect();
+    const [, x, y = 0, s] = /translate\(([-\d.]+)px(?:, ([-\d.]+)px)?\) scale\(([-\d.]+)\)/.exec(document.querySelector('.world').style.transform).map(Number);
+    const near = all.filter((k) => k.x * s + x < c.width && (k.x + 240) * s + x > 0 && k.y * s + y < c.height && (k.y + 40) * s + y > 0);
+    const has = new Set([...document.querySelectorAll('.world > .card')].map((el) => el.dataset.cardId));
+    return { near: near.length, missing: near.filter((k) => !has.has(k.id)).length, drawn: has.size };
+  }, made.map(({ id, x, y }) => ({ id, x, y })));
+// Moves the board by the wheel, a step a frame, and looks at the page two frames after each step.
+const pan = (steps, dx, dy) =>
+  page.evaluate(
+    async ([steps, dx, dy]) => {
+      const canvas = document.querySelector('.canvas');
+      const frame = () => new Promise(requestAnimationFrame);
+      let hidden = 0; // the most cards that are see-through and not in the picture
+      for (let i = 0; i < steps; i++) {
+        canvas.dispatchEvent(new WheelEvent('wheel', { deltaX: dx, deltaY: dy, bubbles: true, cancelable: true }));
+        await frame();
+        hidden = Math.max(hidden, [...document.querySelectorAll('.world.snap > .card:not([data-painted])')].filter((el) => getComputedStyle(el).opacity !== '1').length);
+      }
+      await frame();
+      return hidden;
+    },
+    [steps, dx, dy]
+  );
+
+for (const s of [0.45, 0.22]) {
+  await at(-300, -200, s);
+  const still = await look();
+  check(still.missing === 0 && still.drawn < still.near * 3, `at ${s * 100}% every card on the screen is there, and not many more`, JSON.stringify(still));
+  await pan(40, 40, 25);
+  const moved = await look();
+  check(moved.missing === 0 && moved.drawn < moved.near * 3, 'also right after moving', JSON.stringify(moved));
+}
+
+await at(-300, -200, 0.17);
+await page.waitForSelector('.world.snap', { state: 'attached' });
+const inPicture = await page.locator('.world > .card[data-painted]').count();
+await shot('far-still');
+const hidden = await pan(12, 45, 0);
+const after = await page.evaluate(() => [...document.querySelectorAll('.world > .card')].filter((el) => !el.hasAttribute('data-painted')).map((el) => getComputedStyle(el).opacity));
+await shot('far-moved');
+check(inPicture > 100 && (await look()).missing === 0, 'at 17% the board is one picture', String(inPicture));
+check(hidden === 0 && after.length > 0 && after.every((o) => o === '1'), 'a card that came in shows itself until the picture is drawn again', JSON.stringify({ hidden, came: after.length }));
+await sleep(1200);
+check((await page.locator('.world > .card:not([data-painted])').count()) === 0, 'and then it is in the picture');
+
+// A press still finds its card, also one in a column.
+await at(200, 100, 0.17);
+await page.waitForSelector('.world.snap', { state: 'attached' });
+for (const [id, what] of [[made[62].id, 'a card'], [kid2.id, 'a card in a column']]) {
+  const b = await page.locator(`[data-card-id="${id}"]`).boundingBox();
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await sleep(200);
+  const chosen = await page.evaluate(() => [...document.querySelectorAll('.sel-frame')].map((f) => f.dataset.handleFor).concat([...document.querySelectorAll('.card.in-column.selected')].map((c) => c.dataset.cardId)));
+  check(chosen.join() === id, `${what} in the picture can be clicked`, chosen.join());
+}
+await page.keyboard.press('Escape');
+
+// A card that grows in a column moves the one below it: its place is measured again (its frame, arrows).
+await api('POST', '/api/boards/root/arrows', { from_card: kid2.id, to_card: made[0].id });
+await at(500, 100, 1);
+const end = () => page.locator('.arrow-hit').first().getAttribute('y1').then(Number);
+const y0 = await end();
+await api('PATCH', '/api/cards', { cards: [{ id: kid1.id, data: { html: '<p>one</p><p>two</p><p>three</p><p>four</p>' } }] });
+await sleep(700);
+check((await end()) > y0 + 20, 'a card that grows in a column takes the arrow of the one below along', `${y0} ${await end()}`);
+
+check(!errors.length, 'no page errors', errors.join());
+await browser.close();
+done();

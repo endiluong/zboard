@@ -442,6 +442,7 @@ const watch = (k, v, pick = Math.max) => (seen[k] = seen[k] == null ? v : pick(s
 const px = (el, prop) => parseFloat(el?.style[prop]) || 0;
 
 // ---------- tests ----------
+const FAR = 0.22;
 const TESTS = [
   {
     name: 'pan',
@@ -470,6 +471,39 @@ const TESTS = [
         const target = s0 * Math.exp(Math.log(0.15) * Math.sin(p * Math.PI));
         wheel(0, -Math.log(target / viewOf().s) / 0.0025, true);
         watch('zoomMin', viewOf().s, Math.min);
+      });
+    },
+  },
+  {
+    name: 'far pan',
+    prep: () => zoomTo(FAR),
+    run: () => {
+      // At 22% hundreds of cards are on screen and new ones come in all the time: 3000 × 900 px and back.
+      let lx = 0;
+      let ly = 0;
+      const x0 = viewOf().x;
+      return timed(3000, (p) => {
+        const a = p * Math.PI * 2;
+        const x = (1 - Math.cos(a)) * 1500;
+        const y = (1 - Math.cos(2 * a)) * 450;
+        wheel(x - lx, y - ly);
+        lx = x;
+        ly = y;
+        watch('farPanned', Math.abs(viewOf().x - x0));
+        watch('farCards', document.querySelector('.world').childElementCount);
+      });
+    },
+  },
+  {
+    name: 'far zoom',
+    prep: () => zoomTo(0.35),
+    run: () => {
+      // Three times 35% → 18% → 35%, as when looking for something on a big board.
+      return timed(3000, (p) => {
+        const target = 0.35 * Math.exp((Math.log(0.18 / 0.35) * (1 - Math.cos(p * Math.PI * 6))) / 2);
+        wheel(0, -Math.log(target / viewOf().s) / 0.0025, true);
+        watch('farZoomMin', viewOf().s, Math.min);
+        watch('farCards', document.querySelector('.world').childElementCount);
       });
     },
   },
@@ -617,6 +651,8 @@ function dragCheck(key) {
 const CHECKS = {
   pan: () => (seen.panned ?? 0) >= 1000 || `panned only ${Math.round(seen.panned ?? 0)} px`,
   zoom: () => (seen.zoomMin ?? 1) <= 0.2 || `zoomed down to only ${Math.round((seen.zoomMin ?? 1) * 100)}%`,
+  'far pan': () => (seen.farPanned ?? 0) >= 2000 || `panned only ${Math.round(seen.farPanned ?? 0)} px`,
+  'far zoom': () => (seen.farZoomMin ?? 1) <= 0.2 || `zoomed down to only ${Math.round((seen.farZoomMin ?? 1) * 100)}%`,
   pinch: () => (seen.pinchMax ?? 1) >= 2.5 || `pinched up to only ${Math.round((seen.pinchMax ?? 1) * 100)}%`,
   'drag 1': () => dragCheck('drag1'),
   'drag 100': () => dragCheck('drag100'),
@@ -696,7 +732,7 @@ function report(r) {
   const fx = (v, k = 1, u = '') => (v == null ? '-' : Math.round(v * k) + u);
   const off = (v) => (v == null ? '-' : `${v.toFixed(1)} px`);
   lines.push(
-    `Checks: pan ${fx(sn.panned, 1, ' px')} · zoom down to ${fx(sn.zoomMin, 100, '%')} · pinch up to ${fx(sn.pinchMax, 100, '%')} · drag 1 ${fx(sn.drag1, 1, ' px')} (drop off by ${off(sn.drag1Off)}, saved off by ${off(sn.drag1Saved)}) · drag 100 ${fx(sn.drag100, 1, ' px')} (${sn.selected ?? '-'} selected, drop off by up to ${off(sn.drag100Off)}, saved off by up to ${off(sn.drag100Saved)}) · resize +${fx(sn.resized, 1, ' px')} (saved +${fx(sn.resizeSaved, 1, ' px')})`
+    `Checks: pan ${fx(sn.panned, 1, ' px')} · zoom down to ${fx(sn.zoomMin, 100, '%')} · far pan ${fx(sn.farPanned, 1, ' px')} · far zoom down to ${fx(sn.farZoomMin, 100, '%')} (up to ${fx(sn.farCards)} cards drawn) · pinch up to ${fx(sn.pinchMax, 100, '%')} · drag 1 ${fx(sn.drag1, 1, ' px')} (drop off by ${off(sn.drag1Off)}, saved off by ${off(sn.drag1Saved)}) · drag 100 ${fx(sn.drag100, 1, ' px')} (${sn.selected ?? '-'} selected, drop off by up to ${off(sn.drag100Off)}, saved off by up to ${off(sn.drag100Saved)}) · resize +${fx(sn.resized, 1, ' px')} (saved +${fx(sn.resizeSaved, 1, ' px')})`
   );
   lines.push(`View after each test: ${r.moved.length ? `moved: ${r.moved.join(' · ')} (put back before the next)` : 'back where it started'} · touches or clicks during the run: ${r.realPresses}${r.realPresses ? ' (ignored)' : ''}`);
   return lines.join('\n');
