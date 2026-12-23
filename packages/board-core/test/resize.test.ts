@@ -64,6 +64,14 @@ test('several selected: all resize together in one commit, but not what sits in 
   expect(commits[0]!.patches).toEqual([{ id: 'a', w: 120 }, { id: 'b', w: 250 }]);
 });
 
+test('the app can keep it to the pulled element, also in a selection', () => {
+  const { board, live } = setup({ canResize: (id, pulled) => id === pulled });
+  board.select(['a', 'b']);
+  board.pointerDown(at(0));
+  board.pointerMove(at(10, { button: -1 }));
+  expect(live()).toEqual({ a: 250 });
+});
+
 test('the handle of an element outside the selection resizes only that one', () => {
   const { board, live } = setup();
   board.select(['b']);

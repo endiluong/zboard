@@ -1,7 +1,7 @@
 // Resizing a card by its handle: the card, its frame and its arrows follow the pointer while it moves,
 // the new width is saved once on release, undo brings the old one back, and a cancelled pull changes nothing.
 // Needs a server on ZB_URL started from an empty data dir. SHOT_DIR (optional) gets screenshots.
-import { api, BASE, center, check, done, launch, login, sleep } from './lib.mjs';
+import { CORE_INPUT, api, BASE, center, check, done, launch, login, sleep } from './lib.mjs';
 
 const labels = ['Chewie', 'PDF Tutorials', 'Video Tutorials', 'atmosphere', 'global illumination'];
 const { cards } = await api('POST', '/api/boards/root/cards', {
@@ -140,6 +140,20 @@ await frames();
 check(near((await box(labelled)).width, 350) && (await saved(labelled)) === 700, 'a width changed elsewhere during a cancelled pull stays', String((await box(labelled)).width));
 await page.mouse.up();
 
+// With several cards selected only the one whose handle is pulled gets another width.
+const others = async () => (await api('GET', '/api/boards/root')).cards.filter((c) => c.id !== note.id).map((c) => `${c.id}:${c.w}`).join();
+const wide = [await saved(note), await others()];
+await page.keyboard.press('Control+a');
+await sleep(100);
+at = await center(frame(note).locator('[data-handle="resize"]'));
+await page.mouse.move(at.x, at.y);
+await page.mouse.down();
+await pull(at, 30);
+await page.mouse.up();
+await sleep(400);
+check((await saved(note)) === wide[0] + 60 && (await others()) === wide[1], 'with everything selected, only the pulled card is resized', `${wide[0]} -> ${await saved(note)}`);
+await page.keyboard.press('Escape');
+
 // Another device deletes the card while it is held: letting go saves nothing.
 const [gone] = (await api('POST', '/api/boards/root/cards', { cards: [{ type: 'note', x: 1500, y: 80, w: 240, data: { html: 'Gone soon' } }] })).cards;
 await page.waitForSelector(`[data-card-id="${gone.id}"]`);
@@ -155,7 +169,7 @@ await sleep(300);
 check(left === 0 && patches.length === 0, 'a card deleted elsewhere while it is held is not saved again', JSON.stringify({ left, patches }));
 
 // Touch: one finger holds a handle while another picks up and moves a second card. Whichever lifts first,
-// both changes are kept.
+// both changes are kept. With the engine's gestures the second finger does nothing: only the resize is kept.
 const phone = await login(browser, { width: 1000, height: 800 }, { hasTouch: true });
 phone.page.on('pageerror', (e) => errors.push(e.message));
 await phone.page.waitForSelector(`[data-card-id="${target.id}"]`);
@@ -192,8 +206,8 @@ for (const first of ['resize', 'drag']) {
   const now = (await api('GET', '/api/boards/root')).cards;
   const [w, y] = [now.find((c) => c.id === note.id).w - n0.w, now.find((c) => c.id === target.id).y - t0.y];
   const stuck = await phone.page.locator('.card.dragging').count();
-  const want = first === 'resize' ? [60, 100] : [80, 80];
-  check(near(w, want[0], 3) && near(y, want[1], 3) && !stuck, `two fingers, the ${first} let go first: both changes are kept`, JSON.stringify({ w, y, stuck }));
+  const want = first === 'resize' ? [60, CORE_INPUT ? 0 : 100] : [80, CORE_INPUT ? 0 : 80];
+  check(near(w, want[0], 3) && near(y, want[1], 3) && !stuck, `two fingers, the ${first} let go first: ${CORE_INPUT ? 'the resize is kept, the other finger did nothing' : 'both changes are kept'}`, JSON.stringify({ w, y, stuck }));
 }
 
 check(!errors.length, 'no page errors', errors.join());

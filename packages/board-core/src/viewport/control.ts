@@ -76,8 +76,9 @@ export function createViewport({ store, frames, limits, timings, host }: Options
     },
     toWorld: (clientX: number, clientY: number) => toWorld(now(), inside(clientX, clientY)),
     fit(elements: readonly BoardElement[], pad: number = FIT.pad) {
-      const { rects } = store.get();
-      const box = boundsOf(elements.map((el) => rects.get(el.id) ?? { x: el.x, y: el.y, ...(host?.estimateSize?.(el) ?? { w: el.w, h: el.h ?? 0 }) }));
+      const { rects, elements: all } = store.get();
+      // What sits in another element has its place from that one, so only its measured box says where it is.
+      const box = boundsOf(elements.map((el) => (el.parent && all.has(el.parent) && rects.get(el.id)) || boxOf(el)));
       if (box) set(fit(box, canvas(), { pad, minScale: limits.minScale, maxScale: Math.min(FIT.maxScale, limits.maxScale) }));
     },
     wheel(e: WheelInput): boolean {

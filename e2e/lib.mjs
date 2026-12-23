@@ -20,12 +20,26 @@ export const done = () => {
   process.exitCode = fails ? 1 : 0;
 };
 
+// ZB_INPUT=core: every page uses the engine's gestures (web/src/coreInput.js), so each script can run both ways.
+export const CORE_INPUT = process.env.ZB_INPUT === 'core';
+const withInput = async (context) => {
+  if (CORE_INPUT) await context.addInitScript(() => {
+      try {
+        localStorage.setItem('zb:input', 'core');
+      } catch {} // a frame without storage
+    });
+  return context;
+};
+
 export async function launch() {
-  return chromium.launch({ channel: process.env.PW_CHANNEL || 'msedge', headless: process.env.HEADED ? false : true });
+  const browser = await chromium.launch({ channel: process.env.PW_CHANNEL || 'msedge', headless: process.env.HEADED ? false : true });
+  const { newContext } = browser;
+  browser.newContext = async (options) => withInput(await newContext.call(browser, options));
+  return browser;
 }
 
 export function chromiumPersistent(dir) {
-  return chromium.launchPersistentContext(dir, { channel: process.env.PW_CHANNEL || 'msedge', headless: !process.env.HEADED });
+  return chromium.launchPersistentContext(dir, { channel: process.env.PW_CHANNEL || 'msedge', headless: !process.env.HEADED }).then(withInput);
 }
 
 export async function login(browser, viewport = { width: 1440, height: 900 }, extra = {}) {

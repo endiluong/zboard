@@ -14,6 +14,7 @@ import CoverPicker from './Cover.jsx';
 import { setInClipper } from './clipper.js';
 import ImageEditor from './ImageEditor.jsx';
 import FarSnapshot from './FarSnapshot.jsx';
+import { CORE_INPUT, dropTargetAt, hitAt, useCoreInput } from './coreInput.js';
 import { createCardIndex, placeOf } from './cardIndex.js';
 import { CULL_AFTER, cullKeyAt } from './culling.js';
 import LabelPicker from './Labels.jsx';
@@ -61,7 +62,7 @@ const cardIdAt = (el) => el?.closest?.('[data-handle-for]')?.dataset.handleFor ?
 const elements = new WeakMap();
 function elementOf(c) {
   let el = elements.get(c);
-  if (!el) elements.set(c, (el = { id: c.id, type: c.type, x: c.x, y: c.y, w: c.w || DEFAULT_W[c.type], h: null, z: c.z ?? 0, parent: c.column_id ?? null, order: c.sort ?? null }));
+  if (!el) elements.set(c, (el = { id: c.id, type: c.type, x: c.x, y: c.y, w: c.w || DEFAULT_W[c.type], h: null, z: c.z ?? 0, parent: c.column_id ?? null, order: c.sort ?? null, created_at: c.created_at }));
   return el;
 }
 
@@ -124,13 +125,14 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const canvasRef = useRef(null);
   const needsRender = useRef(null); // (view) => bool: a pan step React must see, set on every render
   // The board engine. It keeps the undo steps, moves the view and resizes cards; the rest of the board moves
-  // into it step by step. It has every card but not the selection, so only the card whose
-  // handle is pulled gets another width.
+  // into it step by step. It could resize the whole selection at once; canResize keeps
+  // it to the card whose handle is pulled.
   const [engine] = useState(() =>
     createBoard({
       view: loadView(boardId) || { x: 80, y: 40, s: 1 },
       host: {
-        hitAt: (e) => ({ kind: 'handle', id: cardIdAt(e.target), handle: 'resize' }), // the only presses it is given
+        hitAt: (e) => (CORE_INPUT ? hitAt(e, { idAt: cardIdAt, isMac: IS_MAC, editing: S.current.editing }) : { kind: 'handle', id: cardIdAt(e.target), handle: 'resize' }), // without core input the only presses it is given
+        findDropTarget: (e, carried) => dropTargetAt(e, carried, { idAt: cardIdAt, find: findHint, typeOf: (id) => S.current.cards[id]?.type }),
         canvasRect() {
           const el = canvasRef.current;
           const { left, top } = el.getBoundingClientRect();
@@ -140,6 +142,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         panNeedsState: (v) => needsRender.current(v),
         estimateSize: (el) => ({ w: el.w, h: 200 }),
       },
+      policy: { canMove: (ids) => canMoveRef.current(ids), canResize: (id, pulled) => id === pulled },
+      platform: IS_MAC ? 'mac' : 'other',
     })
   );
   useBoard((s) => s.view, { board: engine }); // zooms and jumps render; a pan only when it is over or needsRender says so
@@ -373,7 +377,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   // Card rectangles in world units, measured from offsets (never on pan). Cards culled off
   // screen keep their last size and follow their card's place; while dragging, only the dragged cards are measured again.
   const measureFrame = useRef(0);
-  const cardNode = (id) => worldRef.current.querySelector(`[data-card-id="${CSS.escape(id)}"]`);
+  const cardNode = (id) => worldRef.current?.querySelector(`[data-card-id="${CSS.escape(id)}"]`);
   const measure = useCallback((only) => {
     const world = worldRef.current;
     if (!world) return;
@@ -432,13 +436,14 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     return () => gesture.current || canvas.classList.remove('gesturing');
   }, [resizing]);
   // The engine gets every change to the cards here, and nowhere else: from this tab, the server or another
-  // device. Not on every step of a drag, which it has no part in yet: the drop brings them.
+  // device. Not during a drag, whoever runs it: the drop brings them, so the engine keeps
+  // the cards as they were picked up.
   useLayoutEffect(() => {
     if (!dragIds.size || resizing.size) engine.setElements(Object.values(cards).map(elementOf));
   }, [engine, cards, dragIds, resizing]);
   useLayoutEffect(() => {
     const g = gesture.current;
-    const busy = [...(g?.type === 'drag' ? g.ids : []), ...engine.getState().resizing];
+    const busy = [...(g?.type === 'drag' ? g.ids : []), ...engine.getState().dragging.keys(), ...engine.getState().resizing];
     measure(busy.length ? new Set(busy) : null);
   }, [cards, measure, engine]);
 
@@ -678,7 +683,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     [applyArrows, pushUndo, notify]
   );
 
-  useBoardEvent('commit', ({ patches, before }) => patchCards(patches, () => patchCards(before)), { board: engine });
+  // Moves are saved in coreInput.js: a drop in a column or a board needs more than its patches.
+  useBoardEvent('commit', ({ kind, patches, before }) => kind === 'resize' && patchCards(patches, () => patchCards(before)), { board: engine });
 
   const undo = useCallback(async () => {
     try {
@@ -1590,6 +1596,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       ids = S.current.sel.has(id) ? [...S.current.sel] : [id];
       if (!S.current.sel.has(id)) setSel(new Set([id]));
     }
+    showMenu(cx, cy, at, ids);
+  };
+  const showMenu = (cx, cy, at, ids) => {
     setColorOpen(false);
     setCtx({ x: cx, y: cy, ids, at: { x: Math.round(at.x), y: Math.round(at.y) } });
     loadBoards();
@@ -1815,6 +1824,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const canMove = (ids) =>
     isMaster() || ids.every((id) => mayArrange(S.current.cards[id]) && Object.values(S.current.cards).every((c) => c.column_id !== id || mayArrange(c)));
 
+  const canMoveRef = useRef(null);
+  canMoveRef.current = canMove;
+
   // Track one pointer gesture until release (window listeners, so drops anywhere count).
   const beginRef = useRef(null);
   beginRef.current = (g0, pointerId) => {
@@ -1979,6 +1991,14 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     setLift(v ? { id: el.dataset.cardId, v } : null);
   };
 
+  // Hold the action bar back for the double-tap window: a second tap that opens the card
+  // then doesn't flip the bottom bar to the card's actions and straight back again.
+  const holdPanel = () => {
+    setPanelHold(true);
+    clearTimeout(panelHoldTimer.current);
+    panelHoldTimer.current = setTimeout(() => setPanelHold(false), 350);
+  };
+
   const touchDownRef = useRef(null);
   touchDownRef.current = (e) => {
     touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -2099,11 +2119,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           else if (c) startEdit(c.id);
         } else {
           lastTap.current = { id: g.card, t: now };
-          // Hold the action bar back for the double-tap window: a second tap that opens the card
-          // then doesn't flip the bottom bar to the card's actions and straight back again.
-          setPanelHold(true);
-          clearTimeout(panelHoldTimer.current);
-          panelHoldTimer.current = setTimeout(() => setPanelHold(false), 350);
+          holdPanel();
           setSel(new Set([g.card]));
           setSelArrow(null);
           if (S.current.editing && S.current.editing !== g.card) document.activeElement?.blur?.();
@@ -2136,24 +2152,51 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       if (lastPointerType.current === 'touch') return; // double-tap is handled by the touch code
       const id = cardIdAt(e.target); // a handle in the selection layer counts as its card
       if (id) {
-        const c = S.current.cards[id];
-        if (!c || S.current.editing === c.id) return;
-        if (e.target.closest('input, textarea, button, a, video, .card-reader')) return;
-        if (c.type === 'board' && owns(c) && e.target.closest('.board-title')) startEdit(c.id); // double-click the name to rename
-        else if (c.type === 'board' || c.type === 'image' || c.type === 'file' || c.type === 'drawing') openCard(c);
-        else if (c.type === 'link' && c.data.url) openCard(c);
-        else startEdit(c.id);
+        if (!e.target.closest('input, textarea, button, a, video, .card-reader')) openOrEdit(id, e.target);
         return;
       }
       const ar = e.target.closest('[data-arrow-id]');
-      if (ar) {
-        setSelArrow(ar.dataset.arrowId);
-        setArrowLabel(true);
-        setTimeout(() => document.querySelector('.item-actions [aria-label="Label"]')?.click(), 0);
-      }
+      if (ar) labelArrow(ar.dataset.arrowId);
     },
     [openCard, startEdit, applyArrows, notify]
   );
+  const openOrEdit = (id, target) => {
+    const c = S.current.cards[id];
+    if (!c || S.current.editing === c.id) return;
+    if (c.type === 'board' && owns(c) && target?.closest('.board-title')) startEdit(c.id); // double-click the name to rename
+    else if (c.type === 'board' || c.type === 'image' || c.type === 'file' || c.type === 'drawing') openCard(c);
+    else if (c.type === 'link' && c.data.url) openCard(c);
+    else startEdit(c.id);
+  };
+  const labelArrow = (id) => {
+    setSelArrow(id);
+    setArrowLabel(true);
+    setTimeout(() => document.querySelector('.item-actions [aria-label="Label"]')?.click(), 0);
+  };
+
+  // ---------- the same through the engine (?input=core) ----------
+  const stopTyping = () => S.current.editing && document.activeElement?.blur?.();
+  const viaCore = useCoreInput(engine, {
+    ...{ S, boardId, cards, sel, selArrow, rects, pointer, space, isMac: IS_MAC, idAt: cardIdAt, canvas: () => canvasRef.current, cardNode },
+    ...{ setCards, setSel, setSelArrow, setBox, setHint, setDragIds, setTempArrow, setGhost, setEditing, setColorOpen, liftCard },
+    ...{ load, patchCards, moveCards, createArrow, suckInto, shrinkDragged, stopTyping, openMenu: showMenu },
+    raise: (z) => (zHigh.current = Math.max(zHigh.current, z)), // new cards go above what was dragged
+    searchTag: (tag) => window.dispatchEvent(new CustomEvent('zb:search', { detail: { tag } })),
+    create(kind, how, at, column) {
+      if (how === 'click') return addTool(kind, { x: Math.round(at.x - DEFAULT_W[kind] / 2), y: Math.round(at.y - 60) });
+      const place = { x: Math.round(at.x - 20), y: Math.round(at.y - 20) };
+      addTool(kind, column ? { ...place, column_id: column.columnId, sort: sortBetween(column.before, column.after) } : place);
+    },
+    onTap(id) {
+      if (id) holdPanel();
+      else setColorOpen(false);
+      if (S.current.editing !== id) stopTyping();
+    },
+    onActivate(hit, how, target) {
+      if (hit.kind === 'link') labelArrow(hit.id);
+      else if (hit.id) openOrEdit(hit.id, how === 'double-click' ? target : null); // a double tap on a board's name opens it
+    },
+  });
 
   // ---------- keyboard, paste, drop ----------
   const clipEventAt = useRef(0);
@@ -2196,6 +2239,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       const { sel, selArrow, cards } = S.current;
       if (e.key === ' ') {
         space.current = true;
+        engine.setSpacePan(true);
         canvasRef.current?.classList.add('panning');
         e.preventDefault();
       } else if (mod && key === 'z' && !e.shiftKey) {
@@ -2235,6 +2279,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const upKey = (e) => {
       if (e.key === ' ') {
         space.current = false;
+        engine.setSpacePan(false);
         canvasRef.current?.classList.remove('panning');
       }
     };
@@ -2768,7 +2813,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         {canAdd() && (
           <div className="tb-panel tb-tools" aria-hidden={actionsOn || undefined}>
             {TOOLS.map((t) => (
-              <button key={t.kind} className={t.extra ? 'tool tool-extra' : 'tool'} onPointerDown={(e) => onToolDown(t.kind, e)} data-tip={`${t.label} — click or drag`} aria-label={t.label} tabIndex={actionsOn ? -1 : undefined}>
+              <button key={t.kind} className={t.extra ? 'tool tool-extra' : 'tool'} onPointerDown={(e) => (CORE_INPUT ? viaCore.onToolDown : onToolDown)(t.kind, e)} data-tip={`${t.label} — click or drag`} aria-label={t.label} tabIndex={actionsOn ? -1 : undefined}>
                 <Icon name={t.icon} size={22} />
                 <span>{t.label}</span>
               </button>
@@ -2842,9 +2887,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       <div
         className={dragIds.size ? 'canvas moving' : 'canvas'}
         ref={canvasRef}
-        onPointerDown={onPointerDown}
+        onPointerDown={CORE_INPUT ? (e) => lightbox || viaCore.onPointerDown(e) : onPointerDown}
         onPointerMove={(e) => (pointer.current = { x: e.clientX, y: e.clientY })}
-        onDoubleClick={onDoubleClick}
+        onDoubleClick={CORE_INPUT ? viaCore.onDoubleClick : onDoubleClick}
         onContextMenu={(e) => e.preventDefault()}
         onDragOver={onDragOver}
         onDrop={onDrop}

@@ -160,7 +160,8 @@ export interface BoardHost {
 export interface BoardPolicy {
   /** For all of them at once. false: pulling them moves the board instead. */
   canMove?(ids: readonly string[]): boolean;
-  canResize?(id: string): boolean;
+  /** Asked for every selected element when one of them is pulled, so an app can also say: only the pulled one. */
+  canResize?(id: string, pulled: string): boolean;
 }
 
 export interface BoardEvents {
