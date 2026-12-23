@@ -3307,7 +3307,7 @@ kbd {
   opacity: 0;
 }
 /* The picture has no text (nobody can read it at this size), so cards that aren't in it yet show none either. */
-.world.snap .card:not(.live) > :is(.note-body, .todo-body) {
+.world.snap .card:not(.live, .live .card) > :is(.note-body, .todo-body) {
   visibility: hidden;
 }
 /* What is in them would still be drawn, see-through, on every step of a pan. */
