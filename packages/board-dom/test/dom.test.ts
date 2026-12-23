@@ -249,6 +249,8 @@ test('a whole drag on a page: drawn once per frame, one commit, and nothing left
   // The right button and the middle one are the board's, not the browser's.
   expect([on('pointerdown', 0, { button: 1 }), on('contextmenu', 0)]).toEqual([false, false]);
   on('pointerup', 0, { button: 1 });
+  const field = nodeOf('a')!.appendChild(document.createElement('input'));
+  expect(field.dispatchEvent(event('contextmenu', 0, { bubbles: true, cancelable: true }))).toBe(true); // paste, spelling
   stop();
   on('pointerdown', 0);
   expect(board.isBusy()).toBe(false);

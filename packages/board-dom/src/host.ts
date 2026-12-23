@@ -1,7 +1,7 @@
 import type { BoardHost, Hit } from '@scope/board-core';
 
 /** What takes its own presses, inside an element or not. */
-const CONTROLS = 'input, textarea, select, button, a, video, [contenteditable="true"]';
+export const CONTROLS = 'input, textarea, select, button, a, video, [contenteditable="true"]';
 const HANDLES = ['resize', 'move', 'connect'] as const;
 
 /**

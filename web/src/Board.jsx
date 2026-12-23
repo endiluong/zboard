@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { bornOrder, boundsOf, createBoard, edgePoint, intersects, packTight, stackOrder } from '@scope/board-core';
 import { boxIn, drawResize } from '@scope/board-dom';
 import { BoardProvider, Canvas, FIRST_SIZE, Host, Slot, useBoard, useBoardEvent } from '@scope/board-react';
-import { api, onLeave, openEvents, uploadFile, uploadFiles, uploadLimit } from './api.js';
+import { api, openEvents, uploadFile, uploadFiles, uploadLimit } from './api.js';
 import { PIECE, cancelUpload, getJobs, onFinished, repickUpload, resumeUploads, retryUpload, startUpload, subscribe } from './uploads.js';
 import { bootDone } from './boot.js';
 import { CardView, SelectionFrame, cardTypes, shownWidth, widthOf, youtubeId } from './Cards.jsx';
@@ -28,7 +28,8 @@ import { CULL_AFTER, cullKeyAt } from './culling.js';
 import DrawLayer from './Draw.jsx';
 import { inkBounds, mapStrokes } from './ink.js';
 import SavedPanel, { CLIP_DRAG_TYPE } from './SavedPanel.jsx';
-import { createSync, patched } from './sync.js';
+import { madeBoards, sync } from './saves.js';
+import { patched } from './sync.js';
 import { cachedBoard, fetchBoard, prefetchBoard, remember } from './boardCache.js';
 import { Icon } from './icons.jsx';
 import { fileUrl, isPdf, makePdfPreview } from './pdf.js';
@@ -77,7 +78,10 @@ function loadView(id) {
 
 export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved, onClipCount }) {
   // A board fetched ahead or seen before draws at once; load() below refreshes it from the server.
-  const [cached] = useState(() => cachedBoard(boardId));
+  const [cached] = useState(() => {
+    const seen = cachedBoard(boardId);
+    return seen && sync.over(seen, boardId);
+  });
   const [cards, setCards] = useState(() => byId(cached?.cards));
   const [arrows, setArrows] = useState(() => byId(cached?.arrows));
   const [files, setFiles] = useState(() => cached?.files || {});
@@ -167,8 +171,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const cameraInput = useRef(null);
   const rects = useRef(new Map());
   const fresh = useRef(new Set());
-  const [sync] = useState(createSync);
-  const madeBoards = useRef(new Map()); // card id -> id of the board made with it: known before the card is drawn again
   const space = useRef(false);
   const pointer = useRef(null);
   const toastTimer = useRef(null);
@@ -193,7 +195,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         }
         return n;
       }),
-    [boardId, sync]
+    [boardId]
   );
   const applyArrows = useCallback(
     (list, deleted = []) =>
@@ -207,12 +209,12 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         for (const id of deleted) delete n[id];
         return n;
       }),
-    [sync]
+    []
   );
 
   const load = useCallback(async () => {
     try {
-      const d = await sync.load(() => fetchBoard(boardId));
+      const d = await sync.load(boardId, () => fetchBoard(boardId));
       setCards(byId(d.cards.filter((c) => c.board_id === boardId)));
       setArrows(byId(d.arrows));
       setFiles((f) => ({ ...f, ...d.files }));
@@ -225,9 +227,14 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         location.hash = '#/b/root';
       } else if (e.status !== 401) notify(e);
     }
-  }, [boardId, onInfo, notify, sync]);
+  }, [boardId, onInfo, notify]);
 
-  useEffect(() => onLeave(sync.flush), [sync]);
+  // Saves made before this board was opened (on it earlier, or a card moved here) answer to a board that is gone.
+  useEffect(() => {
+    let here = true;
+    sync.ended()?.then(() => here && load());
+    return () => (here = false);
+  }, [boardId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     load();
@@ -457,7 +464,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       try {
         const { cards: made } = await sync.save({ ids, made: new Map(drawn.map((c) => [c.id, c])) }, async () => {
           const answer = await api('POST', `/api/boards/${encodeURIComponent(boardId)}/cards`, { cards: full });
-          for (const c of answer.cards) if (c.child) madeBoards.current.set(c.id, c.child.id);
+          for (const c of answer.cards) if (c.child) madeBoards.set(c.id, c.child.id);
           return answer;
         });
         applyCards(made);
@@ -473,7 +480,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         return [];
       }
     },
-    [boardId, applyCards, pushUndo, notify, sync] // deleteCards is hoisted via ref below
+    [boardId, applyCards, pushUndo, notify] // deleteCards is hoisted via ref below
   );
 
   const deleteCards = useCallback(
@@ -506,7 +513,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         load();
       }
     },
-    [applyCards, applyArrows, pushUndo, notify, load, sync]
+    [applyCards, applyArrows, pushUndo, notify, load]
   );
 
   // finish: optional, awaited before the request and answers the patches to send. For a move to another
@@ -542,7 +549,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         load();
       }
     },
-    [boardId, applyCards, pushUndo, notify, load, sync]
+    [boardId, applyCards, pushUndo, notify, load]
   );
 
   const createArrow = useCallback(
@@ -559,7 +566,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         notify(e);
       }
     },
-    [boardId, applyArrows, pushUndo, notify, sync]
+    [boardId, applyArrows, pushUndo, notify]
   );
 
   const deleteArrow = useCallback(
@@ -575,7 +582,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         notify(e);
       }
     },
-    [applyArrows, pushUndo, createArrow, notify, sync]
+    [applyArrows, pushUndo, createArrow, notify]
   );
   const deleteArrowRef = useRef(deleteArrow);
   deleteArrowRef.current = deleteArrow;
@@ -592,7 +599,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       if (record) pushUndo(() => patchArrow(id, before, { record: false }));
       sync.save({ ids: [id], patches: [{ id, ...patch }] }, () => api('PATCH', `/api/arrows/${id}`, patch)).catch(notify);
     },
-    [pushUndo, notify, sync]
+    [pushUndo, notify]
   );
 
   // Moves are saved in boardInput.js: a drop in a column or a board needs more than its patches.
@@ -948,7 +955,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         notify(e);
       }
     },
-    [pushUndo, notify, patchCards, sync]
+    [pushUndo, notify, patchCards]
   );
 
   // An uploaded video full screen, from where it is if it is already playing in its card.
@@ -985,15 +992,15 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       renameBoard: async (cardId, title) => {
         setCards((p) => (p[cardId] ? { ...p, [cardId]: patched(p[cardId], { child: { title } }) } : p));
         try {
-          await sync.save({ ids: [cardId], patches: [{ id: cardId, child: { title } }] }, async () => {
-            const childId = S.current.cards[cardId]?.child?.id ?? madeBoards.current.get(cardId);
-            if (!childId) return;
+          await sync.save({ ids: [cardId], patches: [{ id: cardId, child: { title } }] }, () => {
+            const childId = S.current.cards[cardId]?.child?.id ?? madeBoards.get(cardId);
+            if (!childId) return null; // it is still being made
             setCards((p) => {
               const n = { ...p };
               for (const c of Object.values(p)) if (c.child?.id === childId) n[c.id] = patched(c, { child: { title } });
               return n;
             });
-            await api('PATCH', `/api/boards/${childId}`, { title });
+            return api('PATCH', `/api/boards/${childId}`, { title });
           });
         } catch (e) {
           notify(e);
@@ -1026,7 +1033,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         if (nf) setFiles((f) => ({ ...f, [fileId]: nf }));
       },
     }),
-    [patchCards, deleteCards, setLink, stopEdit, notify, setCover, sync]
+    [patchCards, deleteCards, setLink, stopEdit, notify, setCover]
   );
 
   // Drawing mode, empty or with a drawing card's strokes moved back to board units.

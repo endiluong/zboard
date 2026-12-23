@@ -18,6 +18,7 @@ page.on('pageerror', (e) => errors.push(e.message));
 let hold = () => ({});
 await page.route('**/api/**', async (route) => {
   const req = route.request();
+  if (req.url().includes('/api/events')) return route.continue(); // it never ends
   const { before = 0, after = 0 } = hold(req.method(), new URL(req.url()).pathname) || {};
   await sleep(before);
   const res = await route.fetch().catch(() => null);
@@ -96,6 +97,23 @@ for (let steps = 0; steps < 24; steps += 2) {
 }
 check(!unnamed, 'and is never lost, however close to its answer it is typed', `${unnamed} of 12 lost`);
 
+// The tab is hidden for a moment right after the name is typed.
+const hide = (state) => page.evaluate((s) => {
+  Object.defineProperty(document, 'visibilityState', { value: s, configurable: true });
+  document.dispatchEvent(new Event('visibilitychange'));
+}, state);
+hold = (m, p) => creates(m, p) && { after: 600 };
+await away(); // nothing selected, so the toolbar has its tools
+await sleep(300);
+await make('Board', 800, 100);
+await page.keyboard.type('Holiday');
+await page.keyboard.press('Enter');
+await hide('hidden');
+await sleep(50);
+await hide('visible');
+check(await until(async () => (await home()).some((c) => c.child?.title === 'Holiday')), 'a new board keeps its name when the tab is hidden before its answer', (await home()).map((c) => c.child?.title).join());
+hold = () => ({});
+
 // ---------- two saves of one card ----------
 const { cards } = await api('POST', '/api/boards/root/cards', {
   cards: [
@@ -152,6 +170,27 @@ await page.locator(`[data-card-id="${note.id}"]`).waitFor({ timeout: 4000 }).cat
 await sleep(500);
 check((await page.locator(`[data-card-id="${note.id}"]`).count()) === 1 && !!(await cardOf(note.id)), 'undo brings it back');
 
+// ---------- another board is opened while a save waits for its turn ----------
+const minis = (await home()).find((c) => c.child?.title === 'Minis').child.id;
+const open = async (id) => {
+  await page.evaluate((b) => (location.hash = `#/b/${b}`), id);
+  await page.waitForFunction((n) => document.querySelector('.crumb.current')?.textContent === n, id === 'root' ? 'Home' : 'Minis');
+};
+await api('PATCH', '/api/cards', { cards: [{ id: todo.id, data: { items: [{ id: 'a1', text: 'one', done: false }, { id: 'a2', text: 'two', done: false }] } }] });
+await until(async () => (await ticks()) === '00');
+hold = nth(0, patches, { before: 1200 });
+await boxes.nth(0).click();
+await boxes.nth(1).click();
+await open(minis);
+await sleep(200);
+await open('root');
+await boxes.first().waitFor();
+await sleep(200);
+check((await ticks()) === '11', 'back on a board whose saves are still on their way: it shows them', await ticks());
+await boxes.nth(0).click();
+await sleep(2000);
+check((await cardOf(todo.id)).data.items.map((i) => +i.done).join('') === '01' && (await ticks()) === '01', 'and a change made there now is the last word', await ticks());
+
 // ---------- the page is reloaded with a save still waiting for its turn ----------
 // Slowed down by the browser itself: a request held back above would end with the page.
 await page.unrouteAll({ behavior: 'wait' });
@@ -162,7 +201,15 @@ await sleep(150);
 await boxes.nth(1).click();
 await sleep(50);
 await page.reload();
-check(await until(async () => (await cardOf(todo.id)).data.items.map((i) => +i.done).join('') === '01'), 'a page that is reloaded still sends what was waiting');
+check(await until(async () => (await cardOf(todo.id)).data.items.map((i) => +i.done).join('') === '10'), 'a page that is reloaded still sends what was waiting');
+
+await boxes.first().waitFor();
+await boxes.nth(0).click(); // 00
+await sleep(150);
+await boxes.nth(1).click(); // 01
+await open(minis);
+await page.reload();
+check(await until(async () => (await cardOf(todo.id)).data.items.map((i) => +i.done).join('') === '01'), 'also when another board was opened in between');
 
 check(!errors.length, 'no page errors', errors.join(' | '));
 await browser.close();

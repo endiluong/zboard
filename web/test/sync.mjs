@@ -40,7 +40,7 @@ const card = (id, more) => ({ id, board_id: 'b', x: 0, data: {}, ...more });
   const sync = createSync();
   const made = sync.save({ ids: ['n'], made: new Map([['n', card('n')]]) }, ask('make'));
   sync.save({ ids: ['n'], patches: [{ id: 'n', child: { title: 'Name' } }] }, ask('name'));
-  const loading = sync.load(ask('load'));
+  const loading = sync.load('b', ask('load'));
   sent[1].resolve({ cards: [card('old')], arrows: [] });
   const board = await loading;
   check('a load keeps a card that is still being made, as it shows', board.cards, [card('old'), card('n', { child: { title: 'Name' } })]);
@@ -53,22 +53,22 @@ const card = (id, more) => ({ id, board_id: 'b', x: 0, data: {}, ...more });
 {
   const { sent, ask } = server();
   const sync = createSync();
-  const loading = sync.load(ask('load'));
+  const loading = sync.load('b', ask('load'));
   const saves = [
     sync.save({ ids: ['a'], patches: [{ id: 'a', x: 5 }] }, ask('move')),
     sync.save({ ids: ['n'], made: new Map([['n', card('n')]]) }, ask('make')),
     sync.save({ ids: ['z'], gone: ['z'] }, ask('delete')),
-    sync.save({ ids: ['r'], made: new Map([['r', { id: 'r', from_card: 'a', to_card: 'n' }]]) }, ask('arrow')),
+    sync.save({ ids: ['r'], made: new Map([['r', { id: 'r', board_id: 'b', from_card: 'a', to_card: 'n' }]]) }, ask('arrow')),
   ];
   sent[1].resolve({ cards: [] });
   sent[2].resolve({ cards: [card('n', { child: { id: 'inner' } })] });
   sent[3].resolve({});
-  sent[4].resolve({ arrow: { id: 'r', from_card: 'a', to_card: 'n', color: 'red' } });
+  sent[4].resolve({ arrow: { id: 'r', board_id: 'b', from_card: 'a', to_card: 'n', color: 'red' } });
   await Promise.all(saves);
   sent[0].resolve({ cards: [card('a'), card('z')], arrows: [] }); // read before all of them
   const board = await loading;
   check('a load that was asked before a save ended still has it', board.cards, [card('a', { x: 5 }), card('n', { child: { id: 'inner' } })]);
-  check('arrows too', board.arrows, [{ id: 'r', from_card: 'a', to_card: 'n', color: 'red' }]);
+  check('arrows too', board.arrows, [{ id: 'r', board_id: 'b', from_card: 'a', to_card: 'n', color: 'red' }]);
   check('after it the server has the word again', sync.shown(card('a')), card('a'));
 }
 {
@@ -83,6 +83,38 @@ const card = (id, more) => ({ id, board_id: 'b', x: 0, data: {}, ...more });
   sent[0].resolve({});
   await gone;
   check('undo of a delete shows it', sync.shown(card('a')), card('a'));
+}
+{
+  const { sent, ask, names } = server();
+  const sync = createSync();
+  sync.save({ ids: ['n'], made: new Map([['n', card('n')]]) }, ask('make'));
+  let known = false;
+  sync.save({ ids: ['n'], patches: [{ id: 'n', child: { title: 'Name' } }] }, () => (known ? ask('name')() : null));
+  sync.flush();
+  await tick();
+  check("a save that can't be made yet is not lost when the page closes and stays after all", names(), 'make');
+  known = true;
+  sent[0].resolve({ cards: [card('n')] });
+  await tick();
+  check('it goes in its turn', names(), 'make name');
+}
+{
+  const { sent, ask } = server();
+  const sync = createSync();
+  check('nothing on its way: nothing to wait for', sync.ended(), null);
+  sync.save({ ids: ['a', 'm'], patches: [{ id: 'a', x: 7 }, { id: 'm', board_id: 'other' }] }, ask('move')).catch(() => {});
+  sync.save({ ids: ['n'], made: new Map([['n', card('n')]]) }, ask('make'));
+  const cards = (id, ...had) => sync.over({ cards: had, arrows: [] }, id).cards.map((c) => `${c.id}${c.x}`).join();
+  check('a board that is opened again shows what is being saved, without the card that moves away', cards('b', card('a'), card('m')), 'a7,n0');
+  check('and another board has none of its new cards', cards('other', card('z', { board_id: 'other' })), 'z0');
+  let over = false;
+  sync.ended().then(() => (over = true));
+  sent[0].reject(new Error('no'));
+  await tick();
+  check('waiting for the saves takes them all', over, false);
+  sent[1].resolve({ cards: [] });
+  await tick();
+  check('whether they worked or not', over, true);
 }
 check('a change merges the data and the board inside', patched({ id: 'a', data: { t: 1 }, child: { id: 'i', title: 'x' } }, { x: 2, child: { title: 'y' } }), { id: 'a', data: { t: 1 }, child: { id: 'i', title: 'y' }, x: 2 });
 console.log(`FAILS=${fails}`);

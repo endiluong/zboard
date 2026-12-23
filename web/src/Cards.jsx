@@ -825,7 +825,7 @@ function pictureHeight({ data: d }, w, file) {
 //   bare                   drawn without a card's background and colour strip
 //   outline                its own look when selected (styles.css, .sel-<outline>)
 // A new kind also needs the server (CARD_TYPES in server/src/db.js), land.js (how tall it lands on another
-// board), FarSnapshot.jsx (its picture far out), and the tools and menus in Board.jsx.
+// board), FarSnapshot.jsx (its picture far out), tools.js, boardMenu.js and parts/Toolbar.jsx.
 const plainText = ({ data: d }) => d?.caption || d?.title || '';
 const COMMON = { height: () => HEAD, text: plainText, chips: true, chipsMax: 360, chipsPad: () => 24 };
 const TYPES = {

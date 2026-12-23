@@ -2,6 +2,7 @@ import type { Board } from '@scope/board-core';
 import { followPointers, pointerInput } from './events.ts';
 import { drawDrag } from './fast-path/drag.ts';
 import { drawResize } from './fast-path/resize.ts';
+import { CONTROLS } from './host.ts';
 import type { ElementNodes } from './measure/nodes.ts';
 
 /**
@@ -16,7 +17,10 @@ export function connectPage(board: Board, canvas: HTMLElement, nodes: ElementNod
   };
   // The browser makes these from the mouse, so they say nothing of a pointer.
   const doubleClick = (e: MouseEvent) => board.doubleClick({ ...pointerInput(e as PointerEvent), pointerType: 'mouse', pointerId: -1 });
-  const noMenu = (e: Event) => e.preventDefault(); // the right button moves the board; `menu` says when it is a click
+  // The right button moves the board, and `menu` says when it is a click. A text field or a link keeps the browser's.
+  const noMenu = (e: Event) => {
+    if (!(e.target instanceof Element && e.target.closest(CONTROLS))) e.preventDefault();
+  };
   canvas.addEventListener('pointerdown', down);
   canvas.addEventListener('dblclick', doubleClick);
   canvas.addEventListener('contextmenu', noMenu);

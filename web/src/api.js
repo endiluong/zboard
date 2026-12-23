@@ -20,20 +20,25 @@ export function onLeave(fn) {
     if (e.type === 'beforeunload') setTimeout(() => (leaving = false), 3000);
     fn();
   };
-  const back = () => (leaving = false);
-  const hidden = () => document.visibilityState === 'hidden' && fn();
-  const heard = [
-    [window, 'beforeunload', go],
-    [window, 'pagehide', go],
-    [window, 'pageshow', back],
-    [document, 'visibilitychange', hidden],
-  ];
-  for (const [on, type, f] of heard) on.addEventListener(type, f);
-  return () => heard.forEach(([on, type, f]) => on.removeEventListener(type, f));
+  window.addEventListener('beforeunload', go);
+  window.addEventListener('pagehide', go);
+  window.addEventListener('pageshow', () => (leaving = false));
+}
+
+// What the browser finishes although the page goes away. It takes 64 KB of it at a time, all requests together.
+const KEEP_MAX = 60_000;
+let keeping = 0;
+function keep(opts) {
+  const size = new TextEncoder().encode(opts.body).length;
+  if (keeping + size > KEEP_MAX) return () => {};
+  opts.keepalive = true;
+  keeping += size;
+  return () => (keeping -= size);
 }
 
 export async function api(method, url, body, type) {
   const opts = { method, headers: { 'X-Client-Id': clientId }, credentials: 'same-origin' };
+  let kept;
   if (body instanceof FormData) opts.body = body;
   else if (body instanceof ArrayBuffer) {
     opts.headers['Content-Type'] = type || 'application/octet-stream';
@@ -41,14 +46,16 @@ export async function api(method, url, body, type) {
   } else if (body !== undefined) {
     opts.headers['Content-Type'] = 'application/json';
     opts.body = JSON.stringify(body);
-    // The page is going away (sync.js, flush): the browser finishes this one all the same. It takes at most 64 KB so.
-    if ((leaving || document.visibilityState === 'hidden') && opts.body.length < 20_000) opts.keepalive = true;
+    // The page is going away (sync.js, flush), or may be soon: a phone ends a hidden page without a word.
+    if (leaving || document.visibilityState === 'hidden') kept = keep(opts);
   }
   let res;
   try {
     res = await fetch(url, opts);
   } catch {
     throw new Error("Can't reach the ZBoard server");
+  } finally {
+    kept?.();
   }
   let data = null;
   try {
