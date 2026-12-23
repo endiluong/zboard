@@ -1747,6 +1747,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       else if (hit.id) openOrEdit(hit.id, how === 'double-click' ? target : null); // a double tap on a board's name opens it
     },
   });
+  useEffect(() => () => engine.destroy(), [engine]); // after the input has ended what it held
 
   // ---------- keyboard, paste, drop ----------
   const clipEventAt = useRef(0);

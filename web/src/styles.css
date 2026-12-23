@@ -3311,7 +3311,7 @@ kbd {
   visibility: hidden;
 }
 /* What is in them would still be drawn, see-through, on every step of a pan. */
-.world.snap .card[data-painted]:not(.live, .card-column) > * {
+.world.snap .card[data-painted]:not(.live, .live .card, .card-column) > * {
   visibility: hidden;
 }
 
