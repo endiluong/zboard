@@ -1,11 +1,11 @@
 // Where cards land on a board that isn't open: in free space below everything on it, as they were
 // arranged before. Nobody drew that board here, so how tall its cards are is worked out from their
 // data and rounded up: a gap that is a bit too big is fine, a covered card is not.
-import { youtubeId } from './Cards.jsx';
+import { widthOf, youtubeId } from './Cards.jsx';
 import { labelTag } from './Labels.jsx';
 import { isPdf } from './pdf.js';
 import { isVideo } from './video.js';
-import { DEFAULT_W, escapeHtml, sanitize } from './util.js';
+import { escapeHtml, sanitize } from './util.js';
 
 const START = 40; // top-left corner of the first cards on an empty board
 const BELOW = 60; // space between the lowest card and what lands under it
@@ -66,7 +66,6 @@ function heights(list, files) {
   return out;
 }
 
-const widthOf = (c) => c.w || DEFAULT_W[c.type] || 240;
 const hits = (a, b) => a.x < b.x + b.w + GAP && b.x < a.x + a.w + GAP && a.y < b.y + b.h + GAP && b.y < a.y + a.h + GAP;
 
 // The lowest edge of what is on a board, and its left edge. null on an empty board.

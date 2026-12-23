@@ -3,7 +3,7 @@ import { act, createElement as h, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, test } from 'vitest';
 import { createBoard, type BoardElement } from '@scope/board-core';
-import { BoardProvider, Canvas, useBoard, useBoardApi, useBoardEvent } from '@scope/board-react';
+import { BoardProvider, Canvas, defineElementTypes, useBoard, useBoardApi, useBoardEvent } from '@scope/board-react';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const el = (id: string): BoardElement => ({ id, type: 'note', x: 0, y: 0, w: 240, h: null, z: 0, parent: null, order: null });
@@ -95,4 +95,21 @@ test('Canvas shows the view, keeps what is above the board out of the world, and
 test('Canvas without a grid has no dots', () => {
   const { box } = show(h(Canvas, { board: make(), grid: 0, classNames: { dots: 'd' } }));
   expect(box.querySelector('.d')).toBeNull();
+});
+
+test('element types: an app adds its own, and a kind nobody knows still gets drawn', () => {
+  const kind = (text: string, width = 200) => ({ Body: () => text, width, bare: false });
+  const theirs = { note: kind('note'), link: kind('link', 260) };
+  const types = defineElementTypes({ ...theirs, note: { ...theirs.note, bare: true }, map: kind('map', 400) }, kind('?'));
+  const drawn = (type: string) => show(h(types.get(type).Body)).box.textContent;
+  expect(['note', 'link', 'map', 'from-the-future', 'constructor'].map(drawn)).toEqual(['note', 'link', 'map', '?', '?']);
+  expect([types.get('map').width, types.get(undefined).width, types.get('note').bare]).toEqual([400, 200, true]);
+  expect([types.names, types.has('map'), types.has('constructor')]).toEqual([['note', 'link', 'map'], true, false]);
+});
+
+test('element types: one without a Body or a width is refused by name', () => {
+  const ok = { Body: () => null, width: 1 };
+  expect(() => defineElementTypes({ note: { ...ok, width: NaN } }, ok)).toThrow('"note" needs a width');
+  expect(() => defineElementTypes({ note: { width: 1 } as typeof ok }, ok)).toThrow('"note" has no Body');
+  expect(() => defineElementTypes({}, { ...ok, width: 0 })).toThrow('"unknown"');
 });

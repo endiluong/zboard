@@ -5,7 +5,7 @@ import { Canvas, useBoard, useBoardEvent } from '@scope/board-react';
 import { api, openEvents, uploadFile, uploadFiles, uploadLimit } from './api.js';
 import { PIECE, cancelUpload, getJobs, onFinished, repickUpload, resumeUploads, retryUpload, startUpload, subscribe } from './uploads.js';
 import { bootDone } from './boot.js';
-import { CardView, SelectionFrame, shownWidth, youtubeId } from './Cards.jsx';
+import { CardView, SelectionFrame, cardTypes, shownWidth, widthOf, youtubeId } from './Cards.jsx';
 import ImageViewer from './ImageViewer.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import MoveTo from './MoveTo.jsx';
@@ -43,7 +43,7 @@ const PdfReader = lazy(() => import('./PdfReader.jsx'));
 const TextReader = lazy(() => import('./TextReader.jsx'));
 // Files that open in a reader (full screen, or inside their card) rather than downloading.
 const readable = (f) => (isPdf(f) && PDF_SUPPORTED) || isText(f);
-import { COLORS, DEFAULT_W, byId, cardFileId, clamp, htmlText, isImageFile, isUrl, isWebLink, sortBetween, textToHtml, uid } from './util.js';
+import { COLORS, byId, cardFileId, clamp, htmlText, isImageFile, isUrl, sortBetween, textToHtml, uid } from './util.js';
 
 const EMPTY = new Set();
 const GRID = 24; // the dotted background's gap, in world px
@@ -62,7 +62,7 @@ const cardIdAt = (el) => el?.closest?.('[data-handle-for]')?.dataset.handleFor ?
 const elements = new WeakMap();
 function elementOf(c) {
   let el = elements.get(c);
-  if (!el) elements.set(c, (el = { id: c.id, type: c.type, x: c.x, y: c.y, w: c.w || DEFAULT_W[c.type], h: null, z: c.z ?? 0, parent: c.column_id ?? null, order: c.sort ?? null, created_at: c.created_at }));
+  if (!el) elements.set(c, (el = { id: c.id, type: c.type, x: c.x, y: c.y, w: widthOf(c), h: null, z: c.z ?? 0, parent: c.column_id ?? null, order: c.sort ?? null, created_at: c.created_at }));
   return el;
 }
 
@@ -406,7 +406,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     setRectsVersion((v) => v + 1);
   }, []);
   // Measured rectangle, or a guess for a card that was never on screen.
-  const rectOf = (c) => rects.current.get(c.id) || { x: c.x, y: c.y, w: c.w || DEFAULT_W[c.type], h: 200 };
+  const rectOf = (c) => rects.current.get(c.id) || { x: c.x, y: c.y, w: widthOf(c), h: 200 };
   const resized = useRef(new Set()); // nodes waiting for the next frame
   const measureSoon = useCallback(
     (nodes) => {
@@ -472,7 +472,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         return [];
       }
       let z = topZ() + 1;
-      const full = list.map((c) => ({ id: uid(), w: DEFAULT_W[c.type], data: {}, ...c, z: c.column_id ? 0 : z++ }));
+      const full = list.map((c) => ({ id: uid(), w: cardTypes.get(c.type).width, data: {}, ...c, z: c.column_id ? 0 : z++ }));
       zHigh.current = z - 1;
       setCards((p) => {
         const n = { ...p };
@@ -671,7 +671,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       }
       await creating.current.get(id);
       // Videos get room to play.
-      const wide = youtubeId(url) && (S.current.cards[id]?.w ?? DEFAULT_W.link) <= DEFAULT_W.link && !S.current.cards[id]?.column_id;
+      const wide = youtubeId(url) && (S.current.cards[id]?.w ?? cardTypes.get('link').width) <= cardTypes.get('link').width && !S.current.cards[id]?.column_id;
       patchCards([{ id, data, ...(wide ? { w: 400 } : {}) }]);
     },
     [patchCards, notify]
@@ -939,7 +939,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         return; // cancelled
       }
       const near = Object.values(S.current.cards).filter((k) => k.type === 'color' && Math.abs(k.y - c.y) < 400 && k.x > c.x).length;
-      const [made] = await createCards([{ type: 'color', x: c.x + (c.w || DEFAULT_W.image) + 24, y: c.y + near * 190, data: { hex } }]);
+      const [made] = await createCards([{ type: 'color', x: c.x + widthOf(c) + 24, y: c.y + near * 190, data: { hex } }]);
       if (made) setSel(new Set([made.id]));
     },
     [createCards, notify]
@@ -977,9 +977,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       // A picture cover needs room: a board card still at its small default size grows to a picture
       // card's width (undo puts it back).
       const card = S.current.cards[cardId];
-      const w = card.w || DEFAULT_W.board;
-      const grow = cover?.kind === 'image' && before?.kind !== 'image' && !card.column_id && w <= DEFAULT_W.board;
-      if (grow) patchCards([{ id: cardId, w: DEFAULT_W.image }]);
+      const w = widthOf(card);
+      const grow = cover?.kind === 'image' && before?.kind !== 'image' && !card.column_id && w <= cardTypes.get('board').width;
+      if (grow) patchCards([{ id: cardId, w: cardTypes.get('image').width }]);
       if (record)
         pushUndo(() => {
           setCover(cardId, before, { record: false });
@@ -1077,7 +1077,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     setEditing(null);
     if (!c) return canAdd() && setDrawing({ cardId: null, strokes: [] });
     if (!owns(c)) return;
-    const k = (c.w || DEFAULT_W.drawing) / (c.data.vw || 1);
+    const k = widthOf(c) / (c.data.vw || 1);
     setDrawing({ cardId: c.id, strokes: mapStrokes(c.data.strokes || [], k, c.x, c.y) });
   }, []);
 
@@ -1109,24 +1109,26 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const closeReader = useCallback(() => setReader(null), []);
   const openCard = useCallback((c) => {
     if (!c) return;
-    if (c.type === 'drawing') return openDrawing(c);
-    if (c.type === 'board' && c.data.boardId) {
-      // The top bar names the new board right away (from its card), not when its contents arrive.
-      const board = { id: c.data.boardId, title: c.child?.title || 'Untitled' };
-      if (info.current) onInfo({ board, breadcrumbs: [...info.current.breadcrumbs, board] });
-      location.hash = `#/b/${c.data.boardId}`;
-    } else if (c.type === 'link' && isWebLink(c.data.url)) window.open(c.data.url, '_blank', 'noopener');
-    else if (c.type === 'image' && c.data.fileId) setLightbox(c.data.fileId);
-    else if (c.type === 'file' && c.data.fileId) {
-      const f = S.current.files[c.data.fileId];
-      // A browser that can't run pdf.js gets the PDF in its own viewer, in a new window (over the app
-      // with a Done button when ZBoard runs from the home screen). The reader is never mounted then,
-      // so nothing flashes first.
-      if (readable(f)) return setReader({ fileId: c.data.fileId });
-      if (isPdf(f)) return void window.open(fileUrl(c.data.fileId), '_blank', 'noopener');
-      if (isVideo(f)) return playFull(c.id);
-      downloadFile(f || { id: c.data.fileId });
-    }
+    cardTypes.get(c.type).open?.(c, {
+      openDrawing,
+      showPicture: setLightbox,
+      openBoard({ data, child }) {
+        // The top bar names the new board right away (from its card), not when its contents arrive.
+        const board = { id: data.boardId, title: child?.title || 'Untitled' };
+        if (info.current) onInfo({ board, breadcrumbs: [...info.current.breadcrumbs, board] });
+        location.hash = `#/b/${data.boardId}`;
+      },
+      openFile({ id, data: { fileId } }) {
+        const f = S.current.files[fileId];
+        // A browser that can't run pdf.js gets the PDF in its own viewer, in a new window (over the app
+        // with a Done button when ZBoard runs from the home screen). The reader is never mounted then,
+        // so nothing flashes first.
+        if (readable(f)) return setReader({ fileId });
+        if (isPdf(f)) return void window.open(fileUrl(fileId), '_blank', 'noopener');
+        if (isVideo(f)) return playFull(id);
+        downloadFile(f || { id: fileId });
+      },
+    });
   }, [openDrawing, onInfo]);
 
   const startEdit = useCallback((id) => {
@@ -1207,7 +1209,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const cs = S.current.cards;
     const items = [...S.current.sel]
       .filter((id) => cs[id] && !cs[id].column_id)
-      .map((id) => ({ id, r: rects.current.get(id) || { x: cs[id].x, y: cs[id].y, w: cs[id].w || DEFAULT_W[cs[id].type], h: 200 } }));
+      .map((id) => ({ id, r: rects.current.get(id) || { x: cs[id].x, y: cs[id].y, w: widthOf(cs[id]), h: 200 } }));
     if (items.length < 2) return;
     const GAP = 24;
     items.sort((a, b) => a.r.y + a.r.h / 2 - (b.r.y + b.r.h / 2));
@@ -1317,7 +1319,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         const crop = c.data.crop || { w: 1, h: 1 };
         const fw = f?.width ? (rot % 180 ? f.height : f.width) * crop.w : null;
         const fh = f?.height ? (rot % 180 ? f.width : f.height) * crop.h : null;
-        const w = c.w || DEFAULT_W.image;
+        const w = widthOf(c);
         const r = rects.current.get(c.id);
         const aspect = fw && fh ? fw / fh : r?.h ? w / r.h : 1;
         return { c, w, aspect };
@@ -1325,8 +1327,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     if (imgs.length < 2) return;
     const areas = imgs.map((it) => (it.w * it.w) / it.aspect).sort((a, b) => a - b);
     const area = clamp(areas[Math.floor(areas.length / 2)], 160 * 160, 480 * 480);
-    const patches = imgs.map((it) => ({ id: it.c.id, w: Math.round(clamp(Math.sqrt(area * it.aspect), 120, 720)) })).filter((p) => p.w !== (cs[p.id].w || DEFAULT_W.image));
-    const before = patches.map((p) => ({ id: p.id, w: cs[p.id].w || DEFAULT_W.image }));
+    const patches = imgs.map((it) => ({ id: it.c.id, w: Math.round(clamp(Math.sqrt(area * it.aspect), 120, 720)) })).filter((p) => p.w !== widthOf(cs[p.id]));
+    const before = patches.map((p) => ({ id: p.id, w: widthOf(cs[p.id]) }));
     patchCards(patches, () => patchCards(before));
     notify(`Resized ${patches.length} image${patches.length === 1 ? '' : 's'} to an even size`);
   }, [patchCards, notify]);
@@ -1354,7 +1356,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           const r = rectOf(c);
           const out = !!(b.column_id && cs[b.column_id]);
           const at = c.column_id ? r : c; // a card in a column has no place of its own
-          return { card: c, x: at.x, y: at.y, w: out ? (widths?.get(c.id)?.w ?? c.w) || DEFAULT_W[c.type] : r.w, h: r.h, out };
+          return { card: c, x: at.x, y: at.y, w: out ? (widths?.get(c.id)?.w ?? c.w) || cardTypes.get(c.type).width : r.w, h: r.h, out };
         });
       if (!items.length) return;
       const ids = new Set(items.map((it) => it.card.id));
@@ -1416,14 +1418,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         return null;
       }
       const cards = [...ids].map((id) => cs[id]);
-      const plain = (c) => {
-        const d = c.data || {};
-        if (c.type === 'note') return htmlText(d.html);
-        if (c.type === 'todo') return [d.title, ...(d.items || []).map((i) => `${i.done ? '[x]' : '[ ]'} ${i.text}`)].filter(Boolean).join('\n');
-        if (c.type === 'link') return d.url || '';
-        if (c.type === 'board') return c.child?.title || '';
-        return d.caption || d.title || '';
-      };
+      const plain = (c) => cardTypes.get(c.type).text(c);
       const clip = {
         zboard: 1,
         cut,
@@ -1713,9 +1708,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const openOrEdit = (id, target) => {
     const c = S.current.cards[id];
     if (!c || S.current.editing === c.id) return;
+    const { open, opens } = cardTypes.get(c.type);
     if (c.type === 'board' && owns(c) && target?.closest('.board-title')) startEdit(c.id); // double-click the name to rename
-    else if (c.type === 'board' || c.type === 'image' || c.type === 'file' || c.type === 'drawing') openCard(c);
-    else if (c.type === 'link' && c.data.url) openCard(c);
+    else if (open && opens?.(c) !== false) openCard(c);
     else startEdit(c.id);
   };
   const labelArrow = (id) => {
@@ -1733,7 +1728,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     raise: (z) => (zHigh.current = Math.max(zHigh.current, z)), // new cards go above what was dragged
     searchTag: (tag) => window.dispatchEvent(new CustomEvent('zb:search', { detail: { tag } })),
     create(kind, how, at, column) {
-      if (how === 'click') return addTool(kind, { x: Math.round(at.x - DEFAULT_W[kind] / 2), y: Math.round(at.y - 60) });
+      if (how === 'click') return addTool(kind, { x: Math.round(at.x - cardTypes.get(kind).width / 2), y: Math.round(at.y - 60) });
       const place = { x: Math.round(at.x - 20), y: Math.round(at.y - 20) };
       addTool(kind, column ? { ...place, column_id: column.columnId, sort: sortBetween(column.before, column.after) } : place);
     },
@@ -2274,7 +2269,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           {TOOLS.filter((t) => t.extra).map((t) =>
             row(t.label, t.icon, () => {
               const c = centerWorld();
-              addTool(t.kind, { x: Math.round(c.x - DEFAULT_W[t.kind] / 2), y: Math.round(c.y - 60) });
+              addTool(t.kind, { x: Math.round(c.x - cardTypes.get(t.kind).width / 2), y: Math.round(c.y - 60) });
             })
           )}
         </div>

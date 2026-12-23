@@ -1,5 +1,6 @@
 import { Fragment, Suspense, lazy, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { DEFAULT_W, cardFileId, hostOf, isWebLink, sanitize, uid } from './util.js';
+import { defineElementTypes } from '@scope/board-react';
+import { cardFileId, hostOf, htmlText, isWebLink, sanitize, uid } from './util.js';
 import { canAdd, owns } from './role.js';
 import { Icon } from './icons.jsx';
 import { CoverTile } from './Cover.jsx';
@@ -789,7 +790,79 @@ function ColorBody({ card, editing, actions }) {
   );
 }
 
-const BODIES = { note: NoteBody, todo: TodoBody, image: ImageBody, file: FileBody, link: LinkBody, board: BoardBody, drawing: DrawingBody, color: ColorBody };
+// A kind of card made by a newer ZBoard than this one (a phone still running an old copy).
+function UnknownBody() {
+  return (
+    <div className="card-unknown">
+      <Icon name="refresh" size={22} />
+      <span>Reload ZBoard to see this card</span>
+    </div>
+  );
+}
+
+// How tall a card is that isn't drawn: a guess from what is in it (cardIndex.js). Better too tall than too short.
+const HEAD = 80; // about what a card has around its text
+const linesOf = (text, w) => Math.ceil(String(text || '').length / Math.max(1, (w - 28) / 9));
+function noteHeight({ data: d }, w) {
+  let h = HEAD;
+  // Each paragraph, list item or break ends its line; a line break in the text can too.
+  for (const part of String(d?.html || '').split(/<\/(?:p|div|li|h\d|pre|blockquote)>|<br[^>]*>|\n/i)) h += 34 * Math.max(1, linesOf(part.replace(/<[^>]*>/g, ''), w));
+  return h;
+}
+const todoHeight = ({ data: d }, w) => (d?.items || []).reduce((h, i) => h + 8 + 24 * Math.max(1, linesOf(i.text, w) * 1.3), HEAD);
+function pictureHeight({ data: d }, w, file) {
+  const tall = file?.width && file?.height ? (d?.rotate % 180 ? file.width / file.height : file.height / file.width) : 1.5;
+  return HEAD + w * tall * (d?.crop ? d.crop.h / d.crop.w : 1) + 24 * linesOf(d?.caption, w);
+}
+
+// The kinds of cards. A new kind is one entry here: what the engine needs (Body, width) and, where it isn't
+// like most cards,
+//   height(card, w, file)  the guess above
+//   open(card, app)        what opening it does; `app` is Board.jsx's side of it
+//   opens(card)            false: a double click edits it, though it has an `open`
+//   text(card)             what copying it puts on the system clipboard
+//   chips                  false: its Body shows the labels itself, or it has none
+//   chipsMax, chipsPad     the widest it grows for its label chips, and the space left and right of them
+//   bare                   drawn without a card's background and colour strip
+//   outline                its own look when selected (styles.css, .sel-<outline>)
+const plainText = ({ data: d }) => d?.caption || d?.title || '';
+const COMMON = { height: () => HEAD, text: plainText, chips: true, chipsMax: 360, chipsPad: () => 24 };
+const TYPES = {
+  note: { Body: NoteBody, width: 240, height: noteHeight, text: (c) => htmlText(c.data?.html) },
+  todo: {
+    Body: TodoBody,
+    width: 240,
+    height: todoHeight,
+    text: ({ data: d }) => [d?.title, ...(d?.items || []).map((i) => `${i.done ? '[x]' : '[ ]'} ${i.text}`)].filter(Boolean).join('\n'),
+  },
+  // A picture or file card never grows for its chips: its picture would grow with it and cover its neighbours.
+  image: { Body: ImageBody, width: 240, height: pictureHeight, open: (c, app) => c.data.fileId && app.showPicture(c.data.fileId), chips: false, chipsMax: 0 },
+  file: { Body: FileBody, width: 220, height: pictureHeight, open: (c, app) => c.data.fileId && app.openFile(c), chips: false, chipsMax: 0 },
+  link: {
+    Body: LinkBody,
+    width: 260,
+    height: (c, w) => HEAD + w + 80, // its picture, title and text
+    open: (c) => isWebLink(c.data.url) && window.open(c.data.url, '_blank', 'noopener'),
+    opens: (c) => !!c.data.url,
+    text: (c) => c.data?.url || '',
+  },
+  // A plain board's and a drawing's chips run edge to edge, others sit 10-12 px in (styles.css, .card-labels).
+  board: {
+    Body: BoardBody,
+    width: 140,
+    open: (c, app) => c.data.boardId && app.openBoard(c),
+    text: (c) => c.child?.title || '',
+    chipsMax: 320,
+    chipsPad: (c) => (c.child?.cover?.kind === 'image' ? 24 : 0),
+    bare: true,
+    outline: 'board',
+  },
+  drawing: { Body: DrawingBody, width: 240, height: ({ data: d }, w) => (w * (d?.vh || 1)) / (d?.vw || 1), open: (c, app) => app.openDrawing(c), chipsPad: () => 0, outline: 'drawing' },
+  color: { Body: ColorBody, width: 200 },
+  column: { Body: ColumnBody, width: 280, chips: false }, // guessed without the cards in it
+};
+export const cardTypes = defineElementTypes(Object.fromEntries(Object.entries(TYPES).map(([name, type]) => [name, { ...COMMON, ...type }])), { ...COMMON, Body: UnknownBody, width: 240 });
+export const widthOf = (card) => card.w || cardTypes.get(card.type).width;
 
 export const CardView = memo(function CardView(props) {
   const { card, inColumn, selected, editing, dragging, live, cut, hidden } = props;
@@ -801,12 +874,14 @@ export const CardView = memo(function CardView(props) {
     if (mounted.current) setLowRes(props.lowRes);
     mounted.current = true;
   }, [props.lowRes, props.settledS]);
-  const bg = isHex(card.color) && card.type !== 'board' ? { background: card.color, color: inkFor(card.color) === '#ffffff' ? '#f5f5f4' : undefined } : null;
+  const type = cardTypes.get(card.type);
+  const { Body } = type;
+  const bg = isHex(card.color) && !type.bare ? { background: card.color, color: inkFor(card.color) === '#ffffff' ? '#f5f5f4' : undefined } : null;
   // Selecting never changes the stack: a card under another stays under it (its frame and handles are
   // drawn above everything by SelectionFrame). Only a card being typed in comes forward while it lasts.
   // A card with many labels shows wider (up to LABEL_MAX) so its chips take at most two rows. Only the
   // shown width changes: card.w is kept, so the card shrinks back when labels are taken off.
-  const w = card.w || DEFAULT_W[card.type];
+  const w = widthOf(card);
   const labels = card.data?.labels;
   const labelFit = useMemo(() => (inColumn ? null : labelFitOf(card, w)), [labels, w, inColumn, card.type, card.child?.cover?.kind]); // eslint-disable-line react-hooks/exhaustive-deps
   const style = inColumn ? bg || undefined : { left: card.x, top: card.y, width: labelFit?.w ?? w, zIndex: editing ? 1e6 + (card.z || 0) : card.z, ...bg };
@@ -814,31 +889,19 @@ export const CardView = memo(function CardView(props) {
   const cls = ['card', `card-${card.type}`, cutout && 'cutout', selected && 'selected', editing && 'editing', dragging && 'dragging', live && 'live', cut && 'cut', hidden && (card.type === 'image' ? 'ink-hide' : 'ink-editing'), card.color && !isHex(card.color) && `c-${card.color}`, isHex(card.color) && 'has-bg', inColumn && 'in-column']
     .filter(Boolean)
     .join(' ');
-  const Body = card.type === 'column' ? ColumnBody : BODIES[card.type];
   return (
     <div className={cls} style={style} data-card-id={card.id} data-drop-board={card.type === 'board' ? card.data.boardId : undefined}>
-      {card.data?.strip && card.type !== 'board' && <div className="card-strip" style={{ background: card.data.strip }} />}
-      {Body ? (
-        <Body {...props} lowRes={lowRes} labelFit={labelFit} />
-      ) : (
-        // A kind of card made by a newer ZBoard than this one (a phone still running an old copy).
-        <div className="card-unknown">
-          <Icon name="refresh" size={22} />
-          <span>Reload ZBoard to see this card</span>
-        </div>
-      )}
-      {card.type !== 'image' && card.type !== 'file' && card.type !== 'column' && <LabelChips labels={card.data.labels} fit={labelFit} />}
+      {card.data?.strip && !type.bare && <div className="card-strip" style={{ background: card.data.strip }} />}
+      <Body {...props} lowRes={lowRes} labelFit={labelFit} />
+      {type.chips && <LabelChips labels={card.data.labels} fit={labelFit} />}
     </div>
   );
 });
 
-// The widest a card grows for its label chips (a picture or file card never grows: its picture would grow
-// with it and cover its neighbours), and the space left and right of the chips (styles.css, .card-labels):
-// a plain board's and a drawing's chips run edge to edge, others sit 10-12 px in.
-const LABEL_MAX = { board: 320, image: 0, file: 0 };
-const labelPad = (card) => (card.type === 'drawing' || (card.type === 'board' && card.child?.cover?.kind !== 'image') ? 0 : 24);
-
-const labelFitOf = (card, w) => (card.type === 'column' ? null : fitLabels(card.data?.labels, w, Math.max(w, LABEL_MAX[card.type] ?? 360), labelPad(card)));
+function labelFitOf(card, w) {
+  const { chipsMax, chipsPad } = cardTypes.get(card.type);
+  return card.type === 'column' ? null : fitLabels(card.data?.labels, w, Math.max(w, chipsMax), chipsPad(card));
+}
 // How wide a card of width w shows on the board.
 export const shownWidth = (card, w) => labelFitOf(card, w)?.w ?? w;
 
@@ -850,7 +913,7 @@ const isCutout = (card, file) => card.type === 'image' && file?.alpha === 1;
 // selected look of a card on the board (styles.css, .sel-frame); a card in a column has none and keeps
 // .card.in-column.selected. Boards, drawings and cut-outs get their own outline.
 export function SelectionFrame({ card, file, rect, settledS, lift }) {
-  const kind = isCutout(card, file) ? 'cutout' : card.type === 'board' || card.type === 'drawing' ? card.type : null;
+  const kind = isCutout(card, file) ? 'cutout' : cardTypes.get(card.type).outline;
   return (
     <div className={kind ? `sel-frame sel-${kind}` : 'sel-frame'} data-handle-for={card.id} data-lift={lift} style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }}>
       {/* Touch screens: an Arrow button above the card (finger-sized, keeps the corners clear) and a
