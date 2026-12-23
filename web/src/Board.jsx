@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { bornOrder, boundsOf, createBoard, edgePoint, intersects, packTight, stackOrder } from '@scope/board-core';
 import { boxIn, drawResize } from '@scope/board-dom';
 import { BoardProvider, Canvas, FIRST_SIZE, Host, Slot, useBoard, useBoardEvent } from '@scope/board-react';
-import { api, openEvents, uploadFile, uploadFiles, uploadLimit } from './api.js';
+import { api, onLeave, openEvents, uploadFile, uploadFiles, uploadLimit } from './api.js';
 import { PIECE, cancelUpload, getJobs, onFinished, repickUpload, resumeUploads, retryUpload, startUpload, subscribe } from './uploads.js';
 import { bootDone } from './boot.js';
 import { CardView, SelectionFrame, cardTypes, shownWidth, widthOf, youtubeId } from './Cards.jsx';
@@ -227,15 +227,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     }
   }, [boardId, onInfo, notify, sync]);
 
-  useEffect(() => {
-    const hidden = () => document.visibilityState === 'hidden' && sync.flush();
-    window.addEventListener('pagehide', sync.flush);
-    document.addEventListener('visibilitychange', hidden);
-    return () => {
-      window.removeEventListener('pagehide', sync.flush);
-      document.removeEventListener('visibilitychange', hidden);
-    };
-  }, [sync]);
+  useEffect(() => onLeave(sync.flush), [sync]);
 
   useEffect(() => {
     load();

@@ -10,10 +10,27 @@ export const setUnauthorizedHandler = (fn) => {
   onUnauthorized = fn;
 };
 
-// pagehide comes before the page counts as hidden.
+// Before the page goes away it calls fn, so that what still waits can be sent. beforeunload is the one that counts:
+// at pagehide the page is already being taken down, and now and then a request made there never leaves. But iPhones
+// don't have it, and it also comes before a download, when the page stays.
 let leaving = false;
-window.addEventListener('pagehide', () => (leaving = true));
-window.addEventListener('pageshow', () => (leaving = false));
+export function onLeave(fn) {
+  const go = (e) => {
+    leaving = true;
+    if (e.type === 'beforeunload') setTimeout(() => (leaving = false), 3000);
+    fn();
+  };
+  const back = () => (leaving = false);
+  const hidden = () => document.visibilityState === 'hidden' && fn();
+  const heard = [
+    [window, 'beforeunload', go],
+    [window, 'pagehide', go],
+    [window, 'pageshow', back],
+    [document, 'visibilitychange', hidden],
+  ];
+  for (const [on, type, f] of heard) on.addEventListener(type, f);
+  return () => heard.forEach(([on, type, f]) => on.removeEventListener(type, f));
+}
 
 export async function api(method, url, body, type) {
   const opts = { method, headers: { 'X-Client-Id': clientId }, credentials: 'same-origin' };
