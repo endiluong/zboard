@@ -16,10 +16,12 @@ page.on('pageerror', (e) => errors.push(e.message));
 // Holds requests back: `hold(method, path)` answers how long to wait before one is sent, and before its answer
 // is handed over.
 let hold = () => ({});
+let letGo;
 await page.route('**/api/**', async (route) => {
   const req = route.request();
   if (req.url().includes('/api/events')) return route.continue(); // it never ends
   const { before = 0, after = 0 } = hold(req.method(), new URL(req.url()).pathname) || {};
+  if (before === Infinity) return new Promise((end) => (letGo = () => route.abort().catch(() => {}).then(end))); // no answer
   await sleep(before);
   const res = await route.fetch().catch(() => null);
   if (!res) return route.abort().catch(() => {});
@@ -190,6 +192,21 @@ check((await ticks()) === '11', 'back on a board whose saves are still on their 
 await boxes.nth(0).click();
 await sleep(2000);
 check((await cardOf(todo.id)).data.items.map((i) => +i.done).join('') === '01' && (await ticks()) === '01', 'and a change made there now is the last word', await ticks());
+
+// ---------- a save that never answers ----------
+hold = nth(0, patches, { before: Infinity });
+const title = page.locator(`[data-card-id="${todo.id}"] .todo-title`);
+const hung = Date.now();
+await boxes.nth(0).click();
+await title.fill('After the hang');
+await title.blur();
+check(await until(async () => (await cardOf(todo.id)).data.title === 'After the hang', 13_000), 'a save that hangs holds the next one back for 10 seconds, not for ever');
+check((await boxes.nth(0).isChecked()) && (await title.inputValue()) === 'After the hang' && !(await cardOf(todo.id)).data.items[0].done, 'the one that hangs is not saved yet');
+const told = await page.getByText("Can't reach the ZBoard server").waitFor({ timeout: 25_000 }).then(() => Date.now() - hung, () => 0);
+check(told > 28_000, 'after 30 seconds a message says so', told);
+check(await until(async () => !(await boxes.nth(0).isChecked()) && (await title.inputValue()) === 'After the hang'), 'and the screen shows what the server has');
+await letGo();
+hold = () => ({});
 
 // ---------- the page is reloaded with a save still waiting for its turn ----------
 // Slowed down by the browser itself: a request held back above would end with the page.

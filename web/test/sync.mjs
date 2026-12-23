@@ -116,6 +116,24 @@ const card = (id, more) => ({ id, board_id: 'b', x: 0, data: {}, ...more });
   await tick();
   check('whether they worked or not', over, true);
 }
+{
+  const { sent, ask, names } = server();
+  const sync = createSync({ maxWait: 20 });
+  const hung = sync.save({ ids: ['a'], patches: [{ id: 'a', x: 1, data: { t: 'old' } }] }, ask('hung'));
+  const next = sync.save({ ids: ['a'], patches: [{ id: 'a', data: { t: 'new' } }] }, ask('next'));
+  sync.save({ ids: ['a'], patches: [{ id: 'a', child: { title: 'Name' } }] }, () => null);
+  await tick();
+  check('a request that does not answer holds back the next one', names(), 'hung');
+  await new Promise((r) => setTimeout(r, 40));
+  check('but not for ever', names(), 'hung next');
+  sent[1].resolve({ cards: [] });
+  await next;
+  check('what came after it still shows over it', sync.shown(card('a')).data.t, 'new');
+  sent[0].resolve({ cards: [] });
+  await hung;
+  await tick();
+  check('and once it answers the server has the word', sync.shown(card('a', { data: { t: 'server' } })).data.t, 'server');
+}
 check('a change merges the data and the board inside', patched({ id: 'a', data: { t: 1 }, child: { id: 'i', title: 'x' } }, { x: 2, child: { title: 'y' } }), { id: 'a', data: { t: 1 }, child: { id: 'i', title: 'y' }, x: 2 });
 console.log(`FAILS=${fails}`);
 process.exitCode = fails ? 1 : 0;

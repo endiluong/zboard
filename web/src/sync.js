@@ -7,8 +7,11 @@
 /** An item with a change on it: fields are replaced, `data` and `child` (the board a board card opens) are merged. */
 export const patched = (item, p) => ({ ...item, ...p, data: p.data ? { ...item.data, ...p.data } : item.data, ...(p.child && { child: { ...item.child, ...p.child } }) });
 
-export function createSync() {
-  let saves = []; // oldest first: { ids, patches, made, gone, start, ended }
+// ms. A request that never answers must not hold back what is changed after it for ever.
+const MAX_WAIT = 10_000;
+
+export function createSync({ maxWait = MAX_WAIT } = {}) {
+  let saves = []; // oldest first: { ids, patches, made, gone, earlier, start, ended }
   let reads = 0; // whole-board loads on their way
 
   // The item with the saves on it that it can't have from the server yet. undefined: it is gone.
@@ -21,6 +24,9 @@ export function createSync() {
     return item;
   }
   const open = () => saves.filter((s) => !s.ended);
+  // Also one that has ended before an earlier save of the same items: that one is still laid over what the server
+  // says, and would hide it.
+  const showing = () => saves.filter((s) => !s.ended || s.earlier.some((e) => !e.ended));
 
   /** A board from the server, { cards, arrows, ... }, with these saves on it. New items are only added to their own board. */
   function over(board, boardId, list) {
@@ -36,13 +42,13 @@ export function createSync() {
   return {
     /**
      * Saves a change that is already on the screen. send() makes the request; it is called once the earlier saves of
-     * the same items have ended, whether they worked or not. When the page closes that is earlier (flush): a send() that
-     * can't make its request yet answers null then, and is called again in its turn.
+     * the same items have ended, whether they worked or not, or after maxWait. When the page closes that is earlier
+     * (flush). A send() that can't make its request yet answers null then, and is called again in its turn.
      * ids: what it touches. patches: [{ id, ...fields }]. made: new items (Map by id). gone: ids of deleted ones.
      */
     async save({ ids, patches, made, gone }, send) {
       const mine = { ids: new Set(ids), patches, made, gone: gone && new Set(gone) };
-      const earlier = open().filter((s) => [...mine.ids].some((id) => s.ids.has(id)));
+      const earlier = (mine.earlier = open().filter((s) => [...mine.ids].some((id) => s.ids.has(id))));
       let worked = false;
       let request;
       let started;
@@ -53,7 +59,11 @@ export function createSync() {
       };
       saves.push(mine);
       mine.answer = (async () => {
-        if (earlier.length) await Promise.race([Promise.allSettled(earlier.map((s) => s.answer)), early]);
+        if (earlier.length) {
+          const late = setTimeout(mine.start, maxWait);
+          await Promise.race([Promise.allSettled(earlier.map((s) => s.answer)), early]);
+          clearTimeout(late);
+        }
         try {
           mine.start();
           const answer = await request;
@@ -62,14 +72,16 @@ export function createSync() {
           return answer;
         } finally {
           mine.ended = true;
+          mine.earlier = earlier.filter((s) => !s.ended);
           // A load that began before this ended may not have it: kept until that is in.
-          if (!worked || !reads) saves = saves.filter((s) => s !== mine);
+          if (!worked) saves = saves.filter((s) => s !== mine);
+          if (!reads) saves = showing();
         }
       })();
       return mine.answer;
     },
     /** An item from the server as it should show now. undefined: it was deleted here. */
-    shown: (item) => on(item, item.id, open()),
+    shown: (item) => on(item, item.id, showing()),
     /** The answer to the save that makes this item, while it is on its way. */
     making: (id) => open().find((s) => s.made?.has(id))?.answer,
     /**
@@ -81,11 +93,11 @@ export function createSync() {
       try {
         return over(await fetch(), boardId, saves);
       } finally {
-        if (!--reads) saves = open();
+        if (!--reads) saves = showing();
       }
     },
     /** The same for a board that was read before, from what is known now. */
-    over: (board, boardId) => over(board, boardId, open()),
+    over: (board, boardId) => over(board, boardId, showing()),
     /** Resolves when every save that is on its way now has ended. null: there is none. */
     ended() {
       const now = open();

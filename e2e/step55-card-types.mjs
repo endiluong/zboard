@@ -53,6 +53,17 @@ for (const { type, copies = '' } of kinds) {
   check(copied === copies, `${type}: copies its own text`, JSON.stringify(copied));
 }
 
+// ---------- cut in the menu, paste with the keys ----------
+await page.keyboard.press('Escape');
+const from = await card('color').boundingBox();
+await page.mouse.click(from.x + 6, from.y + 14, { button: 'right' });
+await page.locator('.ctx-menu .ctx-label', { hasText: 'Cut' }).click();
+await page.mouse.move(from.x + 20, from.y + 330);
+await page.keyboard.press('Control+v');
+await sleep(800);
+const to = await card('color').boundingBox();
+check(to.y > from.y + 100 && !(await page.locator('.card.cut').count()), 'color: Cut in the menu and Ctrl+V move a card that has no text', `${from.y} ${to.y}`);
+
 // ---------- double click ----------
 const twice = async (type) => {
   await page.keyboard.press('Escape');

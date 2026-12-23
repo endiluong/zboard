@@ -2,7 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { bornOrder, boundsOf, createBoard, edgePoint, intersects, packTight, stackOrder } from '@scope/board-core';
 import { boxIn, drawResize } from '@scope/board-dom';
 import { BoardProvider, Canvas, FIRST_SIZE, Host, Slot, useBoard, useBoardEvent } from '@scope/board-react';
-import { api, openEvents, uploadFile, uploadFiles, uploadLimit } from './api.js';
+import { api, openEvents, save, uploadFile, uploadFiles, uploadLimit } from './api.js';
 import { PIECE, cancelUpload, getJobs, onFinished, repickUpload, resumeUploads, retryUpload, startUpload, subscribe } from './uploads.js';
 import { bootDone } from './boot.js';
 import { CardView, SelectionFrame, cardTypes, shownWidth, widthOf, youtubeId } from './Cards.jsx';
@@ -463,7 +463,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       const ids = full.map((c) => c.id);
       try {
         const { cards: made } = await sync.save({ ids, made: new Map(drawn.map((c) => [c.id, c])) }, async () => {
-          const answer = await api('POST', `/api/boards/${encodeURIComponent(boardId)}/cards`, { cards: full });
+          const answer = await save('POST', `/api/boards/${encodeURIComponent(boardId)}/cards`, { cards: full });
           for (const c of answer.cards) if (c.child) madeBoards.set(c.id, c.child.id);
           return answer;
         });
@@ -477,10 +477,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           return n;
         });
         notify(e);
+        load(); // it may have reached the server all the same
         return [];
       }
     },
-    [boardId, applyCards, pushUndo, notify] // deleteCards is hoisted via ref below
+    [boardId, applyCards, pushUndo, notify, load] // deleteCards is hoisted via ref below
   );
 
   const deleteCards = useCallback(
@@ -500,10 +501,10 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       setArrows((p) => Object.fromEntries(Object.entries(p).filter(([, a]) => !gone.has(a.from_card) && !gone.has(a.to_card))));
       setSel((s) => (s.size ? new Set([...s].filter((id) => !gone.has(id))) : s));
       try {
-        const { snapshot } = await sync.save({ ids: gone, gone }, () => api('POST', '/api/cards/delete', { ids }));
+        const { snapshot } = await sync.save({ ids: gone, gone }, () => save('POST', '/api/cards/delete', { ids }));
         if (record) {
           pushUndo(async () => {
-            const r = await sync.save({ ids: gone, made: new Map() }, () => api('POST', '/api/restore', { snapshot }));
+            const r = await sync.save({ ids: gone, made: new Map() }, () => save('POST', '/api/restore', { snapshot }));
             applyCards(r.cards);
             applyArrows(r.arrows);
           });
@@ -541,7 +542,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       const along = [...leaving].filter(([id]) => !patches.some((p) => p.id === id)).map(([id, board_id]) => ({ id, board_id }));
       const all = [...patches, ...along];
       try {
-        const r = await sync.save({ ids: all.map((p) => p.id), patches: all }, async () => api('PATCH', '/api/cards', { cards: finish ? await finish(patches) : patches }));
+        const r = await sync.save({ ids: all.map((p) => p.id), patches: all }, async () => save('PATCH', '/api/cards', { cards: finish ? await finish(patches) : patches }));
         applyCards(r.cards);
         return true;
       } catch (e) {
@@ -558,15 +559,16 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       const arrow = { id, board_id: boardId, from_card: from, to_card: to, label, color, data, owner_id: whoAmI().key_id };
       setArrows((p) => ({ ...p, [id]: arrow }));
       try {
-        const r = await sync.save({ ids: [id, from, to], made: new Map([[id, arrow]]) }, () => api('POST', `/api/boards/${encodeURIComponent(boardId)}/arrows`, { id, from_card: from, to_card: to, label, color, data }));
+        const r = await sync.save({ ids: [id, from, to], made: new Map([[id, arrow]]) }, () => save('POST', `/api/boards/${encodeURIComponent(boardId)}/arrows`, { id, from_card: from, to_card: to, label, color, data }));
         applyArrows([r.arrow]);
         if (record && isMaster()) pushUndo(() => deleteArrowRef.current(id, { record: false }));
       } catch (e) {
         applyArrows([], [id]);
         notify(e);
+        load();
       }
     },
-    [boardId, applyArrows, pushUndo, notify]
+    [boardId, applyArrows, pushUndo, notify, load]
   );
 
   const deleteArrow = useCallback(
@@ -576,13 +578,14 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       applyArrows([], [id]);
       setSelArrow(null);
       try {
-        await sync.save({ ids: [id], gone: [id] }, () => api('DELETE', `/api/arrows/${id}`));
+        await sync.save({ ids: [id], gone: [id] }, () => save('DELETE', `/api/arrows/${id}`));
         if (record && a) pushUndo(() => createArrow(a.from_card, a.to_card, { record: false, id: a.id, label: a.label, color: a.color, data: a.data }));
       } catch (e) {
         notify(e);
+        load();
       }
     },
-    [applyArrows, pushUndo, createArrow, notify]
+    [applyArrows, pushUndo, createArrow, notify, load]
   );
   const deleteArrowRef = useRef(deleteArrow);
   deleteArrowRef.current = deleteArrow;
@@ -597,9 +600,12 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       const before = { label: a.label ?? null, color: a.color ?? null, data: { start: st.start, end: st.end, dashed: st.dashed, weight: st.weight } };
       setArrows((p) => (p[id] ? { ...p, [id]: patched(p[id], patch) } : p));
       if (record) pushUndo(() => patchArrow(id, before, { record: false }));
-      sync.save({ ids: [id], patches: [{ id, ...patch }] }, () => api('PATCH', `/api/arrows/${id}`, patch)).catch(notify);
+      sync.save({ ids: [id], patches: [{ id, ...patch }] }, () => save('PATCH', `/api/arrows/${id}`, patch)).catch((e) => {
+        notify(e);
+        load();
+      });
     },
-    [pushUndo, notify]
+    [pushUndo, notify, load]
   );
 
   // Moves are saved in boardInput.js: a drop in a column or a board needs more than its patches.
@@ -950,12 +956,13 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           if (grow && S.current.cards[cardId]) patchCards([{ id: cardId, w }]);
         });
       try {
-        await sync.save({ ids, patches: ids.map((id) => ({ id, child: { cover } })) }, () => api('PATCH', `/api/boards/${childId}`, { data: { cover } }));
+        await sync.save({ ids, patches: ids.map((id) => ({ id, child: { cover } })) }, () => save('PATCH', `/api/boards/${childId}`, { data: { cover } }));
       } catch (e) {
         notify(e);
+        load();
       }
     },
-    [pushUndo, notify, patchCards]
+    [pushUndo, notify, patchCards, load]
   );
 
   // An uploaded video full screen, from where it is if it is already playing in its card.
@@ -1000,10 +1007,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
               for (const c of Object.values(p)) if (c.child?.id === childId) n[c.id] = patched(c, { child: { title } });
               return n;
             });
-            return api('PATCH', `/api/boards/${childId}`, { title });
+            return save('PATCH', `/api/boards/${childId}`, { title });
           });
         } catch (e) {
           notify(e);
+          load();
         }
       },
       setCover,

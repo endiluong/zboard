@@ -9,6 +9,8 @@ const EMPTY = new Set();
 // Copied cards live in localStorage (shared by every tab) and, as application/x-zboard, on the system clipboard.
 const CLIP_KEY = 'zb:clipboard';
 const CLIP_TYPE = 'application/x-zboard';
+// What the system clipboard gets as text: never empty, or it would keep what it had.
+const textOf = (clip) => clip.text || ' ';
 function readClip() {
   try {
     const c = JSON.parse(localStorage.getItem(CLIP_KEY));
@@ -20,7 +22,7 @@ function readClip() {
 
 // The menu has no clipboard event to write into, so use the async API (custom types need the "web " prefix).
 const toSystemClipboard = (clip) => {
-  const text = clip.text || ' ';
+  const text = textOf(clip);
   try {
     const item = new ClipboardItem({
       'text/plain': new Blob([text], { type: 'text/plain' }),
@@ -135,7 +137,7 @@ export function useClipboard({ S, boardId, notify, patchCards, createCards, crea
           if (it.types.includes('text/plain')) {
             const text = await (await it.getType('text/plain')).text();
             const stored = readClip();
-            if (stored && stored.text === text) return pasteClip(stored, at);
+            if (stored && textOf(stored) === text) return pasteClip(stored, at);
             if (text.trim()) return isUrl(text) ? addLink(text.trim(), at) : addText(text, at);
           }
         }
@@ -179,7 +181,7 @@ export function useClipboard({ S, boardId, notify, patchCards, createCards, crea
       const clip = copySelection(e.type === 'cut');
       if (!clip) return;
       e.preventDefault();
-      e.clipboardData.setData('text/plain', clip.text || ' ');
+      e.clipboardData.setData('text/plain', textOf(clip));
       e.clipboardData.setData(CLIP_TYPE, JSON.stringify(clip));
     };
     const paste = (e) => {
@@ -195,7 +197,7 @@ export function useClipboard({ S, boardId, notify, patchCards, createCards, crea
       } catch {}
       const stored = readClip();
       const plainText = dt.getData('text/plain');
-      if (!clip?.zboard && stored && (plainText === stored.text || (!plainText && !dt.files.length))) clip = stored;
+      if (!clip?.zboard && stored && (plainText === textOf(stored) || (!plainText && !dt.files.length))) clip = stored;
       if (clip?.zboard) {
         e.preventDefault();
         pasteClip(clip, at);

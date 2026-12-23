@@ -36,8 +36,9 @@ function keep(opts) {
   return () => (keeping -= size);
 }
 
-export async function api(method, url, body, type) {
-  const opts = { method, headers: { 'X-Client-Id': clientId }, credentials: 'same-origin' };
+const UNREACHABLE = "Can't reach the ZBoard server";
+export async function api(method, url, body, type, signal) {
+  const opts = { method, signal, headers: { 'X-Client-Id': clientId }, credentials: 'same-origin' };
   let kept;
   if (body instanceof FormData) opts.body = body;
   else if (body instanceof ArrayBuffer) {
@@ -53,14 +54,16 @@ export async function api(method, url, body, type) {
   try {
     res = await fetch(url, opts);
   } catch {
-    throw new Error("Can't reach the ZBoard server");
+    throw new Error(UNREACHABLE);
   } finally {
     kept?.();
   }
   let data = null;
   try {
     data = await res.json();
-  } catch {}
+  } catch {
+    if (signal?.aborted) throw new Error(UNREACHABLE);
+  }
   if (res.status === 401 && url !== '/api/login') onUnauthorized();
   if (!res.ok) {
     const err = new Error(data?.error || `${res.status} ${res.statusText}`);
@@ -69,6 +72,9 @@ export async function api(method, url, body, type) {
   }
   return data;
 }
+
+/** A change to a board. One that gets no answer in 30 seconds ends as a failed one, so that the user hears of it. */
+export const save = (method, url, body) => api(method, url, body, undefined, AbortSignal.timeout(30_000));
 
 export async function uploadFiles(files) {
   // The online demo's server is a service worker, and Safari can't read a file sent to one inside
@@ -128,7 +134,7 @@ export function uploadFile(file, onProgress = () => {}) {
       err.status = xhr.status;
       reject(err);
     };
-    xhr.onerror = () => reject(new Error("Can't reach the ZBoard server"));
+    xhr.onerror = () => reject(new Error(UNREACHABLE));
     xhr.onabort = () => {
       const err = new Error('Upload cancelled');
       err.cancelled = true;

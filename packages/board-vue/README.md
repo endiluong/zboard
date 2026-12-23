@@ -69,7 +69,7 @@ Put `data-handle="resize"` on what should resize an element, and `data-handle="c
 - `useBoard(selector)`: a part of the state, as a ref.
 - `useBoardEvent(type, fn)`: `commit`, `activate` (a double click or double tap), `menu`, `connect`, `create` and more.
 - `provideBoard(board)` and `useBoardApi()`: give the board to the components inside, and get it there.
-- `<BoardHost layout>` and `<BoardSlot name>`: which part of your screen goes where, as a list you can change.
+- `<BoardHost layout>` and `<BoardSlot name>`: which part of your screen goes where, as a list you can change. Give `parts`, the names of all of them, and a wrong name in the list is an error.
 
 ## The packages
 

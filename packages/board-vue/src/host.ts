@@ -6,11 +6,14 @@ const KEY: InjectionKey<{ layout: Layout; parts: Slots }> = Symbol('layout');
 /** Puts the parts of a screen in their places. `layout` says which part goes in which <BoardSlot>; the parts are this component's named slots. */
 export const BoardHost = defineComponent({
   name: 'BoardHost',
-  props: { layout: { type: Object as PropType<Layout>, required: true } },
+  props: {
+    layout: { type: Object as PropType<Layout>, required: true },
+    /** The names of all the parts, to hear of a name in `layout` that is none. A slot that is switched off with v-if can't be seen from here. */
+    parts: Array as PropType<readonly string[]>,
+  },
   setup(props, { slots }) {
-    const parts = () => Object.keys(slots).filter((name) => name !== 'default');
     watchEffect(() => {
-      const wrong = checkLayout(props.layout, parts());
+      const wrong = checkLayout(props.layout, props.parts ?? Object.values(props.layout).flat());
       if (wrong.length) throw new Error(`Layout: ${wrong.join('; ')}`);
     });
     // Read through props, so a new layout reaches the slots.

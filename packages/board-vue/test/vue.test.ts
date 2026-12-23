@@ -91,7 +91,7 @@ test('BoardCanvas draws the view and every element, drags one, and stops with th
 test('a layout puts the slots in their places, in order, and can move one', async () => {
   const layout = shallowRef<Record<string, string[]>>({ side: ['tools'], bottom: ['zoom'] });
   const screen = () =>
-    h(BoardHost, { layout: layout.value }, {
+    h(BoardHost, { layout: layout.value, parts: ['tools', 'zoom', 'saved'] }, {
       tools: () => h('i', 'tools'),
       zoom: () => h('i', 'zoom'),
       default: () => [h('nav', h(BoardSlot, { name: 'side' })), h('footer', h(BoardSlot, { name: 'bottom' }))],
@@ -102,6 +102,9 @@ test('a layout puts the slots in their places, in order, and can move one', asyn
   layout.value = { side: ['zoom', 'tools'] };
   await nextTick();
   expect(text()).toEqual(['zoom,tools', '']);
+  layout.value = { side: ['saved', 'tools'] }; // saved has no slot now, as with a v-if that is false
+  await nextTick();
+  expect([text(), errors]).toEqual([['tools', ''], []]);
   layout.value = { side: ['clock'] };
   await nextTick();
   expect(errors[0]).toContain('"clock" in "side"');
