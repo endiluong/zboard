@@ -14,7 +14,7 @@ const kinds = [
   { type: 'file', w: 220, data: { fileId: text.id, caption: 'Care' }, copies: 'Care' },
   { type: 'board', w: 140, title: 'Inside', copies: 'Inside' },
   { type: 'color', w: 200, data: { hex: '#3f9b5e', name: 'Leaf' } },
-  { type: 'drawing', w: 240, data: { vw: 200, vh: 100, strokes: [{ c: '#222222', w: 6, p: [[10, 50, 0.5], [100, 20, 0.5], [190, 80, 0.5]] }] } },
+  { type: 'drawing', w: 240, data: { vw: 200, vh: 100, strokes: [{ c: '#222222', s: 6, p: [10, 50, 0.5, 100, 20, 0.5, 190, 80, 0.5] }] } },
   { type: 'column', w: 280, data: { title: 'Later' }, copies: 'Later' },
 ];
 const { cards } = await api('POST', `/api/boards/${boardId}/cards`, {
@@ -37,7 +37,9 @@ await open();
 const widths = await Promise.all(kinds.map(({ type }) => card(type).evaluate((el) => el.offsetWidth)));
 check(widths.join() === kinds.map((k) => k.w).join(), 'a card without a width of its own gets the one of its kind', widths.join());
 const strips = await Promise.all(kinds.map(({ type }) => card(type).locator('> .card-strip').count()));
-check(strips.join() === kinds.map(({ type }) => (type === 'board' || type === 'drawing' ? 0 : 1)).join(), 'every kind but a board and a drawing shows its colour strip', strips.join());
+// The server keeps no strip for a drawing.
+check(strips.join() === kinds.map(({ type }) => (type === 'board' || type === 'drawing' ? 0 : 1)).join(), 'every kind but a board shows the colour strip it has', strips.join());
+check((await card('drawing').locator('.drawing-svg path').count()) === 1, 'a drawing shows its stroke');
 
 // ---------- copy ----------
 await page.evaluate(() => window.addEventListener('copy', (e) => (window.copied = e.clipboardData.getData('text/plain').trim())));

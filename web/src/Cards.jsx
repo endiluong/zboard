@@ -815,8 +815,7 @@ function pictureHeight({ data: d }, w, file) {
   return HEAD + w * tall * (d?.crop ? d.crop.h / d.crop.w : 1) + 24 * linesOf(d?.caption, w);
 }
 
-// The kinds of cards. A new kind is one entry here: what the engine needs (Body, width) and, where it isn't
-// like most cards,
+// The kinds of cards: what the engine needs (Body, width) and, where a kind isn't like most cards,
 //   height(card, w, file)  the guess above
 //   open(card, app)        what opening it does; `app` is Board.jsx's side of it
 //   opens(card)            false: a double click edits it, though it has an `open`
@@ -825,6 +824,8 @@ function pictureHeight({ data: d }, w, file) {
 //   chipsMax, chipsPad     the widest it grows for its label chips, and the space left and right of them
 //   bare                   drawn without a card's background and colour strip
 //   outline                its own look when selected (styles.css, .sel-<outline>)
+// A new kind also needs the server (CARD_TYPES in server/src/db.js), land.js (how tall it lands on another
+// board), FarSnapshot.jsx (its picture far out), and the tools and menus in Board.jsx.
 const plainText = ({ data: d }) => d?.caption || d?.title || '';
 const COMMON = { height: () => HEAD, text: plainText, chips: true, chipsMax: 360, chipsPad: () => 24 };
 const TYPES = {
@@ -859,7 +860,7 @@ const TYPES = {
   },
   drawing: { Body: DrawingBody, width: 240, height: ({ data: d }, w) => (w * (d?.vh || 1)) / (d?.vw || 1), open: (c, app) => app.openDrawing(c), chipsPad: () => 0, outline: 'drawing' },
   color: { Body: ColorBody, width: 200 },
-  column: { Body: ColumnBody, width: 280, chips: false }, // guessed without the cards in it
+  column: { Body: ColumnBody, width: 280, chips: false, chipsMax: 0 }, // guessed without the cards in it
 };
 export const cardTypes = defineElementTypes(Object.fromEntries(Object.entries(TYPES).map(([name, type]) => [name, { ...COMMON, ...type }])), { ...COMMON, Body: UnknownBody, width: 240 });
 export const widthOf = (card) => card.w || cardTypes.get(card.type).width;
@@ -900,7 +901,7 @@ export const CardView = memo(function CardView(props) {
 
 function labelFitOf(card, w) {
   const { chipsMax, chipsPad } = cardTypes.get(card.type);
-  return card.type === 'column' ? null : fitLabels(card.data?.labels, w, Math.max(w, chipsMax), chipsPad(card));
+  return fitLabels(card.data?.labels, w, Math.max(w, chipsMax), chipsPad(card));
 }
 // How wide a card of width w shows on the board.
 export const shownWidth = (card, w) => labelFitOf(card, w)?.w ?? w;
