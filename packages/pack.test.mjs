@@ -43,7 +43,7 @@ try {
       dependencies: { ...Object.fromEntries(packed.map((p) => [`@scope/${p.name}`, `file:${p.file}`])), ...react, vue: vue.vue },
     })
   );
-  execFileSync('npm', ['install', '--no-audit', '--no-fund', '--loglevel=error', '--prefer-offline'], { cwd: tmp, stdio: 'inherit', shell: process.platform === 'win32' });
+  execFileSync('npm', ['install', '--no-audit', '--no-fund', '--loglevel=error'], { cwd: tmp, stdio: 'inherit', shell: process.platform === 'win32' });
   for (const name of PACKAGES) {
     const text = fs.readFileSync(path.join(tmp, 'node_modules/@scope', name, 'package.json'), 'utf8');
     check(!text.includes('zb-source') && !text.includes('devDependencies'), `${name}: its package.json has nothing of this repo in it`);

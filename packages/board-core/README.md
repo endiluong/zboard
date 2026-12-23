@@ -34,7 +34,7 @@ stop();
 
 What moves with every pointer event stays out of your framework. `getState()` changes when a gesture starts, ends or selects something; `getTransient()` has what changes in between, and `board-dom` writes that to the page once per frame.
 
-In ZBoard, the app this engine comes from, panning a board of 10,000 cards takes the page about 4 ms of work per frame (95% of frames, Windows PC). ZBoard draws only the cards near the screen. The engine doesn't do that for you: the canvas of `board-react` and `board-vue` draws every element. With thousands of them, still give the board all, but draw only the ones in view yourself.
+In ZBoard, the app this engine comes from, panning a board of 10,000 cards takes the page about 2.5 ms of work per frame (95% of frames, Windows PC). ZBoard draws only the cards near the screen. The engine doesn't do that for you: the canvas of `board-react` and `board-vue` draws every element. With thousands of them, still give the board all, but draw only the ones in view yourself.
 
 ## The packages
 
