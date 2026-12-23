@@ -182,6 +182,11 @@ export interface BoardEvents {
   tap: { id: string | null; target?: unknown };
   /** Asks to open or edit what is there; which of the two is the app's choice. */
   activate: { hit: Hit; how: 'double-click' | 'double-tap'; clientX: number; clientY: number; at: Point; target?: unknown };
+  /**
+   * The view changed, has stood still for `timings.settle`, and nothing is being moved: the time for heavy work,
+   * which would make a pan right after a zoom stutter.
+   */
+  settle: { view: View };
 }
 
 export interface BoardOptions {

@@ -39,7 +39,7 @@ What Zeview needs to know about this project. `/zeview:setup` wrote it on 2026-1
 | packages | `npm run check` at the root (import rules, types, unit tests; also run by CI, `.github/workflows/packages.yml`) | yes |
 | demo-server | `cd web && node demo/test.mjs` (also run by CI, `.github/workflows/pages.yml:34`) | yes |
 
-`web/` and `server/` have no linter, formatter or type checker; `packages/` has types and import rules (`npm run check`). E2E scripts (`e2e/step2.mjs` ... `step35-click-to-front.mjs`, `e2e/step8.sh` for the CLI) are linked per feature in `features/`.
+`web/` and `server/` have no linter, formatter or type checker; `packages/` has types and import rules (`npm run check`). E2E scripts (`e2e/step2.mjs` ... `step35-stacking.mjs`, `e2e/step8.sh` for the CLI) are linked per feature in `features/`.
 
 ## Environments
 

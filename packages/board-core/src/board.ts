@@ -70,7 +70,7 @@ export function createBoard(options: BoardOptions = {}): Board {
     },
     toWorld: viewport.toWorld,
     wheel: viewport.wheel,
-    isBusy: () => store.get().gesture !== null || viewport.isPanning(),
+    isBusy: viewport.isBusy,
 
     select(ids, mode = 'replace') {
       const { selection, elements } = store.get();

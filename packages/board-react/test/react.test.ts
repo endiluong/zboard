@@ -3,7 +3,7 @@ import { act, createElement as h, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, test } from 'vitest';
 import { createBoard, type BoardElement } from '@scope/board-core';
-import { BoardProvider, useBoard, useBoardApi, useBoardEvent } from '@scope/board-react';
+import { BoardProvider, Canvas, useBoard, useBoardApi, useBoardEvent } from '@scope/board-react';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const el = (id: string): BoardElement => ({ id, type: 'note', x: 0, y: 0, w: 240, h: null, z: 0, parent: null, order: null });
@@ -64,4 +64,35 @@ test('outside a provider it says so, unless the board is given', () => {
   const Api = ({ own }: { own?: typeof board }) => String(useBoardApi(own) === board);
   expect(show(h(Api, { own: board })).box.textContent).toBe('true');
   expect(() => show(h(Api))).toThrow('BoardProvider');
+});
+
+test('Canvas shows the view, keeps what is above the board out of the world, and stops with the component', () => {
+  const board = make();
+  const canvas = { current: null as HTMLDivElement | null };
+  const world = { current: null as HTMLDivElement | null };
+  const presses: string[] = [];
+  const props = { ref: canvas, worldRef: world, classNames: { canvas: 'c', dots: 'd', world: 'w' }, onPointerDown: () => presses.push('down') };
+  const { box, root } = show(h(BoardProvider, { board }, h(Canvas, { ...props, layers: h('i') }, h('b'))));
+  document.body.append(box);
+  expect([canvas.current!.className, world.current!.className, box.querySelector('.w i') !== null, box.querySelector('.c > b') !== null]).toEqual(['c', 'w', true, true]);
+  expect(world.current!.style.transform).toBe('translate(0px, 0px) scale(1)');
+  act(() => board.setView({ x: 30, y: 40, s: 2 })); // rendered, so drawn at once
+  expect(world.current!.style.transform).toBe('translate(30px, 40px) scale(2)');
+  expect(box.querySelector<HTMLElement>('.d')!.style.transform).toContain('scale(2)');
+  act(() => void canvas.current!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+  expect(presses).toEqual(['down']);
+
+  const el = canvas.current!;
+  const wheel = () => el.dispatchEvent(new WheelEvent('wheel', { deltaY: 10, cancelable: true }));
+  act(() => void wheel());
+  expect(board.getTransient().view.y).toBe(30);
+  act(() => root.unmount());
+  wheel();
+  expect([board.getTransient().view.y, canvas.current, world.current]).toEqual([30, null, null]);
+  board.destroy();
+});
+
+test('Canvas without a grid has no dots', () => {
+  const { box } = show(h(Canvas, { board: make(), grid: 0, classNames: { dots: 'd' } }));
+  expect(box.querySelector('.d')).toBeNull();
 });

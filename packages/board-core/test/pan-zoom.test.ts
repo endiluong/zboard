@@ -108,6 +108,32 @@ test('fit: an element that moved since it was measured counts where it is now', 
   expect(state()).toEqual({ s: 1, x: -520, y: -150 }); // the measured one would give 480, 350
 });
 
+test('settle comes once after the last change, and waits for a gesture to end', () => {
+  const { board } = setup();
+  const settled: number[] = [];
+  board.on('settle', ({ view }) => settled.push(view.s));
+  board.setView({ x: 0, y: 0, s: 1 }); // where it is already
+  vi.runAllTimers();
+  expect(settled).toEqual([]);
+  board.zoomBy(0.5);
+  vi.advanceTimersByTime(300);
+  board.panTo(5, 5);
+  vi.advanceTimersByTime(349);
+  expect(settled).toEqual([]);
+  vi.advanceTimersByTime(1);
+  expect(settled).toEqual([0.5]);
+
+  const press = { pointerId: 1, pointerType: 'mouse' as const, clientX: 300, clientY: 300, button: 0, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, time: 0, target: null };
+  board.zoomBy(2);
+  board.pointerDown(press);
+  board.pointerMove({ ...press, clientX: 400 });
+  vi.advanceTimersByTime(1000);
+  expect([board.isBusy(), settled]).toEqual([true, [0.5]]);
+  board.pointerUp({ ...press, clientX: 400 });
+  vi.advanceTimersByTime(200);
+  expect(settled).toEqual([0.5, 1]);
+});
+
 test('destroy stops a pan', () => {
   const { board } = setup();
   board.panTo(10, 0);

@@ -329,7 +329,7 @@ input {
   width: 0;
   height: 0;
   transform-origin: 0 0;
-  will-change: transform; /* see Board.jsx: kept as a GPU layer so panning does not repaint */
+  will-change: transform; /* see board-dom's sharp.ts: kept as a GPU layer so panning does not repaint */
 }
 .empty-hint {
   position: absolute;
@@ -2606,10 +2606,7 @@ kbd {
   cursor: pointer;
 }
 /* Iframes swallow mouse moves; keep drags and pans working when the pointer crosses a video. */
-.canvas.gesturing iframe,
-.canvas.panning iframe,
-.canvas.gesturing video,
-.canvas.panning video {
+.canvas:is(.gesturing, .moving, .panning) :is(iframe, video) {
   pointer-events: none;
 }
 
@@ -3310,11 +3307,11 @@ kbd {
   opacity: 0;
 }
 /* The picture has no text (nobody can read it at this size), so cards that aren't in it yet show none either. */
-.world.snap .card:not(.live) > :is(.note-body, .todo-body) {
+.world.snap .card:not(.live, .live .card) > :is(.note-body, .todo-body) {
   visibility: hidden;
 }
 /* What is in them would still be drawn, see-through, on every step of a pan. */
-.world.snap .card[data-painted]:not(.live, .card-column) > * {
+.world.snap .card[data-painted]:not(.live, .live .card, .card-column) > * {
   visibility: hidden;
 }
 

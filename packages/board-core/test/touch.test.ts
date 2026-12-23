@@ -1,4 +1,4 @@
-// Fingers, with the steps and numbers of zboard's own touch code (touchDownRef and what follows in web/src/Board.jsx).
+// Fingers, with the steps and numbers of the touch code zboard had before this package.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createBoard, type BoardElement, type BoardEvents, type BoardOptions, type Hit, type PointerInput } from '@scope/board-core';
 

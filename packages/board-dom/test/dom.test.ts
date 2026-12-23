@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createBoard, type BoardElement } from '@scope/board-core';
-import { boxIn, dotsAt, drawResize, drawView, followPointers, listenWheel, pointerInput } from '@scope/board-dom';
+import { boxIn, dotsAt, dotsLayer, drawResize, drawView, followPointers, listenWheel, pointerInput, redrawSharp } from '@scope/board-dom';
 
 const el = (id: string): BoardElement => ({ id, type: 'note', x: 0, y: 0, w: 240, h: null, z: 0, parent: null, order: null });
 const event = (type: string, clientX: number, more: PointerEventInit = {}) => new PointerEvent(type, { pointerId: 1, pointerType: 'mouse', clientX, clientY: 5, button: type === 'pointermove' ? -1 : 0, ...more });
@@ -153,6 +153,45 @@ test('the dots slide by less than one gap and keep their distance on screen', ()
     for (const v of [x!, y!]) expect(v <= 0 && v >= -24 * scale).toBe(true);
     if (s < 1) expect(24 * scale >= 16.9 && 24 * scale <= 34).toBe(true);
   }
+});
+
+test('the dots cover the canvas at every zoom, and their layer changes only in steps', () => {
+  const seen = new Set<string>();
+  for (let s = 0.1; s < 4; s *= 1.01) {
+    const view = { x: -5, y: 9, s };
+    const layer = dotsLayer(view, { w: 1000, h: 700 }, 24);
+    const { scale } = dotsAt(view, 24);
+    expect((layer.width - 24) * scale >= 1000 && (layer.height - 24) * scale >= 700).toBe(true); // it starts up to one gap outside
+    expect(layer.dot * scale > 0.69 && layer.dot * scale < 1.42).toBe(true); // about as big on screen
+    seen.add(JSON.stringify(layer));
+  }
+  expect(seen.size).toBeLessThan(8);
+});
+
+test('after a zoom the world is drawn again at the new scale, but not after a pan', () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const world = nodeOf('a')!;
+  const board = make();
+  const stop = redrawSharp(board, () => world);
+  board.panTo(50, 0);
+  vi.runAllTimers();
+  board.setView({ x: 0, y: 0, s: 1.02 });
+  vi.runAllTimers();
+  expect([world.style.willChange, frames.length]).toEqual(['', 0]);
+  board.setView({ x: 0, y: 0, s: 2 });
+  vi.runAllTimers();
+  expect(world.style.willChange).toBe('auto');
+  nextFrame();
+  expect(world.style.willChange).toBe('auto');
+  nextFrame();
+  expect(world.style.willChange).toBe('');
+
+  board.setView({ x: 0, y: 0, s: 1 });
+  vi.runAllTimers();
+  stop();
+  expect(world.style.willChange).toBe('');
+  board.destroy();
+  vi.useRealTimers();
 });
 
 test('the wheel moves the board, and the page only when the board leaves it alone', () => {

@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { bornOrder, boundsOf, createBoard, edgePoint, intersects, packTight, stackOrder } from '@scope/board-core';
-import { boxIn, dotsAt, drawResize, drawView, listenWheel } from '@scope/board-dom';
-import { useBoard, useBoardEvent } from '@scope/board-react';
+import { boxIn, drawResize } from '@scope/board-dom';
+import { Canvas, useBoard, useBoardEvent } from '@scope/board-react';
 import { api, openEvents, uploadFile, uploadFiles, uploadLimit } from './api.js';
 import { PIECE, cancelUpload, getJobs, onFinished, repickUpload, resumeUploads, retryUpload, startUpload, subscribe } from './uploads.js';
 import { bootDone } from './boot.js';
@@ -121,7 +121,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const [panelHold, setPanelHold] = useState(false); // see the touch tap handler
   const panelHoldTimer = useRef(0);
   const worldRef = useRef(null);
-  const dotsRef = useRef(null);
   const canvasRef = useRef(null);
   const needsRender = useRef(null); // (view) => bool: a pan step React must see, set on every render
   // The board engine. It keeps the undo steps, reads the pointers, moves the view and resizes cards; the
@@ -150,12 +149,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const resizing = useBoard((s) => s.resizing, { board: engine }); // ids of the cards whose handle is pulled
   const viewNow = () => engine.getTransient().view;
   const view = viewNow(); // not the state's: a render in the middle of a pan must see where the board is now
-  const painter = useRef(null);
-  useLayoutEffect(() => {
-    painter.current = drawView(engine, { world: () => worldRef.current, dots: () => dotsRef.current, grid: GRID });
-    return painter.current.stop;
-  }, [engine]);
-  useLayoutEffect(() => painter.current.paint()); // after every render, before the browser draws it
   const [sel, setSel] = useState(EMPTY);
   const [selArrow, setSelArrow] = useState(null);
   const [arrowLabel, setArrowLabel] = useState(false); // label box open in the arrow bar
@@ -444,43 +437,10 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     measure(busy.length ? new Set(busy) : null);
   }, [cards, measure, engine]);
 
-  // The board content is always its own GPU layer (.world has will-change: transform), so panning
-  // just moves pixels instead of repainting every visible card, which at high zoom costs ~85 ms a
-  // frame. Building that layer takes 150-250 ms, so it is kept rather than made per pan. A kept
-  // layer stays drawn at the zoom it was made at, so once a zoom has settled, drop and re-add it
-  // for a frame to have it redrawn sharp at the new scale.
-  // That redraw and the image-size swap (settledS) are heavy, so they wait until the view has been
-  // still for a moment with no button held: starting a pan right after a zoom used to land on top
-  // of them and stutter. A zoom that barely changed the scale skips the redraw.
+  // The scale the view last came to rest at. Heavy work, like the image-size swap, goes by this one.
   const [settledS, setSettledS] = useState(view.s);
-  const redrawTimer = useRef(0);
-  const drawnAt = useRef(view.s); // the scale the layer was last drawn at
-  useEffect(() => {
-    const el = worldRef.current;
-    if (!el) return;
-    const settle = () => {
-      if (engine.isBusy()) {
-        redrawTimer.current = setTimeout(settle, 200);
-        return;
-      }
-      const s = viewNow().s;
-      setSettledS(s);
-      if (Math.abs(s - drawnAt.current) / drawnAt.current < 0.03) return;
-      drawnAt.current = s;
-      el.style.willChange = 'auto';
-      requestAnimationFrame(() => requestAnimationFrame(() => (el.style.willChange = '')));
-    };
-    clearTimeout(redrawTimer.current);
-    redrawTimer.current = setTimeout(settle, 350);
-    return () => clearTimeout(redrawTimer.current);
-  }, [view]);
+  useBoardEvent('settle', ({ view }) => setSettledS(view.s), { board: engine });
   const [canvasSize, setCanvasSize] = useState({ w: 1200, h: 800 });
-  useEffect(() => {
-    const el = canvasRef.current;
-    const ro = new ResizeObserver(() => setCanvasSize({ w: el.clientWidth, h: el.clientHeight }));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
 
   // Jump to ?focus=<card> once it is there. On a big board one that is off screen isn't drawn, so not
   // measured either: then go by its own place, or its column's.
@@ -496,7 +456,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     setSel(new Set([id]));
   }, [rectsVersion, loaded, cards]);
 
-  useEffect(() => listenWheel(engine, canvasRef.current), [engine]);
 
   // ---------- writes ----------
   const pushUndo = engine.undo.push;
@@ -1788,6 +1747,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       else if (hit.id) openOrEdit(hit.id, how === 'double-click' ? target : null); // a double tap on a board's name opens it
     },
   });
+  useEffect(() => () => engine.destroy(), [engine]); // after the input has ended what it held
 
   // ---------- keyboard, paste, drop ----------
   const clipEventAt = useRef(0);
@@ -2424,11 +2384,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     );
   }
 
-  const dotScale = dotsAt(view, GRID).scale;
-  // Size of the layer and of a dot, in steps, so a zoom redraws it only when it passes a doubling. The layer
-  // covers the screen at the smallest scale of each step; zoomed in, the dots are drawn smaller to look the same.
-  const dotStep = dotScale < 1 ? 0.7 : 2 ** Math.floor(Math.log2(dotScale));
-  const dotSize = Math.max(1, 2 ** Math.round(Math.log2(dotScale)));
   return (
     <div className="board-wrap" ref={wrapRef}>
       <aside className={actionsOn ? 'toolbar show-actions' : 'toolbar'}>
@@ -2512,49 +2467,49 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         />
       )}
 
-      <div
-        className={dragIds.size ? 'canvas moving' : 'canvas'}
+      <Canvas
+        board={engine}
+        grid={GRID}
+        classNames={{ canvas: dragIds.size ? 'canvas moving' : 'canvas', dots: 'dots', world: snap && snapReady ? 'world snap' : 'world' }}
         ref={canvasRef}
+        worldRef={worldRef}
+        onResize={setCanvasSize}
         onPointerDown={(e) => lightbox || input.onPointerDown(e)}
         onDoubleClick={input.onDoubleClick}
         onContextMenu={(e) => e.preventDefault()}
         onDragOver={onDragOver}
         onDrop={onDrop}
-      >
-        <div
-          className="dots"
-          ref={dotsRef}
-          style={{ width: Math.ceil(canvasSize.w / dotStep) + 2 * GRID, height: Math.ceil(canvasSize.h / dotStep) + 2 * GRID, backgroundSize: `${GRID}px ${GRID}px`, '--dot-r': `${1.2 / dotSize}px` }}
-        />
-        <div className={snap && snapReady ? 'world snap' : 'world'} ref={worldRef}>
-          <FarSnapshot active={snap} scale={settledS} worldRef={worldRef} rects={rects} cards={cards} files={files} skip={liveIds} version={rectsVersion} drawn={shownKey} onDrawn={setSnapReady} />
-          {arrowLayer}
-          {cardLayer}
-          {selFrames}
-          {uploads.map((u) => (
-            <UploadCard
-              key={u.key}
-              u={{ ...u, id: u.key, status: u.error ? 'failed' : 'uploading', message: u.error }}
-              onCancel={() => uploadAborts.current.get(u.key)?.()}
-            />
-          ))}
-          {bigUploads
-            .filter((u) => u.board_id === boardId)
-            .map((u) => (
+        layers={
+          <>
+            <FarSnapshot active={snap} scale={settledS} worldRef={worldRef} rects={rects} cards={cards} files={files} skip={liveIds} version={rectsVersion} drawn={shownKey} onDrawn={setSnapReady} />
+            {arrowLayer}
+            {cardLayer}
+            {selFrames}
+            {uploads.map((u) => (
               <UploadCard
-                key={u.id}
-                u={u}
-                onCancel={() => cancelUpload(u.id)}
-                onRemove={() => cancelUpload(u.id)}
-                onFailedTap={() => {
-                  if (u.reason === 'space' && retryUpload(u.id)) return;
-                  repickFor.current = u.id;
-                  repickInput.current.click();
-                }}
+                key={u.key}
+                u={{ ...u, id: u.key, status: u.error ? 'failed' : 'uploading', message: u.error }}
+                onCancel={() => uploadAborts.current.get(u.key)?.()}
               />
             ))}
-        </div>
-
+            {bigUploads
+              .filter((u) => u.board_id === boardId)
+              .map((u) => (
+                <UploadCard
+                  key={u.id}
+                  u={u}
+                  onCancel={() => cancelUpload(u.id)}
+                  onRemove={() => cancelUpload(u.id)}
+                  onFailedTap={() => {
+                    if (u.reason === 'space' && retryUpload(u.id)) return;
+                    repickFor.current = u.id;
+                    repickInput.current.click();
+                  }}
+                />
+              ))}
+          </>
+        }
+      >
         {loaded && !topCards.length && !uploads.length && !bigUploads.some((u) => u.board_id === boardId) && (
           <div className="empty-hint">
             {canAdd() ? 'Add a card from the left toolbar, drop images here, or paste a link.' : 'Nothing on this board yet.'}
@@ -2611,7 +2566,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
             <Icon name="fit" size={16} />
           </button>
         </div>
-      </div>
+      </Canvas>
 
       {ghost && (
         <div className="tool-ghost" style={{ left: ghost.x, top: ghost.y }}>

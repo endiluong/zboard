@@ -175,6 +175,23 @@ const [, topY] = /translate\([-\d.e]+px, ([-\d.e]+)px/.exec(await page.locator('
 const long = await drawnList();
 check(short > 0 && gone === 0 && long > short && -topY / 0.45 > short, 'a column whose cards grew while it was off the screen is there when the screen comes to its new end', JSON.stringify({ short, gone, long, top: Math.round(-topY / 0.45) }));
 
+// A column dragged below 20% keeps the text of its cards, also while it moves (the picture waits until it is still).
+await at(200, 100, 0.17);
+await page.waitForSelector('.world.snap', { state: 'attached' });
+const box2 = await page.locator(`[data-card-id="${column.id}"]`).boundingBox();
+const grab = { x: box2.x + box2.width / 2, y: box2.y + 3 };
+await page.mouse.move(grab.x, grab.y);
+await page.mouse.down();
+const texts = new Set();
+for (let i = 1; i <= 40; i++) {
+  await page.mouse.move(grab.x + i * 2, grab.y + i);
+  if (i > 5) texts.add(await page.evaluate((id) => getComputedStyle(document.querySelector(`[data-card-id="${id}"] .note-body`)).visibility, kid1.id));
+}
+const liveNow = await page.evaluate((id) => document.querySelector(`[data-card-id="${id}"]`).classList.contains('live'), column.id);
+await page.keyboard.press('Escape');
+await page.mouse.up();
+check(liveNow && [...texts].join() === 'visible', 'a column dragged below 20% shows the text of its cards while it moves', JSON.stringify({ liveNow, texts: [...texts] }));
+
 check(!errors.length, 'no page errors', errors.join());
 await browser.close();
 done();
