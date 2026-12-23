@@ -3,7 +3,7 @@ import { act, createElement as h, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, test } from 'vitest';
 import { createBoard, type BoardElement } from '@scope/board-core';
-import { BoardProvider, Canvas, defineElementTypes, useBoard, useBoardApi, useBoardEvent } from '@scope/board-react';
+import { BoardProvider, Canvas, defineElementTypes, Host, Slot, useBoard, useBoardApi, useBoardEvent } from '@scope/board-react';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const el = (id: string): BoardElement => ({ id, type: 'note', x: 0, y: 0, w: 240, h: null, z: 0, parent: null, order: null });
@@ -111,4 +111,15 @@ test('element types: one without a Body or a width is refused by name', () => {
   expect(() => defineElementTypes({ note: { ...ok, width: NaN } }, ok)).toThrow('"note" needs a width');
   expect(() => defineElementTypes({ note: { width: 1 } as typeof ok }, ok)).toThrow('"note" has no Body');
   expect(() => defineElementTypes({}, { ...ok, width: 0 })).toThrow('"unknown"');
+});
+
+test('a layout puts the parts in their places, in order, and can move or drop one', () => {
+  const parts = { zoom: h('i', null, 'zoom'), tools: h('i', null, 'tools'), toast: null };
+  const screen = (layout: Record<string, string[]>) => h(Host, { layout, parts }, h('nav', null, h(Slot, { name: 'side' })), h('footer', null, h(Slot, { name: 'bottom' })));
+  const { box, root } = show(screen({ side: ['tools'], bottom: ['toast', 'zoom'] }));
+  expect(box.innerHTML).toBe('<nav><i>tools</i></nav><footer><i>zoom</i></footer>');
+  act(() => root.render(screen({ side: ['zoom', 'tools'] })));
+  expect(box.innerHTML).toBe('<nav><i>zoom</i><i>tools</i></nav><footer></footer>');
+  expect(() => show(screen({ side: ['clock'] }))).toThrow('"clock" in "side"');
+  expect(() => show(h(Slot, { name: 'side' }))).toThrow('inside a <Host>');
 });

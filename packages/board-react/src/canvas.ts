@@ -23,6 +23,8 @@ export interface CanvasProps extends Omit<HTMLAttributes<HTMLDivElement>, 'class
 }
 
 const DOT_PX = 1.2;
+/** How big the canvas counts as until it is measured. */
+export const FIRST_SIZE: Size = { w: 1200, h: 800 };
 
 /** The board on the page: it shows the view, listens to the wheel, and keeps the world sharp after a zoom. */
 export const Canvas = forwardRef<HTMLDivElement, CanvasProps>(function Canvas({ board: own, classNames = {}, grid = 24, layers, children, worldRef, onResize, ...rest }, ref) {
@@ -32,7 +34,7 @@ export const Canvas = forwardRef<HTMLDivElement, CanvasProps>(function Canvas({ 
   const dots = useRef<HTMLDivElement>(null);
   useImperativeHandle(ref, () => canvas.current!, []);
   useImperativeHandle(worldRef, () => world.current!, []);
-  const [size, setSize] = useState<Size>({ w: 1200, h: 800 }); // until it is measured
+  const [size, setSize] = useState(FIRST_SIZE);
   const newest = useRef(onResize);
   useLayoutEffect(() => void (newest.current = onResize));
 

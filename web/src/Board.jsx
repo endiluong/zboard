@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { bornOrder, boundsOf, createBoard, edgePoint, intersects, packTight, stackOrder } from '@scope/board-core';
 import { boxIn, drawResize } from '@scope/board-dom';
-import { Canvas, useBoard, useBoardEvent } from '@scope/board-react';
+import { BoardProvider, Canvas, FIRST_SIZE, Host, Slot, useBoard, useBoardEvent } from '@scope/board-react';
 import { api, openEvents, uploadFile, uploadFiles, uploadLimit } from './api.js';
 import { PIECE, cancelUpload, getJobs, onFinished, repickUpload, resumeUploads, retryUpload, startUpload, subscribe } from './uploads.js';
 import { bootDone } from './boot.js';
@@ -11,27 +11,33 @@ import ContextMenu from './ContextMenu.jsx';
 import MoveTo from './MoveTo.jsx';
 import { landing } from './land.js';
 import CoverPicker from './Cover.jsx';
-import { setInClipper } from './clipper.js';
+import { arrowStyle } from './arrows.js';
+import { menuItems } from './boardMenu.js';
+import { useClipboard } from './clipboard.js';
+import { layout } from './layout.js';
+import FormatBar from './parts/FormatBar.jsx';
+import Toast from './parts/Toast.jsx';
+import Toolbar from './parts/Toolbar.jsx';
+import ZoomBar from './parts/ZoomBar.jsx';
+import { TOOLS } from './tools.js';
 import ImageEditor from './ImageEditor.jsx';
 import FarSnapshot from './FarSnapshot.jsx';
 import { dropTargetAt, hitAt, useBoardInput } from './boardInput.js';
 import { createCardIndex } from './cardIndex.js';
 import { CULL_AFTER, cullKeyAt } from './culling.js';
-import LabelPicker from './Labels.jsx';
-import ColorPicker from './ColorPicker.jsx';
 import DrawLayer from './Draw.jsx';
 import { inkBounds, mapStrokes } from './ink.js';
 import SavedPanel, { CLIP_DRAG_TYPE } from './SavedPanel.jsx';
 import { createSync, patched } from './sync.js';
 import { cachedBoard, fetchBoard, prefetchBoard, remember } from './boardCache.js';
 import { Icon } from './icons.jsx';
-import { PDF_SUPPORTED, fileUrl, isPdf, makePdfPreview } from './pdf.js';
+import { fileUrl, isPdf, makePdfPreview } from './pdf.js';
 import { isVideo, makeVideoPreview } from './video.js';
-import { isText } from './text.js';
+import { readable } from './text.js';
 import VideoPlayer from './VideoPlayer.jsx';
 import { formatBytes } from './Menu.jsx';
 import { DEMO } from './demo.js';
-import { canAdd, isMaster, mayArrange, mayPatch, owns, whoAmI } from './role.js';
+import { MASTER_ONLY, NOT_YOURS, VIEW_ONLY, canAdd, isMaster, mayArrange, mayPatch, owns, whoAmI } from './role.js';
 import UploadCard from './UploadCard.jsx';
 
 // PDFs up to this size get their preview drawn from the picked file itself; bigger ones from the
@@ -42,16 +48,10 @@ const PREVIEW_FROM_MEMORY = 20 * 1024 * 1024;
 // highlighter only when a .md or .txt file is.
 const PdfReader = lazy(() => import('./PdfReader.jsx'));
 const TextReader = lazy(() => import('./TextReader.jsx'));
-// Files that open in a reader (full screen, or inside their card) rather than downloading.
-const readable = (f) => (isPdf(f) && PDF_SUPPORTED) || isText(f);
-import { COLORS, byId, cardFileId, clamp, htmlText, isImageFile, isUrl, sortBetween, textToHtml, uid } from './util.js';
+import { byId, cardFileId, clamp, htmlText, isImageFile, isUrl, sortBetween, textToHtml, uid } from './util.js';
 
 const EMPTY = new Set();
 const GRID = 24; // the dotted background's gap, in world px
-// What to say when a password may not do something. The server refuses it as well.
-const VIEW_ONLY = 'This password can only look';
-const NOT_YOURS = 'This password can only change what it made';
-const MASTER_ONLY = 'Only the master password can delete';
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 // The card an element belongs to: the card itself, or the selected card whose frame (and handles) it is
@@ -67,46 +67,12 @@ function elementOf(c) {
   return el;
 }
 
-// Copied cards live in localStorage (shared by every tab) and, as application/x-zboard, on the system clipboard.
-const CLIP_KEY = 'zb:clipboard';
-const CLIP_TYPE = 'application/x-zboard';
-function readClip() {
-  try {
-    const c = JSON.parse(localStorage.getItem(CLIP_KEY));
-    return c?.zboard ? c : null;
-  } catch {
-    return null;
-  }
-}
-
 function loadView(id) {
   try {
     const v = JSON.parse(localStorage.getItem('zb:view:' + id));
     if (v && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.s)) return v;
   } catch {}
   return null;
-}
-
-// extra: on a phone-width bar these sit under "More" so the rest fit without scrolling.
-const TOOLS = [
-  { kind: 'note', label: 'Note', icon: 'note' },
-  { kind: 'todo', label: 'To-do', icon: 'todo', extra: true },
-  { kind: 'link', label: 'Link', icon: 'link', extra: true },
-  { kind: 'image', label: 'Image', icon: 'image' },
-  ...(DEMO ? [] : [{ kind: 'file', label: 'File', icon: 'file', extra: true }]), // no PDFs or files in the demo
-  { kind: 'color', label: 'Color', icon: 'swatch', extra: true },
-  { kind: 'board', label: 'Board', icon: 'board' },
-  { kind: 'column', label: 'Column', icon: 'column', extra: true },
-];
-
-// Where the edge of a w×h box centred at (cx, cy) meets the line towards (tx, ty).
-// Arrow look from its data: heads at start/end, dashed, weight 1-3 (thin, normal, thick).
-const ARROW_WEIGHTS = { 1: 1.25, 2: 2, 3: 3.5 };
-const ARROW_COLORS = [null, '#23221f', '#ef4444', '#f2783c', '#f6c445', '#6dd36d', '#38bdb0', '#4f7cf7', '#a26bf0', '#ec6fcf'];
-function arrowStyle(a) {
-  const d = a.data || {};
-  const weight = [1, 2, 3].includes(d.weight) ? d.weight : 2;
-  return { start: !!d.start, end: d.end !== false, dashed: !!d.dashed, weight, width: ARROW_WEIGHTS[weight] };
 }
 
 export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved, onClipCount }) {
@@ -152,12 +118,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const view = viewNow(); // not the state's: a render in the middle of a pan must see where the board is now
   const [sel, setSel] = useState(EMPTY);
   const [selArrow, setSelArrow] = useState(null);
-  const [arrowLabel, setArrowLabel] = useState(false); // label box open in the arrow bar
-  const [arrowColorOpen, setArrowColorOpen] = useState(false);
-  useEffect(() => {
-    setArrowLabel(false);
-    setArrowColorOpen(false);
-  }, [selArrow]);
   const [editing, setEditing] = useState(null);
   const [box, setBox] = useState(null);
   const [hint, setHint] = useState(null);
@@ -172,26 +132,18 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const [uploads, setUploads] = useState([]); // files on their way up, shown as placeholder cards
   const uploadAborts = useRef(new Map());
   const [toast, setToast] = useState(null);
-  const [colorOpen, setColorOpen] = useState(false);
   const [coverFor, setCoverFor] = useState(null); // board card whose cover picker is open
   const [drawing, setDrawing] = useState(null); // { cardId, strokes } while drawing mode is open
-  const [pop, setPop] = useState(null); // open popover of the action panel: { kind, top, left, bottom }
   const [imgEdit, setImgEdit] = useState(null); // image card in the crop/rotate editor
-  const wrapRef = useRef(null);
   const replaceInput = useRef(null);
   const replaceFor = useRef(null);
   useEffect(() => {
     if (coverFor && !sel.has(coverFor)) setCoverFor(null);
   }, [sel, coverFor]);
-  useEffect(() => setPop(null), [sel, selArrow]);
   const [ctx, setCtx] = useState(null); // open context menu: { x, y, ids, at }
   const [moveIds, setMoveIds] = useState(null); // cards the "Move to board" window is open for
   const [boardList, setBoardList] = useState([]);
   const [clips, setClips] = useState([]);
-  const [cutIds, setCutIds] = useState(() => {
-    const clip = readClip();
-    return clip?.cut && clip.board === boardId ? new Set(clip.cards.map((c) => c.id)) : EMPTY;
-  });
   const [rectsVersion, setRectsVersion] = useState(0);
 
   const S = useRef({});
@@ -457,7 +409,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   // The scale the view last came to rest at. Heavy work, like the image-size swap, goes by this one.
   const [settledS, setSettledS] = useState(view.s);
   useBoardEvent('settle', ({ view }) => setSettledS(view.s), { board: engine });
-  const [canvasSize, setCanvasSize] = useState({ w: 1200, h: 800 });
+  const [canvasSize, setCanvasSize] = useState(FIRST_SIZE);
 
   // Jump to ?focus=<card> once it is there. On a big board one that is off screen isn't drawn, so not
   // measured either: then go by its own place, or its column's.
@@ -1182,7 +1134,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       const ids = pick(only).filter((id) => cs[id]);
       const before = ids.map((id) => ({ id, color: cs[id].color ?? null }));
       patchCards(ids.map((id) => ({ id, color })), () => patchCards(before));
-      setColorOpen(false);
     },
     [patchCards]
   );
@@ -1415,196 +1366,16 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     [boardId, moveCards]
   );
   const openMoveTo = (ids) => {
-    setPop(null);
     setMoveIds(ids);
     loadBoards();
   };
 
-  // ---------- clipboard ----------
-  const copySelection = useCallback(
-    (cut = false, only = null) => {
-      const cs = S.current.cards;
-      const ids = new Set([...(only || S.current.sel)].filter((id) => cs[id]));
-      if (!ids.size) return null;
-      for (const c of Object.values(cs)) if (c.column_id && ids.has(c.column_id)) ids.add(c.id);
-      if (cut && ![...ids].every((id) => owns(cs[id]))) {
-        notify(canAdd() ? NOT_YOURS : VIEW_ONLY);
-        return null;
-      }
-      const cards = [...ids].map((id) => cs[id]);
-      const plain = (c) => cardTypes.get(c.type).text(c);
-      const clip = {
-        zboard: 1,
-        cut,
-        board: boardId,
-        at: Date.now(),
-        cards: cards.map(({ child, ...c }) => c),
-        arrows: Object.values(S.current.arrows).filter((a) => ids.has(a.from_card) && ids.has(a.to_card)),
-        text: cards.map(plain).filter(Boolean).join('\n\n'),
-      };
-      try {
-        localStorage.setItem(CLIP_KEY, JSON.stringify(clip));
-      } catch {}
-      setCutIds(cut ? ids : EMPTY);
-      const top = cards.filter((c) => !c.column_id || !ids.has(c.column_id)).length;
-      notify(`${cut ? 'Cut' : 'Copied'} ${top} card${top > 1 ? 's' : ''}`);
-      return clip;
-    },
-    [boardId, notify]
-  );
-
-  // The menu has no clipboard event to write into, so use the async API (custom types need the "web " prefix).
-  const toSystemClipboard = (clip) => {
-    const text = clip.text || ' ';
-    try {
-      const item = new ClipboardItem({
-        'text/plain': new Blob([text], { type: 'text/plain' }),
-        ['web ' + CLIP_TYPE]: new Blob([JSON.stringify(clip)], { type: 'web ' + CLIP_TYPE }),
-      });
-      navigator.clipboard.write([item]).catch(() => navigator.clipboard.writeText(text).catch(() => {}));
-    } catch {
-      navigator.clipboard?.writeText(text).catch(() => {});
-    }
-  };
-
-  // Paste copied cards with their top-left corner at `at`. A cut moves the originals instead.
-  const pasteClip = useCallback(
-    async (clip, at) => {
-      const inClip = new Set(clip.cards.map((c) => c.id));
-      const top = clip.cards.filter((c) => !c.column_id || !inClip.has(c.column_id));
-      if (!top.length) return;
-      const minX = Math.min(...top.map((c) => c.x));
-      const minY = Math.min(...top.map((c) => c.y));
-      const place = (c) => ({ x: Math.round(at.x + c.x - minX), y: Math.round(at.y + c.y - minY) });
-      if (clip.cut) {
-        try {
-          localStorage.removeItem(CLIP_KEY);
-        } catch {}
-        setCutIds(EMPTY);
-        const back = top.map((c) => ({ id: c.id, board_id: clip.board, x: c.x, y: c.y, column_id: c.column_id ?? null, sort: c.sort ?? null }));
-        await patchCards(
-          top.map((c) => ({ id: c.id, board_id: boardId, column_id: null, ...place(c) })),
-          async () => {
-            await patchCards(back);
-            load();
-          }
-        );
-        load(); // arrows and stacked cards that came along
-        setSel(new Set(top.map((c) => c.id)));
-        return;
-      }
-      const ids = new Map(clip.cards.map((c) => [c.id, uid()]));
-      const isTop = new Set(top.map((c) => c.id));
-      const list = [...top, ...clip.cards.filter((c) => !isTop.has(c.id))].map((c) => {
-        const n = { id: ids.get(c.id), type: c.type, w: c.w, color: c.color, data: { ...c.data } };
-        if (isTop.has(c.id)) Object.assign(n, place(c));
-        else Object.assign(n, { column_id: ids.get(c.column_id), sort: c.sort });
-        if (c.type === 'board') {
-          n.copyFrom = c.data.boardId;
-          delete n.data.boardId;
-        }
-        return n;
-      });
-      const made = await createCards(list);
-      if (!made.length) return;
-      for (const a of clip.arrows || []) {
-        if (ids.has(a.from_card) && ids.has(a.to_card)) createArrow(ids.get(a.from_card), ids.get(a.to_card), { record: false, label: a.label, color: a.color, data: a.data });
-      }
-      setSel(new Set(top.map((c) => ids.get(c.id))));
-    },
-    [boardId, patchCards, createCards, createArrow, load]
-  );
-
-  // Menu paste: whatever the system clipboard holds if the browser lets us read it, else our own copy.
-  const pasteAt = useCallback(
-    async (at) => {
-      try {
-        for (const it of (await navigator.clipboard?.read?.()) || []) {
-          if (it.types.includes('web ' + CLIP_TYPE)) return pasteClip(JSON.parse(await (await it.getType('web ' + CLIP_TYPE)).text()), at);
-          const img = it.types.find((t) => t.startsWith('image/'));
-          if (img) return addImages([new File([await it.getType(img)], 'pasted.' + img.split('/')[1], { type: img })], at);
-          if (it.types.includes('text/plain')) {
-            const text = await (await it.getType('text/plain')).text();
-            const stored = readClip();
-            if (stored && stored.text === text) return pasteClip(stored, at);
-            if (text.trim()) return isUrl(text) ? addLink(text.trim(), at) : addText(text, at);
-          }
-        }
-      } catch {
-        // No permission (or plain http): fall back to our own copy.
-      }
-      const stored = readClip();
-      if (stored) return pasteClip(stored, at);
-      notify('Nothing to paste');
-    },
-    [pasteClip, addImages, addLink, addText, notify]
-  );
-
-  // A cut pasted in another tab clears the dimming here.
-  useEffect(() => {
-    const onStorage = (e) => {
-      if (e.key !== CLIP_KEY) return;
-      const clip = readClip();
-      setCutIds(clip?.cut && clip.board === boardId ? new Set(clip.cards.map((c) => c.id)) : EMPTY);
-    };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, [boardId]);
-
   // ---------- context menu ----------
   const showMenu = (cx, cy, at, ids) => {
-    setColorOpen(false);
     setCtx({ x: cx, y: cy, ids, at: { x: Math.round(at.x), y: Math.round(at.y) } });
     loadBoards();
   };
   const closeMenu = useCallback(() => setCtx(null), []);
-
-  function menuItems({ ids, at }) {
-    if (!ids) {
-      return [
-        ...(canAdd()
-          ? [
-              { label: 'Paste', icon: 'paste', shortcut: 'Ctrl+V', onClick: () => pasteAt(at) },
-              { separator: true },
-              ...TOOLS.map((t) => ({ label: t.label, icon: t.icon, onClick: () => addTool(t.kind, at) })),
-              { separator: true },
-            ]
-          : []),
-        { label: 'Select all', icon: 'select', shortcut: 'Ctrl+A', onClick: selectAll },
-        { label: 'Fit to screen', icon: 'fit', onClick: fitAll },
-      ];
-    }
-    const cs = S.current.cards;
-    const single = ids.length === 1 ? cs[ids[0]] : null;
-    const own = ids.every((id) => owns(cs[id]));
-    const movable = canMove(ids);
-    const many = ids.length > 1 ? ` ${ids.length} cards` : '';
-    const child = single?.type === 'board' && !DEMO ? boardList.find((b) => b.id === single.data.boardId) : null;
-    const opens = single && ['board', 'link', 'image', 'file'].includes(single.type);
-    const readFile = single?.type === 'file' && readable(S.current.files[single.data.fileId]) && S.current.files[single.data.fileId];
-    return [
-      single && (opens || own) && { label: readFile ? 'Read' : opens ? 'Open' : 'Edit', icon: opens ? 'open' : 'edit', shortcut: opens ? 'Dbl-click' : 'Enter', onClick: () => (opens ? openCard(single) : startEdit(single.id)) },
-      readFile && { label: 'Read here', icon: 'book', onClick: () => actions.readInCard(single.id) },
-      readFile && { label: 'Download', icon: 'download', onClick: () => downloadFile(readFile) },
-      single && own && opens && single.type !== 'image' && single.type !== 'file' && { label: single.type === 'board' ? 'Rename' : 'Edit link', icon: 'edit', shortcut: 'Enter', onClick: () => startEdit(single.id) },
-      own && single?.type === 'board' && { label: 'Change cover', icon: 'palette', onClick: () => setCoverFor(single.id) },
-      isMaster() && child && { label: child.clipper ? 'Hide from Clipper list' : 'Show in Clipper list', icon: 'inbox', onClick: () => setInClipper(child, !child.clipper).catch(notify) },
-      own && single?.type === 'drawing' && { label: 'Edit drawing', icon: 'draw', shortcut: 'Dbl-click', onClick: () => openDrawing(single) },
-      own && single?.type === 'image' && !single.column_id && { label: single.data.ink ? 'Edit drawing on image' : 'Draw on image', icon: 'draw', onClick: () => openInk(single) },
-      single && (opens || own) && { separator: true },
-      { label: 'Copy' + many, icon: 'copy', shortcut: 'Ctrl+C', onClick: () => { const c = copySelection(false, ids); if (c) toSystemClipboard(c); } }, // prettier-ignore
-      own && { label: 'Cut' + many, icon: 'cut', shortcut: 'Ctrl+X', onClick: () => { const c = copySelection(true, ids); if (c) toSystemClipboard(c); } }, // prettier-ignore
-      canAdd() && { label: 'Paste', icon: 'paste', shortcut: 'Ctrl+V', onClick: () => pasteAt(at) },
-      canAdd() && { label: 'Duplicate', icon: 'duplicate', shortcut: 'Ctrl+D', onClick: () => duplicate(ids) },
-      own && { separator: true },
-      movable && { label: 'Move to board', icon: 'moveTo', onClick: () => openMoveTo(ids) },
-      own && { label: 'Colour', icon: 'palette', submenu: COLORS.map((c) => ({ label: c.label, swatch: c.id, onClick: () => setColor(c.id, ids) })) },
-      own && { label: 'Bring to front', icon: 'front', onClick: () => bringToFront(ids) },
-      own && { label: 'Send to back', icon: 'back', onClick: () => sendToBack(ids) },
-      isMaster() && { separator: true },
-      isMaster() && { label: 'Delete' + many, icon: 'trash', shortcut: 'Del', danger: true, onClick: () => deleteCards(ids) },
-    ].filter(Boolean);
-  }
 
   // ---------- drop targets ----------
   const findHint = useCallback(
@@ -1729,7 +1500,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   };
   const labelArrow = (id) => {
     setSelArrow(id);
-    setArrowLabel(true);
     setTimeout(() => document.querySelector('.item-actions [aria-label="Label"]')?.click(), 0);
   };
 
@@ -1737,7 +1507,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const stopTyping = () => S.current.editing && document.activeElement?.blur?.();
   const input = useBoardInput(engine, {
     ...{ S, boardId, cards, sel, selArrow, rects, pointer, space, isMac: IS_MAC, idAt: cardIdAt, canvas: () => canvasRef.current, cardNode },
-    ...{ setCards, setSel, setSelArrow, setBox, setHint, setDragIds, setTempArrow, setGhost, setEditing, setColorOpen, liftCard },
+    ...{ setCards, setSel, setSelArrow, setBox, setHint, setDragIds, setTempArrow, setGhost, setEditing, liftCard },
     ...{ load, patchCards, moveCards, createArrow, suckInto, shrinkDragged, stopTyping, openMenu: showMenu },
     raise: (z) => (zHigh.current = Math.max(zHigh.current, z)), // new cards go above what was dragged
     searchTag: (tag) => window.dispatchEvent(new CustomEvent('zb:search', { detail: { tag } })),
@@ -1748,7 +1518,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     },
     onTap(id) {
       if (id) holdPanel();
-      else setColorOpen(false);
       if (S.current.editing !== id) stopTyping();
     },
     onActivate(hit, how, target) {
@@ -1759,7 +1528,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   useEffect(() => () => engine.destroy(), [engine]); // after the input has ended what it held
 
   // ---------- keyboard, paste, drop ----------
-  const clipEventAt = useRef(0);
   // Where pasted things go: under the pointer if it is over the board, else the middle of the screen.
   const pointerWorld = useCallback(() => {
     const p = pointer.current;
@@ -1767,6 +1535,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const inside = p && p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom;
     return inside ? toWorld(p.x, p.y) : centerWorld();
   }, [toWorld, centerWorld]);
+  const { cutIds, copy, pasteAt, clipKey } = useClipboard({ S, boardId, notify, patchCards, createCards, createArrow, load, setSel, addImages, addLink, addText, pointerWorld });
 
   useEffect(() => {
     const down = (e) => {
@@ -1784,7 +1553,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         } else {
           setSel(EMPTY);
           setSelArrow(null);
-          setColorOpen(false);
         }
         return;
       }
@@ -1796,7 +1564,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       if (e.target.closest?.('.card-reader')) return;
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
-      const { sel, selArrow, cards } = S.current;
+      const { sel, selArrow } = S.current;
       if (e.key === ' ') {
         space.current = true;
         engine.setSpacePan(true);
@@ -1809,15 +1577,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         e.preventDefault();
         selectAll();
       } else if (mod && (key === 'c' || key === 'x' || key === 'v')) {
-        // The copy/cut/paste events below do the work; this is the fallback if the browser sends none.
-        const t = Date.now();
-        setTimeout(() => {
-          if (clipEventAt.current >= t) return;
-          if (key === 'v') {
-            const clip = readClip();
-            if (clip) pasteClip(clip, pointerWorld());
-          } else if (sel.size) copySelection(key === 'x');
-        }, 80);
+        clipKey(key);
       } else if (mod && key === 'd') {
         e.preventDefault();
         duplicate();
@@ -1843,59 +1603,13 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         canvasRef.current?.classList.remove('panning');
       }
     };
-    const copyOrCut = (e) => {
-      if (e.target.closest?.('input, textarea, [contenteditable="true"], .card-reader, .text-reader') || !S.current.sel.size) return;
-      clipEventAt.current = Date.now();
-      const clip = copySelection(e.type === 'cut');
-      if (!clip) return;
-      e.preventDefault();
-      e.clipboardData.setData('text/plain', clip.text || ' ');
-      e.clipboardData.setData(CLIP_TYPE, JSON.stringify(clip));
-    };
-    const paste = (e) => {
-      if (S.current.drawing || e.target.closest?.('input, textarea, [contenteditable="true"]')) return;
-      const dt = e.clipboardData;
-      if (!dt) return;
-      clipEventAt.current = Date.now();
-      const at = pointerWorld();
-      // Cards copied in ZBoard (this tab or another): our own format, or our plain text echo.
-      let clip = null;
-      try {
-        clip = JSON.parse(dt.getData(CLIP_TYPE) || 'null');
-      } catch {}
-      const stored = readClip();
-      const plainText = dt.getData('text/plain');
-      if (!clip?.zboard && stored && (plainText === stored.text || (!plainText && !dt.files.length))) clip = stored;
-      if (clip?.zboard) {
-        e.preventDefault();
-        pasteClip(clip, at);
-        return;
-      }
-      const files = [...dt.files];
-      if (files.length) {
-        e.preventDefault();
-        addImages(files, at);
-        return;
-      }
-      const text = dt.getData('text/plain');
-      if (!text?.trim()) return;
-      e.preventDefault();
-      if (isUrl(text)) addLink(text.trim(), at);
-      else addText(text, at);
-    };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', upKey);
-    window.addEventListener('paste', paste);
-    window.addEventListener('copy', copyOrCut);
-    window.addEventListener('cut', copyOrCut);
     return () => {
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', upKey);
-      window.removeEventListener('paste', paste);
-      window.removeEventListener('copy', copyOrCut);
-      window.removeEventListener('cut', copyOrCut);
     };
-  }, [lightbox, reader, player, undo, duplicate, deleteArrow, deleteCards, startEdit, engine, fitAll, selectAll, copySelection, pasteClip, pointerWorld, addImages, addLink, addText]);
+  }, [lightbox, reader, player, undo, duplicate, deleteArrow, deleteCards, startEdit, engine, fitAll, selectAll, clipKey]);
 
   const onDragOver = (e) => {
     const types = [...e.dataTransfer.types];
@@ -2132,9 +1846,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   // doesn't render, so each one that is drawn must also be listed in `followsView` further down, or it
   // stays put while the board moves and jumps when the pan ends.
   const selA = selArrow ? arrows[selArrow] : null;
-  let arrowBar = null;
-  // The selected arrow's actions live in the side panel, so nothing here is placed from `view`.
-  if (selA && rects.current.get(selA.from_card) && rects.current.get(selA.to_card)) arrowBar = { a: selA, st: arrowStyle(selA) };
+  let selectedArrow = null;
+  // Its actions live in the toolbar, so nothing here is placed from `view`.
+  if (selA && rects.current.get(selA.from_card) && rects.current.get(selA.to_card)) selectedArrow = { a: selA, st: arrowStyle(selA) };
 
   // Cover picker sits under its board card, kept on screen.
   const coverCard = coverFor && cards[coverFor]?.child?.id ? cards[coverFor] : null;
@@ -2166,521 +1880,227 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       selBox = { x: clamp(((x1 + x2) / 2) * view.s + view.x, 124, Math.max(124, cw - 124)), y: Math.max(56, y1 * view.s + view.y) };
     }
   }
-  const single = sel.size === 1 ? cards[[...sel][0]] : null;
   const editingNote = editing && cards[editing]?.type === 'note';
   // A pan step must render when other cards come near the screen, or while something outside the world layer
   // follows the view: the format bar, the cover picker, the drawing layer.
   const followsView = !!(editingNote || coverCard || drawing);
   needsRender.current = (v) => followsView || cullKeyAt(v, canvasSize, topCards.length) !== cullKey;
 
-  const fmt = (cmd, arg) => (e) => {
-    e.preventDefault();
-    if (cmd === 'heading') {
-      const cur = String(document.queryCommandValue('formatBlock') || '').toLowerCase();
-      document.execCommand('formatBlock', false, cur === 'h3' ? 'div' : 'h3');
-    } else document.execCommand(cmd, false, arg);
-  };
-
-  // ---------- action panel (left toolbar flips to the selection's actions) ----------
-  const actionsOn = !drawing && !panelHold && (sel.size > 0 || !!arrowBar);
-  const openPop = (kind) => (e) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    const w = wrapRef.current.getBoundingClientRect();
-    setPop((p) => (p?.kind === kind ? null : { kind, top: Math.max(8, r.top - w.top), left: r.right - w.left + 8, bottom: w.bottom - r.top + 8 }));
-  };
-  const act = (label, icon, onClick, extra = {}) => (
-    <button key={label} className={'tool act' + (extra.cls ? ' ' + extra.cls : '') + (extra.on ? ' on' : '') + (extra.pop && pop?.kind === extra.pop ? ' open' : '')} onClick={onClick} data-tip={extra.tip || label} aria-label={extra.aria || label} aria-pressed={extra.pressed}>
-      {typeof icon === 'string' ? <Icon name={icon} size={22} /> : icon}
-      <span>{label}</span>
-    </button>
-  );
-  const selCards = [...sel].map((id) => cards[id]).filter(Boolean);
-  // On a phone the actions of a picture fill the bar: there "Move to board" is the first row under More.
-  const fullBar = single?.type === 'image' && !single.column_id && owns(single);
-  const labelState = {};
-  for (const c of selCards) for (const l of c.data.labels || []) labelState[l] = (labelState[l] || 0) + 1;
-  for (const l of Object.keys(labelState)) labelState[l] = labelState[l] === selCards.length ? 'all' : 'some';
-
-  function panelButtons() {
-    const back = act('Done', 'chevronLeft', () => {
+  // What the toolbar and the menu can do.
+  const app = {
+    ...{ notify, undo, selectAll, fitAll, canMove, openCard, startEdit, openDrawing, openInk, openMoveTo, downloadFile, pickColourFrom, deleteCards, duplicate },
+    ...{ setColor, setStrip, toggleLabel, arrangeGrid, arrangeByLabel, arrangeTight, evenImages, bringToFront, sendToBack, patchArrow, deleteArrow, copy, pasteAt },
+    ...{ editCard: actions.editCard, readInCard: actions.readInCard, editImage: setImgEdit, openTool: input.onToolDown },
+    addTool(kind, at) {
+      const c = centerWorld();
+      addTool(kind, at || { x: Math.round(c.x - cardTypes.get(kind).width / 2), y: Math.round(c.y - 60) });
+    },
+    toggleCover: (id, on) => setCoverFor((f) => (f && !on ? null : id)),
+    takePhoto: () => cameraInput.current.click(),
+    replaceImage(id) {
+      replaceFor.current = id;
+      replaceInput.current.click();
+    },
+    deselect() {
       setSel(EMPTY);
       setSelArrow(null);
-    }, { tip: 'Done (Esc)' });
-    if (arrowBar) {
-      const { a, st } = arrowBar;
-      if (!owns(a)) return [back];
-      return [
-        back,
-        act('Color', <span className="arrow-color-dot" style={{ background: a.color || '#8a867c' }} />, openPop('arrowColor'), { aria: 'Arrow colour', pop: 'arrowColor' }),
-        act('Start', 'arrowStart', () => patchArrow(a.id, { data: { start: !st.start } }), { on: st.start, pressed: st.start, aria: 'Start arrowhead', tip: 'Arrowhead at start' }),
-        act('End', 'arrowEnd', () => patchArrow(a.id, { data: { end: !st.end } }), { on: st.end, pressed: st.end, aria: 'End arrowhead', tip: 'Arrowhead at end' }),
-        act('Label', 'label', openPop('arrowLabel'), { aria: 'Label', pop: 'arrowLabel', tip: 'Label (or double-click the arrow)' }),
-        act('Dashed', 'dashed', () => patchArrow(a.id, { data: { dashed: !st.dashed } }), { on: st.dashed, pressed: st.dashed }),
-        act(
-          'Weight',
-          <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
-            <line x1="3" y1="11" x2="19" y2="11" stroke="currentColor" strokeWidth={st.width + 0.5} strokeLinecap="round" />
-          </svg>,
-          () => patchArrow(a.id, { data: { weight: (st.weight % 3) + 1 } }),
-          { tip: `Weight: ${['thin', 'normal', 'thick'][st.weight - 1]} (click to change)` }
-        ),
-        isMaster() && act('Delete', 'trash', () => deleteArrow(a.id), { aria: 'Delete arrow', tip: 'Delete (Del)' }),
-      ];
-    }
-    const out = [back];
-    const t = single?.type;
-    const own = selCards.every(owns);
-    if (single && !own) {
-      // Somebody else's card: it can be looked at.
-      if (t === 'board' || t === 'link' || t === 'image') out.push(act('Open', 'open', () => openCard(single)));
-      else if (t === 'file') out.push(act(readable(files[single.data.fileId]) ? 'Read' : 'Download', readable(files[single.data.fileId]) ? 'open' : 'download', () => openCard(single)));
-    } else if (single) {
-      if (t === 'board') out.push(act('Open', 'open', () => openCard(single)), act('Cover', 'image', () => setCoverFor((f) => (f ? null : single.id)), { tip: 'Cover: icon, text and colour' }));
-      else if (t === 'link') out.push(act('Open', 'open', () => openCard(single)), act('Edit', 'edit', () => startEdit(single.id), { aria: 'Edit link', tip: 'Edit link (Enter)' }));
-      else if (t === 'image') {
-        if (!single.column_id) out.push(act('Draw on', 'draw', () => openInk(single), { aria: 'Draw on image', tip: 'Draw on image' }));
-        out.push(act('Edit', 'crop', () => setImgEdit(single.id), { aria: 'Edit image', tip: 'Crop and rotate' }), act('Caption', 'caption', () => actions.editCard(single.id), { tip: 'Caption (searchable)' }));
-      } else if (t === 'file') {
-        const read = readable(files[single.data.fileId]);
-        out.push(act(read ? 'Read' : 'Download', read ? 'open' : 'download', () => openCard(single), { tip: read ? 'Read (double-click)' : 'Download' }), act('Caption', 'caption', () => actions.editCard(single.id), { tip: 'Caption (searchable)' }));
-      } else if (t === 'drawing') out.push(act('Edit', 'draw', () => openDrawing(single), { aria: 'Edit drawing', tip: 'Edit drawing (double-click)' }));
-      else out.push(act('Edit', 'edit', () => startEdit(single.id), { tip: 'Edit (Enter)' }));
-    }
-    if (own && !selCards.every((c) => c.type === 'drawing' || c.type === 'color')) out.push(act('Color', 'palette', openPop('color'), { aria: 'Colour', pop: 'color', tip: 'Colour' }));
-    const tidy = selCards.every(mayArrange);
-    if (tidy) out.push(act('Labels', 'tag', openPop('labels'), { pop: 'labels', tip: 'Labels (searchable)' }));
-    if (tidy && selCards.filter((c) => !c.column_id).length > 1) out.push(act('Arrange', 'grid', openPop('arrange'), { pop: 'arrange', aria: 'Arrange', tip: 'Arrange: tidy grid, group by label, pack tight, even image sizes' }));
-    if (selCards.length && canMove([...sel])) out.push(act('Move', 'moveTo', () => openMoveTo([...sel]), { aria: 'Move to board', tip: 'Move to another board', cls: fullBar && 'tool-extra' }));
-    out.push(act('More', 'dots', openPop('more'), { pop: 'more', aria: 'More actions', tip: 'More' }));
-    return out;
-  }
-
-  function popContent() {
-    const close = () => setPop(null);
-    const row = (label, icon, onClick, extra = {}) =>
-      extra.href ? (
-        <a key={label} className="pop-row" href={extra.href} download={extra.download} onClick={close}>
-          <Icon name={icon} size={16} />
-          {label}
-        </a>
-      ) : (
-        <button
-          key={label}
-          className={'pop-row' + (extra.cls ? ' ' + extra.cls : '') + (extra.danger ? ' danger' : '')}
-          onClick={() => {
-            close();
-            onClick();
-          }}
-        >
-          <Icon name={icon} size={16} />
-          {label}
-          {extra.keys && <kbd>{extra.keys}</kbd>}
-        </button>
-      );
-    if (pop.kind === 'addMore')
-      return (
-        <div className="pop-menu">
-          {TOOLS.filter((t) => t.extra).map((t) =>
-            row(t.label, t.icon, () => {
-              const c = centerWorld();
-              addTool(t.kind, { x: Math.round(c.x - cardTypes.get(t.kind).width / 2), y: Math.round(c.y - 60) });
-            })
-          )}
-        </div>
-      );
-    if (pop.kind === 'color')
-      return (
-        <ColorPicker
-          bg={single?.color ?? null}
-          strip={single?.data.strip ?? null}
-          showStrip={!selCards.every((c) => c.type === 'board')}
-          onBg={(c) => setColor(c)}
-          onStrip={(c) => setStrip(c)}
-        />
-      );
-    if (pop.kind === 'arrange') {
-      const imgCount = selCards.filter((c) => c.type === 'image' && !c.column_id).length;
-      return (
-        <div className="pop-menu">
-          {row('Tidy grid', 'grid', arrangeGrid)}
-          {row('Group by label', 'tag', arrangeByLabel)}
-          {row('Pack tight', 'pack', arrangeTight)}
-          {imgCount > 1 && selCards.every(owns) && row('Even out image sizes', 'resize', evenImages)}
-        </div>
-      );
-    }
-    if (pop.kind === 'labels') return <LabelPicker current={labelState} onToggle={toggleLabel} onClose={close} />;
-    if (pop.kind === 'arrowColor' && arrowBar)
-      return (
-        <div className="pop-swatches">
-          {ARROW_COLORS.map((c) => (
-            <button
-              key={c || 'default'}
-              className={'swatch' + ((arrowBar.a.color || null) === c ? ' on' : '')}
-              style={{ background: c || '#8a867c' }}
-              onClick={() => {
-                patchArrow(arrowBar.a.id, { color: c });
-                close();
-              }}
-              data-tip={c ? c : 'Default grey'}
-              aria-label={'Arrow colour ' + (c || 'default')}
-            />
-          ))}
-        </div>
-      );
-    if (pop.kind === 'arrowLabel' && arrowBar) return arrowLabelInput(close);
-    if (pop.kind === 'more') {
-      const ids = [...sel];
-      const own = selCards.every(owns);
-      const rows = [];
-      if (fullBar && canMove(ids)) rows.push(row('Move to board', 'moveTo', () => openMoveTo(ids), { cls: 'pop-phone' }));
-      if (single?.type === 'image') {
-        const f = files[single.data.fileId];
-        rows.push(
-          row('Open full size', 'open', () => openCard(single)),
-          row('Download original', 'download', null, { href: `/files/${single.data.fileId}?original=1`, download: f?.name || 'image' }),
-          canAdd() && row('Pick a colour…', 'eyedropper', () => pickColourFrom(single)),
-          own &&
-            row('Replace image…', 'replace', () => {
-              replaceFor.current = single.id;
-              replaceInput.current.click();
-            })
-        );
-      }
-      if (single?.type === 'file') {
-        const f = files[single.data.fileId];
-        if (readable(f)) rows.push(row('Read', 'open', () => openCard(single)), row('Read here', 'book', () => actions.readInCard(single.id)));
-        rows.push(row('Download', 'download', null, { href: fileUrl(single.data.fileId), download: f?.name || 'file' }));
-      }
-      rows.push(
-        canAdd() && row('Duplicate', 'duplicate', () => duplicate(ids), { keys: 'Ctrl+D' }),
-        row('Copy', 'copy', () => {
-          const c = copySelection(false, ids);
-          if (c) toSystemClipboard(c);
-        }, { keys: 'Ctrl+C' }),
-        own && row('Bring to front', 'front', () => bringToFront(ids)),
-        own && row('Send to back', 'back', () => sendToBack(ids)),
-        isMaster() && row('Delete', 'trash', () => deleteCards(ids), { danger: true, keys: 'Del' })
-      );
-      return <div className="pop-menu">{rows}</div>;
-    }
-    return null;
-  }
-
-  function arrowLabelInput(close) {
-    const a = arrowBar.a;
-    return (
-      <input
-        className="arrow-label-input"
-        autoFocus
-        placeholder="Label"
-        defaultValue={a.label || ''}
-        aria-label="Arrow label"
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') e.target.blur();
-          if (e.key === 'Escape') {
-            e.target.value = a.label || '';
-            e.target.blur();
-          }
+    },
+  };
+  // The parts of the screen besides the board itself. layout.js says where each one goes.
+  const parts = {
+    toolbar: <Toolbar app={app} cards={cards} files={files} sel={sel} arrow={selectedArrow} hidden={!!drawing || panelHold} moving={moveIds} />,
+    hint: loaded && !topCards.length && !uploads.length && !bigUploads.some((u) => u.board_id === boardId) && (
+      <div className="empty-hint">
+        {canAdd() ? 'Add a card from the left toolbar, drop images here, or paste a link.' : 'Nothing on this board yet.'}
+      </div>
+    ),
+    selectBox: box && <div className="box-select" style={{ left: box.x1 - canvasRef.current.getBoundingClientRect().left, top: box.y1 - canvasRef.current.getBoundingClientRect().top, width: box.x2 - box.x1, height: box.y2 - box.y1 }} />,
+    formatBar: editingNote && selBox && <FormatBar x={selBox.x} y={selBox.y} />,
+    coverPicker: coverCard && (
+      <div className="cover-anchor" style={{ left: coverAt.x, top: coverAt.y }}>
+        <CoverPicker key={coverCard.id} boardId={coverCard.child.id} cover={coverCard.child?.cover} title={coverCard.child?.title} onChange={(cv) => setCover(coverCard.id, cv)} onClose={() => setCoverFor(null)} />
+      </div>
+    ),
+    drawing: drawing && <DrawLayer key={drawing.cardId || 'new'} view={view} canvasRef={canvasRef} initial={drawing.strokes} frame={drawing.frame} onSave={saveDrawing} onCancel={() => setDrawing(null)} />,
+    contextMenu: ctx && <ContextMenu x={ctx.x} y={ctx.y} items={menuItems(ctx, { ...app, cards, files, boards: boardList })} onClose={closeMenu} />,
+    zoom: <ZoomBar onFit={fitAll} />,
+    moveTo: moveIds && (
+      <MoveTo
+        boards={boardList}
+        here={boardId}
+        moving={new Set(moveIds.filter((id) => cards[id]?.type === 'board').map((id) => cards[id].data.boardId))}
+        count={moveIds.filter((id) => !moveIds.includes(cards[id]?.column_id)).length}
+        onMove={(target) => {
+          setMoveIds(null);
+          moveToBoard(moveIds, target);
         }}
-        onBlur={(e) => {
-          const label = e.target.value.trim() || null;
-          if (label !== (a.label || null)) patchArrow(a.id, { label });
-          setArrowLabel(false);
-          close();
+        onClose={() => setMoveIds(null)}
+      />
+    ),
+    imageEditor: imgEdit && cards[imgEdit] && (
+      <ImageEditor
+        fileId={cards[imgEdit].data.fileId}
+        file={files[cards[imgEdit].data.fileId]}
+        crop={cards[imgEdit].data.crop}
+        rotate={cards[imgEdit].data.rotate}
+        onClose={() => setImgEdit(null)}
+        onSave={({ crop, rotate }) => {
+          const c = cards[imgEdit];
+          patchCards([{ id: c.id, data: { crop, rotate } }], () => patchCards([{ id: c.id, data: { crop: c.data.crop ?? null, rotate: c.data.rotate ?? 0 } }]));
+          setImgEdit(null);
         }}
       />
-    );
-  }
+    ),
+    ghost: ghost && (
+      <div className="tool-ghost" style={{ left: ghost.x, top: ghost.y }}>
+        <Icon name={TOOLS.find((t) => t.kind === ghost.kind)?.icon} size={22} />
+      </div>
+    ),
+    saved: savedOpen && (
+      <SavedPanel
+        clips={clips}
+        boardId={boardId}
+        initialScope={savedScope}
+        boardTitles={Object.fromEntries(boardList.map((b) => [b.id, b.title]))}
+        onPlace={(id) => {
+          const c = centerWorld();
+          placeClip(id, { x: c.x - 120, y: c.y - 80 });
+        }}
+        onDropAt={(id, cx, cy) => {
+          const el = document.elementFromPoint(cx, cy);
+          if (!el || !canvasRef.current?.contains(el)) return false;
+          const at = toWorld(cx, cy);
+          placeClip(id, { x: at.x - 40, y: at.y - 30 });
+          return true;
+        }}
+        onDelete={deleteClip}
+        onClose={onCloseSaved}
+      />
+    ),
+    reader: reader && files[reader.fileId] && (
+      <Suspense fallback={<div className={isPdf(files[reader.fileId]) ? 'pdf-reader pdf-loading' : 'text-reader text-loading'}>Opening…</div>}>
+        {isPdf(files[reader.fileId]) ? (
+          <PdfReader file={files[reader.fileId]} startPage={reader.page} onClose={() => setReader(null)} />
+        ) : (
+          <TextReader file={files[reader.fileId]} at={reader.at} onClose={closeReader} />
+        )}
+      </Suspense>
+    ),
+    player: player && files[player.fileId] && (
+      <VideoPlayer
+        file={files[player.fileId]}
+        start={player}
+        onShrink={(at) => {
+          setPlayer(null);
+          setClip({ cardId: player.cardId, ...at });
+        }}
+        onClose={() => setPlayer(null)}
+      />
+    ),
+    picture: lightbox && <ImageViewer key={lightbox} src={`/files/${lightbox}`} onClose={() => setLightbox(null)} />,
+    toast: toast && <Toast toast={toast} onClose={() => setToast(null)} />,
+  };
 
   return (
-    <div className="board-wrap" ref={wrapRef}>
-      <aside className={actionsOn ? 'toolbar show-actions' : 'toolbar'}>
-        {!canAdd() && (
-          <div className="tb-panel tb-tools view-only" aria-hidden={actionsOn || undefined}>
-            <Icon name="eye" size={22} />
-            <span>View only</span>
-          </div>
-        )}
-        {canAdd() && (
-          <div className="tb-panel tb-tools" aria-hidden={actionsOn || undefined}>
-            {TOOLS.map((t) => (
-              <button key={t.kind} className={t.extra ? 'tool tool-extra' : 'tool'} onPointerDown={(e) => input.onToolDown(t.kind, e)} data-tip={`${t.label} — click or drag`} aria-label={t.label} tabIndex={actionsOn ? -1 : undefined}>
-                <Icon name={t.icon} size={22} />
-                <span>{t.label}</span>
-              </button>
-            ))}
-            <button className="tool" onClick={() => openDrawing(null)} data-tip="Draw (pen, mouse or finger)" aria-label="Draw" tabIndex={actionsOn ? -1 : undefined}>
-              <Icon name="draw" size={22} />
-              <span>Draw</span>
-            </button>
-            <button className="tool tool-camera" onClick={() => cameraInput.current.click()} data-tip="Take a photo" aria-label="Camera" tabIndex={actionsOn ? -1 : undefined}>
-              <Icon name="camera" size={22} />
-              <span>Camera</span>
-            </button>
-            <div className="tool-sep" />
-            <button className="tool" onClick={undo} data-tip="Undo (Ctrl+Z)" aria-label="Undo" tabIndex={actionsOn ? -1 : undefined}>
-              <Icon name="undo" size={22} />
-              <span>Undo</span>
-            </button>
-            <button className={'tool tool-more' + (pop?.kind === 'addMore' ? ' open' : '')} onClick={openPop('addMore')} aria-label="More things to add" tabIndex={actionsOn ? -1 : undefined}>
-              <Icon name="dots" size={22} />
-              <span>More</span>
-            </button>
-          </div>
-        )}
-        <div className="tb-panel tb-actions item-actions" aria-label="Selected item actions">
-          {actionsOn && panelButtons()}
+    <BoardProvider board={engine}>
+      <Host layout={layout} parts={parts}>
+        <div className="board-wrap">
+          <Slot name="sidebar" />
+          <input
+            ref={replaceInput}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(e) => {
+              replaceImage(e.target.files);
+              e.target.value = '';
+            }}
+          />
+          <Canvas
+            board={engine}
+            grid={GRID}
+            classNames={{ canvas: dragIds.size ? 'canvas moving' : 'canvas', dots: 'dots', world: snap && snapReady ? 'world snap' : 'world' }}
+            ref={canvasRef}
+            worldRef={worldRef}
+            onResize={setCanvasSize}
+            onPointerDown={(e) => lightbox || input.onPointerDown(e)}
+            onDoubleClick={input.onDoubleClick}
+            onContextMenu={(e) => e.preventDefault()}
+            onDragOver={onDragOver}
+            onDrop={onDrop}
+            layers={
+              <>
+                <FarSnapshot active={snap} scale={settledS} worldRef={worldRef} rects={rects} cards={cards} files={files} skip={liveIds} version={rectsVersion} drawn={shownKey} onDrawn={setSnapReady} />
+                {arrowLayer}
+                {cardLayer}
+                {selFrames}
+                {uploads.map((u) => (
+                  <UploadCard
+                    key={u.key}
+                    u={{ ...u, id: u.key, status: u.error ? 'failed' : 'uploading', message: u.error }}
+                    onCancel={() => uploadAborts.current.get(u.key)?.()}
+                  />
+                ))}
+                {bigUploads
+                  .filter((u) => u.board_id === boardId)
+                  .map((u) => (
+                    <UploadCard
+                      key={u.id}
+                      u={u}
+                      onCancel={() => cancelUpload(u.id)}
+                      onRemove={() => cancelUpload(u.id)}
+                      onFailedTap={() => {
+                        if (u.reason === 'space' && retryUpload(u.id)) return;
+                        repickFor.current = u.id;
+                        repickInput.current.click();
+                      }}
+                    />
+                  ))}
+              </>
+            }
+          >
+            <Slot name="board" />
+            <Slot name="bottom" />
+          </Canvas>
+          <Slot name="overlays" />
+
+          <input
+            ref={cameraInput}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            hidden
+            onChange={(e) => {
+              const c = centerWorld();
+              addImages(e.target.files, { x: Math.round(c.x - 120), y: Math.round(c.y - 120) });
+              e.target.value = '';
+            }}
+          />
+          <input
+            ref={fileInput}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(e) => {
+              const at = JSON.parse(e.target.dataset.at || 'null') || centerWorld();
+              addImages(e.target.files, at);
+              e.target.value = '';
+            }}
+          />
+          {/* A file chosen for a failed upload card: the same file finishes it, another starts over there. */}
+          <input
+            ref={repickInput}
+            type="file"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files[0];
+              if (f && repickFor.current) repickUpload(repickFor.current, f).catch(notify);
+              e.target.value = '';
+            }}
+          />
         </div>
-      </aside>
-      <input
-        ref={replaceInput}
-        type="file"
-        accept="image/*"
-        hidden
-        onChange={(e) => {
-          replaceImage(e.target.files);
-          e.target.value = '';
-        }}
-      />
-      {pop && (
-        <div className="action-pop" style={{ '--pop-top': pop.top + 'px', '--pop-left': pop.left + 'px', '--pop-bottom': pop.bottom + 'px' }} onPointerDown={(e) => e.stopPropagation()}>
-          {popContent()}
-        </div>
-      )}
-      {moveIds && (
-        <MoveTo
-          boards={boardList}
-          here={boardId}
-          moving={new Set(moveIds.filter((id) => cards[id]?.type === 'board').map((id) => cards[id].data.boardId))}
-          count={moveIds.filter((id) => !moveIds.includes(cards[id]?.column_id)).length}
-          onMove={(target) => {
-            setMoveIds(null);
-            moveToBoard(moveIds, target);
-          }}
-          onClose={() => setMoveIds(null)}
-        />
-      )}
-      {imgEdit && cards[imgEdit] && (
-        <ImageEditor
-          fileId={cards[imgEdit].data.fileId}
-          file={files[cards[imgEdit].data.fileId]}
-          crop={cards[imgEdit].data.crop}
-          rotate={cards[imgEdit].data.rotate}
-          onClose={() => setImgEdit(null)}
-          onSave={({ crop, rotate }) => {
-            const c = cards[imgEdit];
-            patchCards([{ id: c.id, data: { crop, rotate } }], () => patchCards([{ id: c.id, data: { crop: c.data.crop ?? null, rotate: c.data.rotate ?? 0 } }]));
-            setImgEdit(null);
-          }}
-        />
-      )}
-
-      <Canvas
-        board={engine}
-        grid={GRID}
-        classNames={{ canvas: dragIds.size ? 'canvas moving' : 'canvas', dots: 'dots', world: snap && snapReady ? 'world snap' : 'world' }}
-        ref={canvasRef}
-        worldRef={worldRef}
-        onResize={setCanvasSize}
-        onPointerDown={(e) => lightbox || input.onPointerDown(e)}
-        onDoubleClick={input.onDoubleClick}
-        onContextMenu={(e) => e.preventDefault()}
-        onDragOver={onDragOver}
-        onDrop={onDrop}
-        layers={
-          <>
-            <FarSnapshot active={snap} scale={settledS} worldRef={worldRef} rects={rects} cards={cards} files={files} skip={liveIds} version={rectsVersion} drawn={shownKey} onDrawn={setSnapReady} />
-            {arrowLayer}
-            {cardLayer}
-            {selFrames}
-            {uploads.map((u) => (
-              <UploadCard
-                key={u.key}
-                u={{ ...u, id: u.key, status: u.error ? 'failed' : 'uploading', message: u.error }}
-                onCancel={() => uploadAborts.current.get(u.key)?.()}
-              />
-            ))}
-            {bigUploads
-              .filter((u) => u.board_id === boardId)
-              .map((u) => (
-                <UploadCard
-                  key={u.id}
-                  u={u}
-                  onCancel={() => cancelUpload(u.id)}
-                  onRemove={() => cancelUpload(u.id)}
-                  onFailedTap={() => {
-                    if (u.reason === 'space' && retryUpload(u.id)) return;
-                    repickFor.current = u.id;
-                    repickInput.current.click();
-                  }}
-                />
-              ))}
-          </>
-        }
-      >
-        {loaded && !topCards.length && !uploads.length && !bigUploads.some((u) => u.board_id === boardId) && (
-          <div className="empty-hint">
-            {canAdd() ? 'Add a card from the left toolbar, drop images here, or paste a link.' : 'Nothing on this board yet.'}
-          </div>
-        )}
-
-        {box && <div className="box-select" style={{ left: box.x1 - canvasRef.current.getBoundingClientRect().left, top: box.y1 - canvasRef.current.getBoundingClientRect().top, width: box.x2 - box.x1, height: box.y2 - box.y1 }} />}
-
-        {editingNote && selBox && (
-          <div className="format-bar" style={{ left: selBox.x, top: selBox.y }} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
-            <button onMouseDown={fmt('bold')} data-tip="Bold (Ctrl+B)" aria-label="Bold">
-              <Icon name="bold" size={16} />
-            </button>
-            <button onMouseDown={fmt('italic')} data-tip="Italic (Ctrl+I)" aria-label="Italic">
-              <Icon name="italic" size={16} />
-            </button>
-            <button onMouseDown={fmt('underline')} data-tip="Underline (Ctrl+U)" aria-label="Underline">
-              <Icon name="underline" size={16} />
-            </button>
-            <button onMouseDown={fmt('strikeThrough')} data-tip="Strikethrough" aria-label="Strikethrough">
-              <Icon name="strike" size={16} />
-            </button>
-            <button onMouseDown={fmt('heading')} data-tip="Heading" aria-label="Heading">
-              <Icon name="heading" size={16} />
-            </button>
-            <button onMouseDown={fmt('insertUnorderedList')} data-tip="Bullets" aria-label="Bullets">
-              <Icon name="list" size={16} />
-            </button>
-          </div>
-        )}
-
-        {coverCard && (
-          <div className="cover-anchor" style={{ left: coverAt.x, top: coverAt.y }}>
-            <CoverPicker key={coverCard.id} boardId={coverCard.child.id} cover={coverCard.child?.cover} title={coverCard.child?.title} onChange={(cv) => setCover(coverCard.id, cv)} onClose={() => setCoverFor(null)} />
-          </div>
-        )}
-
-        {drawing && <DrawLayer key={drawing.cardId || 'new'} view={view} canvasRef={canvasRef} initial={drawing.strokes} frame={drawing.frame} onSave={saveDrawing} onCancel={() => setDrawing(null)} />}
-
-        {ctx && <ContextMenu x={ctx.x} y={ctx.y} items={menuItems(ctx)} onClose={closeMenu} />}
-
-        <div className="zoom-ctl">
-          <button className="icon-btn" onClick={() => engine.zoomBy(0.8)} data-tip="Zoom out (−)" aria-label="Zoom out">
-            <Icon name="minus" size={16} />
-          </button>
-          <button className="zoom-pct" onClick={() => engine.zoomBy(1 / view.s)} data-tip="Reset to 100% (0)">
-            {Math.round(view.s * 100)}%
-          </button>
-          <button className="icon-btn" onClick={() => engine.zoomBy(1.25)} data-tip="Zoom in (+)" aria-label="Zoom in">
-            <Icon name="plus" size={16} />
-          </button>
-          <span className="zoom-sep" />
-          <button className="icon-btn" onClick={fitAll} data-tip="Fit to screen (Shift+1)" aria-label="Fit to screen">
-            <Icon name="fit" size={16} />
-          </button>
-        </div>
-      </Canvas>
-
-      {ghost && (
-        <div className="tool-ghost" style={{ left: ghost.x, top: ghost.y }}>
-          <Icon name={TOOLS.find((t) => t.kind === ghost.kind)?.icon} size={22} />
-        </div>
-      )}
-
-      {savedOpen && (
-        <SavedPanel
-          clips={clips}
-          boardId={boardId}
-          initialScope={savedScope}
-          boardTitles={Object.fromEntries(boardList.map((b) => [b.id, b.title]))}
-          onPlace={(id) => {
-            const c = centerWorld();
-            placeClip(id, { x: c.x - 120, y: c.y - 80 });
-          }}
-          onDropAt={(id, cx, cy) => {
-            const el = document.elementFromPoint(cx, cy);
-            if (!el || !canvasRef.current?.contains(el)) return false;
-            const at = toWorld(cx, cy);
-            placeClip(id, { x: at.x - 40, y: at.y - 30 });
-            return true;
-          }}
-          onDelete={deleteClip}
-          onClose={onCloseSaved}
-        />
-      )}
-
-      {reader && files[reader.fileId] && (
-        <Suspense fallback={<div className={isPdf(files[reader.fileId]) ? 'pdf-reader pdf-loading' : 'text-reader text-loading'}>Opening…</div>}>
-          {isPdf(files[reader.fileId]) ? (
-            <PdfReader file={files[reader.fileId]} startPage={reader.page} onClose={() => setReader(null)} />
-          ) : (
-            <TextReader file={files[reader.fileId]} at={reader.at} onClose={closeReader} />
-          )}
-        </Suspense>
-      )}
-
-      {player && files[player.fileId] && (
-        <VideoPlayer
-          file={files[player.fileId]}
-          start={player}
-          onShrink={(at) => {
-            setPlayer(null);
-            setClip({ cardId: player.cardId, ...at });
-          }}
-          onClose={() => setPlayer(null)}
-        />
-      )}
-
-      {lightbox && <ImageViewer key={lightbox} src={`/files/${lightbox}`} onClose={() => setLightbox(null)} />}
-
-      {toast && (
-        <div className="toast" role="status">
-          {toast.text}
-          {toast.action && (
-            <button
-              className="toast-action"
-              onClick={() => {
-                toast.action.run();
-                setToast(null);
-              }}
-            >
-              {toast.action.label}
-            </button>
-          )}
-        </div>
-      )}
-
-      <input
-        ref={cameraInput}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        hidden
-        onChange={(e) => {
-          const c = centerWorld();
-          addImages(e.target.files, { x: Math.round(c.x - 120), y: Math.round(c.y - 120) });
-          e.target.value = '';
-        }}
-      />
-      <input
-        ref={fileInput}
-        type="file"
-        accept="image/*"
-        multiple
-        hidden
-        onChange={(e) => {
-          const at = JSON.parse(e.target.dataset.at || 'null') || centerWorld();
-          addImages(e.target.files, at);
-          e.target.value = '';
-        }}
-      />
-      {/* A file chosen for a failed upload card: the same file finishes it, another starts over there. */}
-      <input
-        ref={repickInput}
-        type="file"
-        hidden
-        onChange={(e) => {
-          const f = e.target.files[0];
-          if (f && repickFor.current) repickUpload(repickFor.current, f).catch(notify);
-          e.target.value = '';
-        }}
-      />
-    </div>
+      </Host>
+    </BoardProvider>
   );
 }

@@ -200,7 +200,7 @@ export function useBoardInput(engine, app) {
 
   return {
     onPointerDown(e) {
-      const { S, rects, idAt, isMac, space, stopTyping, setColorOpen, searchTag } = latest.current;
+      const { S, rects, idAt, isMac, space, stopTyping, searchTag } = latest.current;
       if (e.target.closest('.ctx-menu')) return;
       latest.current.pointer.current = { x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch' }; // a tap has no move
       const busy = engine.getState().gesture;
@@ -221,7 +221,6 @@ export function useBoardInput(engine, app) {
       }
       if (touch || (hit.kind !== 'element' && hit.kind !== 'empty')) return; // a finger does this when it is lifted
       stopTyping();
-      if (hit.kind === 'empty') setColorOpen(false);
     },
     onDoubleClick: (e) => engine.doubleClick(pointerInput(e)),
     onToolDown(type, e) {
