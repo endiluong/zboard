@@ -3127,8 +3127,7 @@ kbd {
 .card-labels .label-chip {
   cursor: pointer;
 }
-.img-wrap .card-labels,
-.file-tile .card-labels {
+.img-wrap .card-labels {
   position: absolute;
   left: 10px;
   bottom: 10px;
@@ -3139,10 +3138,6 @@ kbd {
 .img-wrap .card-labels .label-chip,
 .file-tile .card-labels .label-chip {
   pointer-events: auto;
-}
-/* Chips sit above the "Read here" button, not under it. */
-.file-read ~ .card-labels {
-  bottom: 44px;
 }
 .card-board .card-labels {
   justify-content: center;
@@ -4227,23 +4222,49 @@ button.move-fold:hover {
   background: #fff;
   border-bottom: 1px solid var(--line);
 }
-/* With labels, the text ends above them, so neither covers the other. */
-.file-text-tile:has(> .card-labels) {
+/* Labels on a file tile, or on a page with "Read here", take their own room at the bottom, above that
+   button. The tile grows when it is too small for them (a narrow card, or many labels in a column):
+   `clip` lets it, `hidden` would not. */
+.file-tile:has(> .card-labels),
+.file-page:has(> .file-read ~ .card-labels) {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  justify-content: flex-start;
+  justify-content: flex-end;
+  overflow: clip;
+  min-height: auto; /* undoes .img-wrap's 40px, which would stop it growing */
 }
-.file-text-tile:has(> .card-labels) .text-preview {
+.file-tile > .card-labels,
+.file-page > .file-read ~ .card-labels {
   position: relative;
   inset: auto;
-  flex: 1 1 0;
-  min-height: 0;
-}
-.file-text-tile .card-labels {
-  position: static;
   flex: none;
-  padding: 6px 10px 44px; /* room for "Read here" */
+  padding: 6px 10px 10px;
+  pointer-events: none;
+}
+.file-tile > .file-read ~ .card-labels,
+.file-page > .file-read ~ .card-labels {
+  padding-bottom: 44px;
+}
+.file-tile:has(> .card-labels) > .file-ext {
+  margin: auto;
+  padding: 8px 0 2px;
+}
+.file-text-tile:has(> .card-labels) > .text-preview {
+  position: relative;
+  inset: auto;
+  flex: 1 0 60px;
+  height: 0;
+}
+/* The page keeps its own shape at the top when its box grows. */
+.file-page:has(> .file-read ~ .card-labels) > img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: auto;
+}
+.file-page:has(> .file-read ~ .card-labels):has(> img[data-img='loaded']) {
+  background-color: #fff !important; /* paper below the page, not its average colour (set inline) */
 }
 .text-preview {
   position: absolute;
