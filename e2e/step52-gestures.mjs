@@ -1,6 +1,6 @@
 // Gestures the other scripts leave out: where several cards land in a column, a tool dropped in one, undo of a
 // drop, a selection made by the app and changed by the mouse, a cancelled drag, a held card's look, a double tap.
-// Runs both ways: ZB_INPUT=core uses the engine's gestures, which must do the same except where it says so.
+// Runs both ways: ZB_INPUT=old uses Board.jsx's own gestures, which must do the same except where it says so.
 // Needs a server on ZB_URL started from an empty data dir.
 import { CORE_INPUT, api, center, check, done, launch, login, sleep } from './lib.mjs';
 
@@ -43,7 +43,7 @@ const go = async (from, to) => {
   for (let i = 1; i <= 8; i++) await page.mouse.move(from.x + ((to.x - from.x) * i) / 8, from.y + ((to.y - from.y) * i) / 8);
 };
 
-check((await page.evaluate(() => localStorage.getItem('zb:input'))) === (CORE_INPUT ? 'core' : null), `gestures: ${CORE_INPUT ? "the engine's" : "Board.jsx's own"}`);
+check((await page.evaluate(() => localStorage.getItem('zb:input'))) === (CORE_INPUT ? null : 'old'), `gestures: ${CORE_INPUT ? "the engine's" : "Board.jsx's own"}`);
 
 // The app selects everything, the mouse takes one out.
 await page.keyboard.press('Control+a');
@@ -164,16 +164,14 @@ await sleep(200);
 await card(lost).click();
 await card(c).click({ modifiers: ['Shift'] });
 const c0 = await saved(c);
+from = await grab(c);
+await go(from, { x: from.x + 40, y: from.y });
+await api('POST', '/api/cards/delete', { ids: [lost.id] });
+await sleep(400);
+await page.mouse.up();
+await sleep(500);
+check((await saved(c)).x === c0.x + 40 && !(await saved(lost)), 'a dragged card that is deleted elsewhere stays deleted, the other one moves');
 if (CORE_INPUT) {
-  // Board.jsx's own code stops with an error here.
-  from = await grab(c);
-  await go(from, { x: from.x + 40, y: from.y });
-  await api('POST', '/api/cards/delete', { ids: [lost.id] });
-  await sleep(400);
-  await page.mouse.up();
-  await sleep(500);
-  check((await saved(c)).x === c0.x + 40 && !(await saved(lost)), 'a dragged card that is deleted elsewhere stays deleted, the other one moves');
-
   // Board.jsx's own code drops the card where it is.
   const z0 = (await saved(link)).z;
   const box0 = await card(link).boundingBox();

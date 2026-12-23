@@ -1381,7 +1381,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   }, []);
 
   const fitAll = useCallback(() => {
-    engine.setRects(rects.current, { replace: true }); // only here: it needs them for nothing else yet
+    engine.setRects(rects.current, { replace: true }); // the sizes as they are drawn now
     engine.fit();
   }, [engine]);
 
@@ -1941,6 +1941,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           setDragIds(EMPTY);
           setHint(null);
           const cs = S.current.cards;
+          g.ids = g.ids.filter((id) => cs[id]); // another device can delete a card while it is dragged
+          if (!g.ids.length) return;
           const back = g.ids.map((id) => ({ id, board_id: boardId, ...g.origin.get(id) }));
           if (h?.columnId) {
             let lo = h.before;

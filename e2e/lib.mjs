@@ -20,12 +20,13 @@ export const done = () => {
   process.exitCode = fails ? 1 : 0;
 };
 
-// ZB_INPUT=core: every page uses the engine's gestures (web/src/coreInput.js), so each script can run both ways.
-export const CORE_INPUT = process.env.ZB_INPUT === 'core';
+// ZB_INPUT=old: every page uses Board.jsx's own gestures instead of the engine's (web/src/coreInput.js), so each
+// script can run both ways.
+export const CORE_INPUT = process.env.ZB_INPUT !== 'old';
 const withInput = async (context) => {
-  if (CORE_INPUT) await context.addInitScript(() => {
+  if (!CORE_INPUT) await context.addInitScript(() => {
       try {
-        localStorage.setItem('zb:input', 'core');
+        localStorage.setItem('zb:input', 'old');
       } catch {} // a frame without storage
     });
   return context;

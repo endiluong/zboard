@@ -101,6 +101,13 @@ test('fit: measured boxes first, a guess for the rest, without what sits inside 
   expect(state()).toBe(before);
 });
 
+test('fit: an element that moved since it was measured counts where it is now', () => {
+  const { board, state } = setup({}, [el('a', { x: 1000, y: 500 })]);
+  board.setRects(new Map([['a', { x: 0, y: 0, w: 240, h: 100 }]]));
+  board.fit(['a']);
+  expect(state()).toEqual({ s: 1, x: -520, y: -150 }); // the measured one would give 480, 350
+});
+
 test('destroy stops a pan', () => {
   const { board } = setup();
   board.panTo(10, 0);
