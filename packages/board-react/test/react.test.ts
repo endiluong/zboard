@@ -104,7 +104,6 @@ test('element types: an app adds its own, and a kind nobody knows still gets dra
   const drawn = (type: string) => show(h(types.get(type).Body)).box.textContent;
   expect(['note', 'link', 'map', 'from-the-future', 'constructor'].map(drawn)).toEqual(['note', 'link', 'map', '?', '?']);
   expect([types.get('map').width, types.get(undefined).width, types.get('note').bare]).toEqual([400, 200, true]);
-  expect([types.names, types.has('map'), types.has('constructor')]).toEqual([['note', 'link', 'map'], true, false]);
 });
 
 test('element types: one without a Body or a width is refused by name', () => {

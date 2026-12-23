@@ -1,6 +1,6 @@
 import type { ComponentType } from 'react';
 
-/** What the engine needs to know of a kind of element. An app adds what it wants to know of its own kinds. */
+/** What every app has to say of a kind of element, so that parts of the engine and of the app can share one list. An app adds what it wants to know of its own kinds. */
 export interface ElementType<Props = any> {
   /** Draws what is in it. */
   Body: ComponentType<Props>;
@@ -11,8 +11,6 @@ export interface ElementType<Props = any> {
 export interface ElementTypes<T> {
   /** Always an answer: `unknown` for a kind that isn't in the list, such as one made by a newer version of the app. */
   get(type: string | undefined): T;
-  has(type: string): boolean;
-  readonly names: readonly string[];
 }
 
 /** The kinds of elements a board can show, by name. To add or replace one: `{ ...theirs, mine: { Body, width } }`. */
@@ -23,5 +21,5 @@ export function defineElementTypes<T extends ElementType>(types: Readonly<Record
     if (!type.Body) throw new Error(`The element type "${name}" has no Body`);
     if (!(type.width > 0)) throw new Error(`The element type "${name}" needs a width above 0`);
   }
-  return { get: (type) => known.get(type!) ?? unknown, has: (type) => known.has(type), names: [...known.keys()] };
+  return { get: (type) => known.get(type!) ?? unknown };
 }
