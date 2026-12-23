@@ -16,6 +16,8 @@ const sameView = (a: View, b: View) => a.x === b.x && a.y === b.y && a.s === b.s
 /** A view that isn't made of numbers would lose the board for good: the old one stays. */
 export const validView = (view: View, old: View, limits: Limits): View => (isView(view) ? { x: view.x, y: view.y, s: clampScale(view.s, limits) } : old);
 
+const SETTLE_RETRY = 200; // ms until the next look, while something is still being moved
+
 interface Options {
   store: ReturnType<typeof createStore>;
   frames: ReturnType<typeof createFrames>;
@@ -26,6 +28,7 @@ interface Options {
 
 export function createViewport({ store, frames, limits, timings, host }: Options) {
   let still: unknown = null; // the timer of a pan with steps the state doesn't have yet
+  let settling: unknown = null; // the timer of a view that changed
   const now = () => frames.get().view;
   const canvas = (): Rect => host?.canvasRect() ?? { x: 0, y: 0, w: 0, h: 0 };
   const inside = (clientX: number, clientY: number): Point => {
@@ -39,6 +42,15 @@ export function createViewport({ store, frames, limits, timings, host }: Options
     return { x: el.x, y: el.y, w, h };
   }
 
+  const isBusy = () => store.get().gesture !== null || still !== null;
+  /** Says so once the view has stood still for a while and nothing is being moved. */
+  function settleLater(ms = timings.settle) {
+    clock.clearTimeout(settling);
+    settling = clock.setTimeout(() => {
+      if (isBusy()) settleLater(SETTLE_RETRY);
+      else store.update({}, { type: 'settle', data: { view: now() } });
+    }, ms);
+  }
   function stopTimer() {
     clock.clearTimeout(still);
     still = null;
@@ -47,7 +59,10 @@ export function createViewport({ store, frames, limits, timings, host }: Options
     stopTimer();
     const old = now();
     const next = validView(view, old, limits);
-    frames.set({ view: sameView(next, old) ? old : next });
+    if (!sameView(next, old)) {
+      frames.set({ view: next });
+      settleLater();
+    }
     store.update({ view: now() });
   }
   function endPan() {
@@ -58,6 +73,7 @@ export function createViewport({ store, frames, limits, timings, host }: Options
     if (!isView(next)) return;
     if (host?.panNeedsState?.(next)) return set(next);
     frames.set({ view: next });
+    settleLater();
     stopTimer();
     still = clock.setTimeout(endPan, timings.panStill);
   }
@@ -96,7 +112,10 @@ export function createViewport({ store, frames, limits, timings, host }: Options
       panTo(x - (sideways ? e.deltaY : e.deltaX) * k, y - (sideways ? 0 : e.deltaY) * k);
       return true;
     },
-    isPanning: () => still !== null,
-    stop: stopTimer,
+    isBusy,
+    stop() {
+      stopTimer();
+      clock.clearTimeout(settling);
+    },
   };
 }

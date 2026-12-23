@@ -22,6 +22,17 @@ export function dotsAt(view: View, grid: number): { scale: number; transform: st
 }
 
 /**
+ * How big the dots' layer must be to cover a canvas, and how big a dot is drawn in it (`dot`, a share of its
+ * usual size, so it stays about the same on the screen). Both change in steps: a layer that changed with every
+ * bit of zoom would be made again on every frame.
+ */
+export function dotsLayer(view: View, size: { w: number; h: number }, grid: number): { width: number; height: number; dot: number } {
+  const { scale } = dotsAt(view, grid);
+  const step = scale < 1 ? 0.7 : 2 ** Math.floor(Math.log2(scale));
+  return { width: Math.ceil(size.w / step) + 2 * grid, height: Math.ceil(size.h / step) + 2 * grid, dot: 1 / Math.max(1, 2 ** Math.round(Math.log2(scale))) };
+}
+
+/**
  * Puts the view on the page, at most once per frame, without a framework's render. Nothing else may write
  * these transforms. `paint` does it at once: a host that also renders from the view (new cards, the size of
  * the dots) calls it after its render, so both reach the screen together.
