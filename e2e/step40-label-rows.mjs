@@ -1,8 +1,8 @@
 // Label chips on cards take at most two rows: a board or note with many labels shows wider (up to a cap;
 // a picture or file card keeps its width), and labels that still don't fit show as a "+N" chip. Chips on
-// a picture board keep space around them.
+// a picture board keep space around them. On file cards they cover neither the text nor "Read here".
 // Needs a server on ZB_URL started from an empty data dir. SHOT_DIR (optional) gets screenshots.
-import { api, BASE, check, done, launch, login, noisePng, sleep } from './lib.mjs';
+import { api, BASE, check, done, launch, login, makePdf, noisePng, sleep } from './lib.mjs';
 
 async function upload(name, buf, type = 'image/png') {
   await api('GET', '/api/me');
@@ -88,6 +88,44 @@ await page.mouse.click(5, 880);
 await sleep(200);
 
 if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/labels.png`, clip: { x: 0, y: 0, width: 1440, height: 900 } });
+// File cards: the chips cover neither the file's text nor its "Read here" button nor its big extension.
+const files = [
+  await upload('care.txt', Buffer.from('Rinse the brush.\nDry it flat.'), 'text/plain'),
+  await upload('long.txt', Buffer.from('Thin the paint, two coats.\n'.repeat(80)), 'text/plain'),
+  await upload('guide.pdf', makePdf(1), 'application/pdf'),
+  await upload('parts.zip', Buffer.from('PK'), 'application/zip'),
+];
+const fileBoard = (await api('POST', '/api/boards/root/cards', { cards: [{ type: 'board', title: 'Files', x: 40, y: 1100 }] })).cards[0].data.boardId;
+const fileCards = (await api('POST', `/api/boards/${fileBoard}/cards`, { cards: files.map((f, i) => ({ type: 'file', x: 40 + i * 300, y: 40, w: 220, data: { fileId: f.id, labels: many } })) })).cards;
+for (const [size, viewport, extra] of [['desktop', { width: 1440, height: 900 }, {}], ['phone', { width: 390, height: 844 }, { hasTouch: true, isMobile: true }]]) {
+  const { page: p, context } = await login(browser, viewport, extra);
+  await p.goto(`${BASE}/#/b/${fileBoard}`);
+  for (const [i, c] of fileCards.entries()) {
+    const name = `${size}, ${files[i].name}:`;
+    const card = p.locator(`[data-card-id="${c.id}"]`);
+    // A phone draws only the cards near the screen: the others are the desktop's to check.
+    if (size === 'phone' && i > 0) continue;
+    await card.locator('.card-labels .label-chip').first().waitFor({ timeout: 15000 });
+    if (i < 2) await card.locator('.text-preview .txt-body').waitFor({ timeout: 15000 });
+    if (i === 2) await card.locator('.file-page img[data-img="loaded"]').waitFor({ timeout: 20000 });
+    await sleep(200);
+    const r = await card.evaluate((el) => {
+      const box = (e) => e && e.getBoundingClientRect();
+      const hit = (a, b) => !!a && !!b && a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+      const chips = [...el.querySelectorAll('.card-labels .label-chip')].map(box);
+      const tile = box(el.querySelector('.file-tile, .file-page'));
+      const over = (sel) => chips.some((b) => hit(b, box(el.querySelector(sel))));
+      return {
+        text: over('.text-preview'), read: over('.file-read'), ext: over('.file-ext'),
+        inside: chips.every((b) => b.top >= tile.top && b.bottom <= tile.bottom && b.left >= tile.left && b.right <= tile.right),
+        textHeight: box(el.querySelector('.text-preview'))?.height,
+      };
+    });
+    check(!r.text && !r.read && !r.ext && r.inside, `${name} the labels cover nothing and stay on the card`, JSON.stringify(r));
+    if (i < 2) check(r.textHeight > 60, `${name} the text keeps its room`, r.textHeight);
+  }
+  await context.close();
+}
 check(errors.length === 0, 'no page errors', errors.join('; '));
 await browser.close();
 done();
