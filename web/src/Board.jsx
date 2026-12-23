@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { bornOrder, createBoard, edgePoint, intersects, packTight, stackOrder } from '@scope/board-core';
+import { bornOrder, boundsOf, createBoard, edgePoint, intersects, packTight, stackOrder } from '@scope/board-core';
 import { boxIn, dotsAt, drawResize, drawView, listenWheel } from '@scope/board-dom';
 import { useBoard, useBoardEvent } from '@scope/board-react';
 import { api, openEvents, uploadFile, uploadFiles, uploadLimit } from './api.js';
@@ -1980,28 +1980,30 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   useEffect(() => {
     if (clipCard && !cards[clipCard]) setClip(null);
   }, [clipCard, cards]);
-  const near = useMemo(() => {
+  const area = useMemo(() => {
     if (cullKey === 'all') return null;
     const [tile, i0, j0, i1, j1] = cullKey.split(':').map(Number);
-    const area = { x: i0 * tile, y: j0 * tile, w: (i1 - i0) * tile, h: (j1 - j0) * tile };
+    return { x: i0 * tile, y: j0 * tile, w: (i1 - i0) * tile, h: (j1 - j0) * tile };
+  }, [cullKey]);
+  const near = useMemo(() => {
+    if (!area) return null;
     cardIndex.update(topCards, rects.current, kidsOf, files);
     // Its place from the card, only its size as measured: a card that just moved here must show.
     return cardIndex.near(area).filter((id) => intersects(placeOf(cards[id], rects.current.get(id), () => guessHeight(cards[id], kidsOf, files)), area));
-  }, [topCards, kidsOf, files, cullKey]);
-  // An arrow is drawn between two measured cards. The other end of one that starts near the screen may be a card
-  // that was never drawn: it is drawn wherever it is, until it is measured.
+  }, [topCards, kidsOf, files, area]);
+  // An arrow is drawn between two measured cards. For one that comes near the screen, a card at its end that was
+  // never drawn is drawn wherever it is, until it is measured. Both ends can be off the screen.
   const arrowEnds = useMemo(() => {
     if (!near) return '';
     const topOf = (id) => (cards[cards[id].column_id] ? cards[id].column_id : id);
-    const here = new Set(near);
     const ends = new Set();
-    for (const { from_card, to_card } of Object.values(arrows)) {
-      for (const [a, b] of [[from_card, to_card], [to_card, from_card]]) {
-        if (!rects.current.has(b) && cards[a] && cards[b] && here.has(topOf(a))) ends.add(topOf(b));
-      }
+    for (const { from_card: a, to_card: b } of Object.values(arrows)) {
+      if (!cards[a] || !cards[b] || (rects.current.has(a) && rects.current.has(b))) continue;
+      const [ta, tb] = [topOf(a), topOf(b)];
+      if (intersects(boundsOf([cardIndex.boxOf(ta), cardIndex.boxOf(tb)]), area)) ends.add(ta).add(tb);
     }
     return [...ends].join();
-  }, [near, arrows, cards, rectsVersion]);
+  }, [near, area, arrows, cards, rectsVersion]);
   const shown = useMemo(() => {
     if (!near) return topCards;
     // Drawn wherever they are. A playing video goes on off screen.

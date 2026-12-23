@@ -35,6 +35,7 @@ export function createCardIndex() {
   const index = createSpatialIndex();
   let cards = [];
   let rects = new Map();
+  const boxes = new Map(); // id -> the box it holds
   let drawn = []; // the measured box of each card, in the same order
   return {
     // Call it before every look. A drag makes a new list on every move, so it must stay cheap on a big
@@ -51,16 +52,23 @@ export function createCardIndex() {
         if (cards[i] === c && drawn[i] === r && (r || c.type !== 'column')) continue;
         if (cards[i]?.id !== c.id) sameIds = false;
         // Both places while they differ: a card that just moved is measured a moment later.
-        index.set(c.id, r ? boundsOf([r, placeOf(c, r)]) : placeOf(c, null, () => guessHeight(c, kids, files)));
+        const box = r ? boundsOf([r, placeOf(c, r)]) : placeOf(c, null, () => guessHeight(c, kids, files));
+        boxes.set(c.id, box);
+        index.set(c.id, box);
       }
       if (!sameIds) {
         const ids = new Set(nextCards.map((c) => c.id));
-        for (const c of cards) if (!ids.has(c.id)) index.delete(c.id);
+        for (const c of cards) {
+          if (ids.has(c.id)) continue;
+          index.delete(c.id);
+          boxes.delete(c.id);
+        }
       }
       cards = nextCards;
       rects = nextRects;
       drawn = nextDrawn;
     },
     near: index.near,
+    boxOf: (id) => boxes.get(id),
   };
 }

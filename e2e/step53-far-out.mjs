@@ -132,6 +132,15 @@ for (const s of [0.45, 0.22, 0.17]) {
   check(lines === 3 && extra === 0, `at ${s * 100}% arrows to cards off the screen are drawn, and the far cards aren't kept`, JSON.stringify({ lines, extra }));
 }
 
+// Both ends of an arrow off the screen, on either side of it.
+const sides = (await api('POST', '/api/boards/root/cards', { cards: [-110000, -90000].map((x) => ({ type: 'note', x, y: 0, w: 240, data: { html: 'Side' } })) })).cards;
+await api('POST', '/api/boards/root/arrows', { from_card: sides[0].id, to_card: sides[1].id });
+for (const s of [0.45, 0.22]) {
+  await at(100600 * s, 300 * s, s);
+  const got = await page.evaluate((all) => ({ lines: document.querySelectorAll('.arrow').length, kept: all.filter((id) => document.querySelector(`[data-card-id="${id}"]`)).length }), sides.map((c) => c.id));
+  check(got.lines === 1 && got.kept === 0, `at ${s * 100}% an arrow that crosses the screen is drawn, its cards aren't kept`, JSON.stringify(got));
+}
+
 check(!errors.length, 'no page errors', errors.join());
 await browser.close();
 done();

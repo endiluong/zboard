@@ -44,7 +44,8 @@ const storage = {
   },
   getFile: async (key) => {
     const f = await op('files', 'readonly', (s) => s.get(key));
-    return f?.bytes ? new Blob([f.bytes], { type: f.type }) : f; // a Blob: kept by an older demo
+    // An older demo kept Blobs. Not told apart by `bytes`: a Blob has a method of that name.
+    return !f || f instanceof Blob ? f : new Blob([f.bytes], { type: f.type });
   },
 };
 
