@@ -376,6 +376,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   // Card rectangles in world units, measured from offsets (never on pan). Cards culled off
   // screen keep their last size and follow their card's place; while dragging, only the dragged cards are measured again.
   const measureFrame = useRef(0);
+  const [cardIndex] = useState(createCardIndex);
   const cardNode = (id) => worldRef.current?.querySelector(`[data-card-id="${CSS.escape(id)}"]`);
   // only: ids or nodes of the cards to look at.
   const measure = useCallback((only) => {
@@ -388,6 +389,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       const id = el.dataset.cardId;
       const old = m.get(id);
       const box = boxIn(world, el);
+      cardIndex.measured(id);
       if (old && old.x === box.x && old.y === box.y && old.w === box.w && old.h === box.h) continue;
       m.set(id, box);
       changed = true;
@@ -411,7 +413,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     setRectsVersion((v) => v + 1);
   }, []);
   // Measured rectangle, or a guess for a card that was never on screen.
-  const [cardIndex] = useState(createCardIndex);
   const rectOf = (c) => rects.current.get(c.id) || { x: c.x, y: c.y, w: c.w || DEFAULT_W[c.type], h: 200 };
   const resized = useRef(new Set()); // nodes waiting for the next frame
   const measureSoon = useCallback(
@@ -1995,7 +1996,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   // never drawn is drawn wherever it is, until it is measured. Both ends can be off the screen.
   const arrowEnds = useMemo(() => {
     if (!near) return '';
-    cardIndex.update(topCards, rects.current, kidsOf, files); // it must know each measured size before the card goes
     const topOf = (id) => (cards[cards[id].column_id] ? cards[id].column_id : id);
     const ends = new Set();
     for (const { from_card: a, to_card: b } of Object.values(arrows)) {
@@ -2004,7 +2004,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       if (intersects(boundsOf([cardIndex.boxOf(ta), cardIndex.boxOf(tb)]), area)) ends.add(ta).add(tb);
     }
     return [...ends].join();
-  }, [near, area, topCards, kidsOf, files, arrows, cards, rectsVersion]);
+  }, [near, area, arrows, cards, rectsVersion]);
   const shown = useMemo(() => {
     if (!near) return topCards;
     // Drawn wherever they are. A playing video goes on off screen.

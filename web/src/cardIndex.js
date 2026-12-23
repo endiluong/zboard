@@ -19,36 +19,46 @@ function guessHeight(c, file, w) {
   } else if (c.type === 'image' || c.type === 'file') {
     const tall = file?.width && file?.height ? (d.rotate % 180 ? file.width / file.height : file.height / file.width) : 1.5;
     h += w * tall * (d.crop ? d.crop.h / d.crop.w : 1) + 24 * lines(d.caption);
-  } else if (c.type === 'drawing') h = (w * (d.vh || 1)) / (d.vw || 1);
+  } else if (c.type === 'link') h += w + 80; // its picture, title and text
+  else if (c.type === 'drawing') h = (w * (d.vh || 1)) / (d.vw || 1);
   return Math.ceil(h) || 0;
 }
 
 const widthOf = (c) => c.w || DEFAULT_W[c.type];
 
+// A number for what is in a card: another number means that its size may be another too.
+function hash(text, h = 7) {
+  for (let i = 0; i < text.length; i++) h = (Math.imul(h, 31) + text.charCodeAt(i)) | 0;
+  return h;
+}
+
 export function createCardIndex() {
   const index = createSpatialIndex();
-  const held = new Map(); // id -> { w, h: how big it counts as, box: where, guess, known: its measured size and the guess then }
-  const guesses = new WeakMap(); // card -> { w, file, h }: made again only when the card changes
+  // id -> { w, h: how big it counts as, box: where, content: a number for what is in it, seen: that number when it
+  // was last measured, again: look at it again }
+  const held = new Map();
+  const looks = new WeakMap(); // a card's data -> { w, file, cover, h, content }: made again only when one changes
   let cards = [];
   let rects = new Map();
   let drawn = []; // the measured box of each card, in the same order
 
-  function guess(c, kids, files, w = widthOf(c)) {
+  // The guess for a card, and the number for what is in it. A column's come from the cards in it as well.
+  function lookAt(c, kids, files, w = widthOf(c)) {
     const file = files?.[cardFileId(c)];
-    let g = guesses.get(c);
-    if (!g || g.w !== w || g.file !== file) guesses.set(c, (g = { w, file, h: guessHeight(c, file, w) }));
-    let h = g.h;
-    if (c.type === 'column') for (const k of kids?.get(c.id) || []) h += 12 + Math.max(SHORTEST, guess(k, null, files, w - 20));
-    return h;
-  }
-  // As big as it was last measured. But one that changed since then may have grown while it wasn't drawn.
-  function sizeOf(c, r, now) {
-    const tall = Math.max(SHORTEST, now);
-    if (!r) return { w: widthOf(c), h: tall, guess: now };
-    let known = held.get(c.id)?.known;
-    if (!known || known.w !== r.w || known.h !== r.h) known = { w: r.w, h: r.h, guess: now };
-    const same = known.guess === now;
-    return { w: same ? r.w : Math.max(r.w, widthOf(c)), h: same ? r.h : Math.max(r.h, tall), guess: now, known };
+    const cover = c.child?.cover;
+    let l = looks.get(c.data);
+    if (!l || l.w !== w || l.file !== file || l.cover !== cover) {
+      const content = hash(JSON.stringify([c.data, w, file?.width, file?.height, cover]));
+      looks.set(c.data, (l = { w, file, cover, h: guessHeight(c, file, w), content }));
+    }
+    if (c.type !== 'column') return l;
+    let { h, content } = l;
+    for (const k of kids?.get(c.id) || []) {
+      const kid = lookAt(k, null, files, w - 20);
+      h += 12 + Math.max(SHORTEST, kid.h);
+      content = (Math.imul(content, 31) + kid.content) | 0;
+    }
+    return { h, content };
   }
 
   return {
@@ -63,12 +73,16 @@ export function createCardIndex() {
         const c = nextCards[i];
         const r = nextRects.get(c.id);
         nextDrawn[i] = r;
-        const same = cards[i] === c && drawn[i] === r;
+        const old = held.get(c.id);
+        const same = cards[i] === c && drawn[i] === r && !old.again;
         if (same && c.type !== 'column') continue;
-        const now = guess(c, kids, files);
-        if (same && held.get(c.id).guess === now) continue; // the cards in a column change without it
+        const { h, content } = lookAt(c, kids, files);
+        if (same && old.content === content) continue; // the cards in a column change without it
         if (cards[i]?.id !== c.id) sameIds = false;
-        const size = sizeOf(c, r, now);
+        // As big as it was last measured. But one that changed since then may have grown while it wasn't drawn.
+        const tall = Math.max(SHORTEST, h);
+        const sure = r && old?.seen === content;
+        const size = { w: sure ? r.w : Math.max(r?.w ?? 0, widthOf(c)), h: sure ? r.h : Math.max(r?.h ?? 0, tall), content, seen: old?.seen };
         const place = { x: c.x, y: c.y, w: size.w, h: size.h };
         // Both places while they differ: a card that just moved is measured a moment later.
         size.box = r ? boundsOf([r, place]) : place;
@@ -86,6 +100,13 @@ export function createCardIndex() {
       cards = nextCards;
       rects = nextRects;
       drawn = nextDrawn;
+    },
+    // A card was measured as it is now.
+    measured(id) {
+      const card = held.get(id);
+      if (!card || card.seen === card.content) return;
+      card.seen = card.content;
+      card.again = true;
     },
     near: index.near,
     boxOf: (id) => held.get(id)?.box,

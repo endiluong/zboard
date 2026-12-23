@@ -158,6 +158,23 @@ await sleep(1000);
 const grown = await there();
 check(seen === 'true,true' && away === 'false,false' && grown === 'true,true', 'cards that grow while off the screen show when they reach it', JSON.stringify({ seen, away, grown }));
 
+// The same for a column whose cards each grow a little.
+const list = (await api('POST', '/api/boards/root/cards', { cards: [{ type: 'column', x: -200000, y: 0, w: 280, data: { title: 'List' } }] })).cards[0];
+const kids = (await api('POST', '/api/boards/root/cards', { cards: Array.from({ length: 30 }, (_, i) => ({ type: 'note', column_id: list.id, sort: i, data: { html: 'One line' } })) })).cards;
+const drawnList = () => page.evaluate((id) => document.querySelector(`[data-card-id="${id}"]`)?.offsetHeight || 0, list.id);
+await at(200500 * 0.45, 200, 0.45);
+const short = await drawnList();
+await pan(40, 0, 60);
+await sleep(300);
+const gone = await drawnList();
+await api('PATCH', '/api/cards', { cards: kids.map((k) => ({ id: k.id, data: { html: '<p>Line</p>'.repeat(6) } })) });
+await sleep(700);
+await pan(20, 0, -50);
+await sleep(300);
+const [, topY] = /translate\([-\d.]+px, ([-\d.]+)px/.exec(await page.locator('.world').evaluate((w) => w.style.transform)).map(Number);
+const long = await drawnList();
+check(short > 0 && gone === 0 && long > short && -topY / 0.45 > short, 'a column whose cards grew while it was off the screen is there when the screen comes to its new end', JSON.stringify({ short, gone, long, top: Math.round(-topY / 0.45) }));
+
 check(!errors.length, 'no page errors', errors.join());
 await browser.close();
 done();
