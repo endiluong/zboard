@@ -1,8 +1,7 @@
 // Gestures the other scripts leave out: where several cards land in a column, a tool dropped in one, undo of a
 // drop, a selection made by the app and changed by the mouse, a cancelled drag, a held card's look, a double tap.
-// Runs both ways: ZB_INPUT=old uses Board.jsx's own gestures, which must do the same except where it says so.
 // Needs a server on ZB_URL started from an empty data dir.
-import { CORE_INPUT, api, center, check, done, launch, login, sleep } from './lib.mjs';
+import { api, center, check, done, launch, login, sleep } from './lib.mjs';
 
 const make = async (cards) => (await api('POST', '/api/boards/root/cards', { cards })).cards;
 const note = (x, y, html, more = {}) => ({ type: 'note', x, y, w: 200, data: { html }, ...more });
@@ -42,8 +41,6 @@ const grab = async (x) => {
 const go = async (from, to) => {
   for (let i = 1; i <= 8; i++) await page.mouse.move(from.x + ((to.x - from.x) * i) / 8, from.y + ((to.y - from.y) * i) / 8);
 };
-
-check((await page.evaluate(() => localStorage.getItem('zb:input'))) === (CORE_INPUT ? null : 'old'), `gestures: ${CORE_INPUT ? "the engine's" : "Board.jsx's own"}`);
 
 // The app selects everything, the mouse takes one out.
 await page.keyboard.press('Control+a');
@@ -171,32 +168,31 @@ await sleep(400);
 await page.mouse.up();
 await sleep(500);
 check((await saved(c)).x === c0.x + 40 && !(await saved(lost)), 'a dragged card that is deleted elsewhere stays deleted, the other one moves');
-if (CORE_INPUT) {
-  // Board.jsx's own code drops the card where it is.
-  const z0 = (await saved(link)).z;
-  const box0 = await card(link).boundingBox();
-  from = await grab(link);
-  await go(from, { x: from.x + 200, y: from.y - 100 });
-  const far = (await card(link).boundingBox()).x;
-  await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, pointerType: 'mouse' })));
-  await sleep(300);
-  const box = await card(link).boundingBox();
-  now = await saved(link);
-  check(near(far, box0.x + 200) && near(box.x, box0.x) && near(box.y, box0.y) && now.x === 80 && now.z === z0 && !(await page.locator('.card.dragging, .canvas.gesturing').count()), 'a cancelled drag puts the card back and saves nothing', JSON.stringify({ far, box, z0, z: now.z }));
-  await page.mouse.up();
 
-  // Another device moves the card during a drag that is then cancelled: that place counts.
-  from = await grab(link);
-  await go(from, { x: from.x + 100, y: from.y - 50 });
-  await api('PATCH', '/api/cards', { cards: [{ id: link.id, x: 600, y: 500 }] });
-  await sleep(400);
-  await go({ x: from.x + 100, y: from.y - 50 }, { x: from.x + 120, y: from.y - 60 });
-  await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, pointerType: 'mouse' })));
-  await sleep(600);
-  const there = await card(link).boundingBox();
-  check(near(there.x, box0.x + 520) && near(there.y, box0.y - 60), 'after a cancelled drag a card is where another device moved it meanwhile', JSON.stringify(there));
-  await page.mouse.up();
-}
+// The browser cancels a drag.
+const z0 = (await saved(link)).z;
+const box0 = await card(link).boundingBox();
+from = await grab(link);
+await go(from, { x: from.x + 200, y: from.y - 100 });
+const far = (await card(link).boundingBox()).x;
+await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, pointerType: 'mouse' })));
+await sleep(300);
+const box = await card(link).boundingBox();
+now = await saved(link);
+check(near(far, box0.x + 200) && near(box.x, box0.x) && near(box.y, box0.y) && now.x === 80 && now.z === z0 && !(await page.locator('.card.dragging, .canvas.gesturing').count()), 'a cancelled drag puts the card back and saves nothing', JSON.stringify({ far, box, z0, z: now.z }));
+await page.mouse.up();
+
+// Another device moves the card during a drag that is then cancelled: that place counts.
+from = await grab(link);
+await go(from, { x: from.x + 100, y: from.y - 50 });
+await api('PATCH', '/api/cards', { cards: [{ id: link.id, x: 600, y: 500 }] });
+await sleep(400);
+await go({ x: from.x + 100, y: from.y - 50 }, { x: from.x + 120, y: from.y - 60 });
+await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, pointerType: 'mouse' })));
+await sleep(600);
+const there = await card(link).boundingBox();
+check(near(there.x, box0.x + 520) && near(there.y, box0.y - 60), 'after a cancelled drag a card is where another device moved it meanwhile', JSON.stringify(there));
+await page.mouse.up();
 await context.close();
 
 // Touch.
