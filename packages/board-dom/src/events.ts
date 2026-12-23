@@ -41,3 +41,12 @@ export function sendPointer(board: Board, down: PointerEvent): () => void {
     board.pointerCancel(pointerInput(down));
   };
 }
+
+/** Lets the wheel pan and zoom the board over `el`. Answers the function that stops it. */
+export function listenWheel(board: Board, el: HTMLElement): () => void {
+  const wheel = (e: WheelEvent) => {
+    if (board.wheel(e)) e.preventDefault();
+  };
+  el.addEventListener('wheel', wheel, { passive: false }); // passive listeners can't keep the page from zooming
+  return () => el.removeEventListener('wheel', wheel);
+}

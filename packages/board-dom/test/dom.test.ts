@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, expect, test, vi } from 'vitest';
 import { createBoard, type BoardElement } from '@scope/board-core';
-import { boxIn, drawResize, pointerInput, sendPointer } from '@scope/board-dom';
+import { boxIn, dotsAt, drawResize, drawView, listenWheel, pointerInput, sendPointer } from '@scope/board-dom';
 
 const el = (id: string): BoardElement => ({ id, type: 'note', x: 0, y: 0, w: 240, h: null, z: 0, parent: null, order: null });
 const event = (type: string, clientX: number, more: PointerEventInit = {}) => new PointerEvent(type, { pointerId: 1, pointerType: 'mouse', clientX, clientY: 5, button: type === 'pointermove' ? -1 : 0, ...more });
@@ -17,7 +17,7 @@ beforeEach(() => {
   vi.stubGlobal('cancelAnimationFrame', (n: number) => n && (frames[n - 1] = () => {}));
   document.body.innerHTML = '<div id="a" style="width: 240px"></div><div id="b" style="width: 240px"></div>';
 });
-const make = () => createBoard({ host: { hitAt: () => ({ kind: 'handle', id: 'a', handle: 'resize' }) }, elements: [el('a'), el('b')] });
+const make = () => createBoard({ host: { hitAt: () => ({ kind: 'handle', id: 'a', handle: 'resize' }), canvasRect: () => ({ x: 0, y: 0, w: 1000, h: 800 }) }, elements: [el('a'), el('b')] });
 
 test('a browser event becomes a plain object', () => {
   expect(pointerInput(event('pointerdown', 12, { shiftKey: true, pointerType: 'touch' }))).toMatchObject({ pointerId: 1, pointerType: 'touch', clientX: 12, clientY: 5, button: 0, shiftKey: true, ctrlKey: false });
@@ -93,4 +93,56 @@ test('boxIn adds up the offsets of every parent up to the world', () => {
   const column = node({ offsetLeft: 100, offsetTop: 50, offsetParent: world });
   const card = node({ offsetLeft: 11, offsetTop: 40, offsetWidth: 258, offsetHeight: 90, offsetParent: column }) as HTMLElement;
   expect(boxIn(world, card)).toEqual({ x: 111, y: 90, w: 258, h: 90 });
+});
+
+test('the view is drawn once per frame, or at once when asked, and never twice', () => {
+  const world = nodeOf('a')!;
+  const dots = nodeOf('b')!;
+  const board = make();
+  const view = drawView(board, { world: () => world, dots: () => dots, grid: 24 });
+  view.paint();
+  expect(world.style.transform).toBe('translate(0px, 0px) scale(1)');
+  board.panTo(10, 0);
+  board.panTo(30, 50);
+  expect([world.style.transform, frames.length]).toEqual(['translate(0px, 0px) scale(1)', 1]);
+  nextFrame();
+  expect(world.style.transform).toBe('translate(30px, 50px) scale(1)');
+  expect(dots.style.transform).toBe('translate(-18px, -22px) scale(1)');
+
+  board.setView({ x: 1, y: 2, s: 2 });
+  view.paint(); // the host rendered
+  world.style.transform = 'none';
+  nextFrame();
+  expect(world.style.transform).toBe('none');
+  board.panTo(5, 5);
+  view.stop();
+  nextFrame();
+  expect(world.style.transform).toBe('none');
+  board.destroy();
+});
+
+test('the dots slide by less than one gap and keep their distance on screen', () => {
+  for (const s of [0.1, 0.17, 0.4, 1, 3]) {
+    const { scale, transform } = dotsAt({ x: -12345, y: 678, s }, 24);
+    const [x, y] = transform.match(/-?[\d.]+(?=px)/g)!.map(Number);
+    for (const v of [x!, y!]) expect(v <= 0 && v >= -24 * scale).toBe(true);
+    if (s < 1) expect(24 * scale >= 16.9 && 24 * scale <= 34).toBe(true);
+  }
+});
+
+test('the wheel moves the board, and the page only when the board leaves it alone', () => {
+  const box = nodeOf('a')!;
+  const text = box.appendChild(document.createElement('p'));
+  const board = createBoard({ host: { hitAt: () => ({ kind: 'empty' }), canvasRect: () => ({ x: 0, y: 0, w: 100, h: 100 }), wheelScrollsContent: (e) => e.target === text } });
+  const stop = listenWheel(board, box);
+  const wheel = (on: HTMLElement) => {
+    const e = new WheelEvent('wheel', { deltaY: 40, bubbles: true, cancelable: true });
+    on.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  expect([wheel(box), board.getTransient().view.y]).toEqual([true, -40]);
+  expect([wheel(text), board.getTransient().view.y]).toEqual([false, -40]);
+  stop();
+  expect([wheel(box), board.getTransient().view.y]).toEqual([false, -40]);
+  board.destroy();
 });
