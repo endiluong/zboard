@@ -3,6 +3,7 @@ import { act, createElement as h, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, test } from 'vitest';
 import { createBoard, type BoardElement } from '@scope/board-core';
+import { pageHost } from '@scope/board-dom';
 import { BoardProvider, Canvas, defineElementTypes, Host, Slot, useBoard, useBoardApi, useBoardEvent } from '@scope/board-react';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -122,4 +123,30 @@ test('a layout puts the parts in their places, in order, and can move or drop on
   expect(box.innerHTML).toBe('<nav><i>zoom</i><i>tools</i></nav><footer></footer>');
   expect(() => show(screen({ side: ['clock'] }))).toThrow('"clock" in "side"');
   expect(() => show(h(Slot, { name: 'side' }))).toThrow('inside a <Host>');
+});
+
+test('Canvas with renderElement draws every element, drags it, and renders only what changed', () => {
+  const canvas = { current: null as HTMLDivElement | null };
+  const board = createBoard({ host: pageHost(() => canvas.current), elements: [el('a'), el('b'), { ...el('in'), parent: 'a' }] });
+  const drawn: string[] = [];
+  const renderElement = ({ id, type }: BoardElement, { selected }: { selected: boolean }) => {
+    drawn.push(id);
+    return `${type} ${id}${selected ? ' *' : ''}`;
+  };
+  const { box, root } = show(h(BoardProvider, { board }, h(Canvas, { ref: canvas, classNames: { element: 'e' }, renderElement })));
+  document.body.append(box);
+  const text = () => [...box.querySelectorAll('.e')].map((e) => e.textContent);
+  expect([text(), drawn]).toEqual([['note a', 'note b'], ['a', 'b']]);
+
+  const node = box.querySelector<HTMLElement>('[data-element-id="a"]')!;
+  const on = (type: string, clientX: number) => act(() => void node.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, pointerType: 'mouse', clientX, clientY: 0, button: type === 'pointermove' ? -1 : 0 })));
+  on('pointerdown', 0);
+  on('pointermove', 30);
+  on('pointerup', 30);
+  expect([node.style.left, node.dataset.selected, text()]).toEqual(['30px', 'true', ['note a *', 'note b']]);
+  expect(drawn.filter((id) => id === 'b')).toHaveLength(1);
+  act(() => board.removeElements(['a', 'in']));
+  expect(text()).toEqual(['note b']);
+  act(() => root.unmount());
+  board.destroy();
 });

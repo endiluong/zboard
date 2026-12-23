@@ -1,7 +1,8 @@
-import { createElement as h, forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactNode, type Ref } from 'react';
+import { createElement as h, forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type ReactNode, type Ref } from 'react';
 import type { Board } from '@scope/board-core';
-import { dotsLayer, drawView, listenWheel, redrawSharp } from '@scope/board-dom';
+import { connectPage, dotsLayer, drawView, elementNodes, listenWheel, redrawSharp } from '@scope/board-dom';
 import { useBoardApi } from './context.ts';
+import { Elements, type RenderElement } from './elements.ts';
 import { useBoard } from './hooks.ts';
 
 type Size = { w: number; h: number };
@@ -11,10 +12,17 @@ export interface CanvasProps extends Omit<HTMLAttributes<HTMLDivElement>, 'class
   board?: Board;
   /** The looks are the app's. The canvas must be positioned and clip; the dots and the world must be positioned
    *  at its top left with `transform-origin: 0 0`. */
-  classNames?: { canvas?: string; dots?: string; world?: string };
+  classNames?: { canvas?: string; dots?: string; world?: string; element?: string };
   /** World px between two dots. 0: no dots. The dots' CSS draws one per tile, `--dot-r` big. */
   grid?: number;
-  /** What moves and zooms with the board. */
+  /**
+   * Draws what is in one element; Canvas then puts every element in its place, hears the pointers and moves what
+   * they drag. Not the ones inside another element: those are drawn by it. Keep the function the same between
+   * renders (outside the component, or useCallback), or every element renders each time. Without it the app
+   * draws its elements in `layers` and connects the pointers itself.
+   */
+  renderElement?: RenderElement;
+  /** What moves and zooms with the board, above the elements. */
   layers?: ReactNode;
   /** What stays where it is on the screen, above the board. */
   children?: ReactNode;
@@ -27,7 +35,7 @@ const DOT_PX = 1.2;
 export const FIRST_SIZE: Size = { w: 1200, h: 800 };
 
 /** The board on the page: it shows the view, listens to the wheel, and keeps the world sharp after a zoom. */
-export const Canvas = forwardRef<HTMLDivElement, CanvasProps>(function Canvas({ board: own, classNames = {}, grid = 24, layers, children, worldRef, onResize, ...rest }, ref) {
+export const Canvas = forwardRef<HTMLDivElement, CanvasProps>(function Canvas({ board: own, classNames = {}, grid = 24, renderElement, layers, children, worldRef, onResize, ...rest }, ref) {
   const board = useBoardApi(own);
   const canvas = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
@@ -47,6 +55,9 @@ export const Canvas = forwardRef<HTMLDivElement, CanvasProps>(function Canvas({ 
   }, [board, grid]);
   useLayoutEffect(() => painter.current?.paint()); // after every render, before the browser draws it
 
+  const nodes = useMemo(() => elementNodes(board, () => world.current), [board]);
+  const draws = !!renderElement;
+  useEffect(() => (draws ? connectPage(board, canvas.current!, nodes) : undefined), [board, nodes, draws]);
   useEffect(() => listenWheel(board, canvas.current!), [board]);
   useEffect(() => redrawSharp(board, () => world.current), [board]);
   useEffect(() => {
@@ -65,7 +76,7 @@ export const Canvas = forwardRef<HTMLDivElement, CanvasProps>(function Canvas({ 
     'div',
     { ...rest, className: classNames.canvas, ref: canvas },
     layer && h('div', { className: classNames.dots, ref: dots, style: { width: layer.width, height: layer.height, backgroundSize: `${grid}px ${grid}px`, ['--dot-r' as string]: `${DOT_PX * layer.dot}px` } }),
-    h('div', { className: classNames.world, ref: world }, layers),
+    h('div', { className: classNames.world, ref: world }, renderElement && h(Elements, { board, nodes, renderElement, className: classNames.element }), layers),
     children
   );
 });

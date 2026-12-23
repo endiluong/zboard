@@ -7,3 +7,5 @@ web/dist
 *.log
 backup/
 web/dist-demo
+packages/*/dist
+packages/dist

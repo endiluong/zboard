@@ -3,11 +3,28 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "React components and hooks for the board engine.",
+  "description": "React components and hooks for an infinite canvas: whiteboards and moodboards with pan, zoom, drag, resize and undo, drawn with your own components.",
+  "keywords": [
+    "infinite-canvas",
+    "whiteboard",
+    "moodboard",
+    "canvas-engine",
+    "pan-zoom",
+    "drag-and-drop",
+    "resize",
+    "react",
+    "react-hooks",
+    "typescript"
+  ],
   "sideEffects": false,
+  "files": [
+    "dist"
+  ],
   "exports": {
     ".": {
-      "zb-source": "./src/index.ts"
+      "zb-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
     }
   },
   "dependencies": {

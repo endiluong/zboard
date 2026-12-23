@@ -1,0 +1,40 @@
+{
+  "name": "@scope/board-vue",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Vue components and composables for an infinite canvas: whiteboards and moodboards with pan, zoom, drag, resize and undo, drawn with your own components.",
+  "keywords": [
+    "infinite-canvas",
+    "whiteboard",
+    "moodboard",
+    "canvas-engine",
+    "pan-zoom",
+    "drag-and-drop",
+    "resize",
+    "vue",
+    "vue3",
+    "typescript"
+  ],
+  "sideEffects": false,
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "zb-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@scope/board-core": "0.0.0",
+    "@scope/board-dom": "0.0.0"
+  },
+  "peerDependencies": {
+    "vue": ">=3.4"
+  },
+  "devDependencies": {
+    "vue": "^3.5.48"
+  }
+}

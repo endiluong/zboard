@@ -12,9 +12,12 @@
   },
   "scripts": {
     "lint": "node packages/check-imports.mjs",
-    "typecheck": "tsc -p packages/board-core && tsc -p packages/board-dom && tsc -p packages/board-react && tsc -p packages/tsconfig.tests.json",
+    "typecheck": "tsc -p packages/board-core && tsc -p packages/board-dom && tsc -p packages/board-react && tsc -p packages/board-vue && tsc -p packages/tsconfig.tests.json",
     "test": "vitest run --root packages",
-    "check": "npm run lint && npm run typecheck && npm test && node web/test/packages.mjs && node web/test/sync.mjs"
+    "check": "npm run lint && npm run typecheck && npm test && node web/test/packages.mjs && node web/test/sync.mjs",
+    "pack": "node packages/pack.mjs",
+    "test:pack": "node packages/pack.test.mjs",
+    "changeset": "npx --yes @changesets/cli@3.2.0"
   },
   "devDependencies": {
     "happy-dom": "21.0.4",

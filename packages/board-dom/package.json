@@ -3,11 +3,29 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "The board engine in a browser: pointer events in, element sizes in, widths out. No framework.",
+  "description": "The infinite canvas engine in a browser: mouse, pen, touch and wheel in, smooth pan, zoom, drag and resize out. No framework.",
+  "keywords": [
+    "infinite-canvas",
+    "whiteboard",
+    "moodboard",
+    "canvas-engine",
+    "pan-zoom",
+    "drag-and-drop",
+    "resize",
+    "pointer-events",
+    "touch",
+    "framework-agnostic",
+    "typescript"
+  ],
   "sideEffects": false,
+  "files": [
+    "dist"
+  ],
   "exports": {
     ".": {
-      "zb-source": "./src/index.ts"
+      "zb-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
     }
   },
   "dependencies": {
