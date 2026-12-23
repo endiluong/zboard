@@ -1,4 +1,4 @@
-// Mouse and pen, with the steps and numbers of zboard's own code (onPointerDown and beginRef in web/src/Board.jsx).
+// Mouse and pen, with the steps and numbers of the code zboard had before this package.
 import { expect, test, vi } from 'vitest';
 import { createBoard, dragSet, type BoardElement, type BoardEvents, type BoardOptions, type Carried, type DropTarget, type Hit, type PointerInput } from '@scope/board-core';
 

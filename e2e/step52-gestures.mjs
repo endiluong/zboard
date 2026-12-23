@@ -78,6 +78,15 @@ const second = await card(kid2).boundingBox();
 await go(from, { x: second.x + 60, y: second.y + 4 });
 await sleep(100);
 check((await page.locator('.card.dragging').count()) === 2, 'both cards are being dragged');
+check(
+  await page.evaluate(() => {
+    const video = document.querySelector('.world').appendChild(document.createElement('video'));
+    const none = getComputedStyle(video).pointerEvents === 'none';
+    video.remove();
+    return none;
+  }),
+  'and a video on the board would let the pointer through'
+);
 await page.mouse.up();
 await sleep(500);
 check((await inColumn()).join() === [kid1, c, a, kid2].map((x) => x.id).join(), 'two cards dropped in a column land between its cards, in the order they were selected', (await inColumn()).join());

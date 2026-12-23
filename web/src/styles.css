@@ -2606,10 +2606,7 @@ kbd {
   cursor: pointer;
 }
 /* Iframes swallow mouse moves; keep drags and pans working when the pointer crosses a video. */
-.canvas.gesturing iframe,
-.canvas.panning iframe,
-.canvas.gesturing video,
-.canvas.panning video {
+.canvas:is(.gesturing, .moving, .panning) :is(iframe, video) {
   pointer-events: none;
 }
 
