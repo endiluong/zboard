@@ -1,0 +1,180 @@
+// A big board far out: only cards near the screen are drawn, nothing on the screen is missing while it moves,
+// and below 20% a card that isn't in the picture of the board yet shows itself.
+// Needs a server on ZB_URL started from an empty data dir. SHOT_DIR (optional) gets screenshots.
+import { api, check, done, launch, login, sleep } from './lib.mjs';
+
+const COLS = 60;
+const cards = Array.from({ length: 3000 }, (_, i) => ({ type: 'note', x: (i % COLS) * 280, y: Math.floor(i / COLS) * 200, w: 240, data: { html: `<b>${i}</b> note`.repeat(1 + (i % 3)) } }));
+const made = [];
+for (let i = 0; i < cards.length; i += 500) made.push(...(await api('POST', '/api/boards/root/cards', { cards: cards.slice(i, i + 500) })).cards);
+const column = (await api('POST', '/api/boards/root/cards', { cards: [{ type: 'column', x: -400, y: 0, w: 280, data: { title: 'Column' } }] })).cards[0];
+const [kid1, kid2] = (await api('POST', '/api/boards/root/cards', { cards: [1, 2].map((sort) => ({ type: 'note', column_id: column.id, sort, data: { html: `Kid ${sort}` } })) })).cards;
+
+const browser = await launch();
+const { page } = await login(browser, { width: 1180, height: 734 });
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+const at = async (x, y, s) => {
+  await sleep(500); // the last view is saved by now, so the reload doesn't save it over this one
+  await page.evaluate((v) => localStorage.setItem('zb:view:root', JSON.stringify(v)), { x, y, s });
+  await page.reload();
+  await page.waitForSelector('.world', { state: 'attached' });
+  await sleep(1500);
+};
+const shot = async (name) => process.env.SHOT_DIR && page.screenshot({ path: `${process.env.SHOT_DIR}/${name}.png` });
+// Cards by the seeded grid that touch the screen, those among them the page has, and how many it has in all.
+const look = () =>
+  page.evaluate((all) => {
+    const c = document.querySelector('.canvas').getBoundingClientRect();
+    const [, x, y = 0, s] = /translate\(([-\d.e]+)px(?:, ([-\d.e]+)px)?\) scale\(([-\d.e]+)\)/.exec(document.querySelector('.world').style.transform).map(Number);
+    const near = all.filter((k) => k.x * s + x < c.width && (k.x + 240) * s + x > 0 && k.y * s + y < c.height && (k.y + 40) * s + y > 0);
+    const has = new Set([...document.querySelectorAll('.world > .card')].map((el) => el.dataset.cardId));
+    return { near: near.length, missing: near.filter((k) => !has.has(k.id)).length, drawn: has.size };
+  }, made.map(({ id, x, y }) => ({ id, x, y })));
+// Moves the board by the wheel, a step a frame, and looks at the page two frames after each step.
+const pan = (steps, dx, dy) =>
+  page.evaluate(
+    async ([steps, dx, dy]) => {
+      const canvas = document.querySelector('.canvas');
+      const frame = () => new Promise(requestAnimationFrame);
+      let hidden = 0; // the most cards that are see-through and not in the picture
+      for (let i = 0; i < steps; i++) {
+        canvas.dispatchEvent(new WheelEvent('wheel', { deltaX: dx, deltaY: dy, bubbles: true, cancelable: true }));
+        await frame();
+        hidden = Math.max(hidden, [...document.querySelectorAll('.world.snap > .card:not([data-painted])')].filter((el) => getComputedStyle(el).opacity !== '1').length);
+      }
+      await frame();
+      return hidden;
+    },
+    [steps, dx, dy]
+  );
+
+for (const s of [0.45, 0.22]) {
+  await at(-300, -200, s);
+  const still = await look();
+  check(still.missing === 0 && still.drawn < still.near * 3, `at ${s * 100}% every card on the screen is there, and not many more`, JSON.stringify(still));
+  await pan(40, 40, 25);
+  const moved = await look();
+  check(moved.missing === 0 && moved.drawn < moved.near * 3, 'also right after moving', JSON.stringify(moved));
+}
+
+await at(-300, -200, 0.17);
+await page.waitForSelector('.world.snap', { state: 'attached' });
+const inPicture = await page.locator('.world > .card[data-painted]').count();
+await shot('far-still');
+const hidden = await pan(12, 45, 0);
+const after = await page.evaluate(() => [...document.querySelectorAll('.world > .card')].filter((el) => !el.hasAttribute('data-painted')).map((el) => getComputedStyle(el).opacity));
+await shot('far-moved');
+check(inPicture > 100 && (await look()).missing === 0, 'at 17% the board is one picture', String(inPicture));
+check(hidden === 0 && after.length > 0 && after.every((o) => o === '1'), 'a card that came in shows itself until the picture is drawn again', JSON.stringify({ hidden, came: after.length }));
+await sleep(1200);
+check((await page.locator('.world > .card:not([data-painted])').count()) === 0, 'and then it is in the picture');
+
+// A press still finds its card, also one in a column.
+await at(200, 100, 0.17);
+await page.waitForSelector('.world.snap', { state: 'attached' });
+for (const [id, what] of [[made[62].id, 'a card'], [kid2.id, 'a card in a column']]) {
+  const b = await page.locator(`[data-card-id="${id}"]`).boundingBox();
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await sleep(200);
+  const chosen = await page.evaluate(() => [...document.querySelectorAll('.sel-frame')].map((f) => f.dataset.handleFor).concat([...document.querySelectorAll('.card.in-column.selected')].map((c) => c.dataset.cardId)));
+  check(chosen.join() === id, `${what} in the picture can be clicked`, chosen.join());
+}
+await page.keyboard.press('Escape');
+
+// A card that grows in a column moves the one below it: its place is measured again (its frame, arrows).
+await api('POST', '/api/boards/root/arrows', { from_card: kid2.id, to_card: made[0].id });
+await at(500, 100, 1);
+const end = () => page.locator('.arrow-hit').first().getAttribute('y1').then(Number);
+const y0 = await end();
+await api('PATCH', '/api/cards', { cards: [{ id: kid1.id, data: { html: '<p>one</p><p>two</p><p>three</p><p>four</p>' } }] });
+await sleep(700);
+check((await end()) > y0 + 20, 'a card that grows in a column takes the arrow of the one below along', `${y0} ${await end()}`);
+
+// Moved away and back: the cards were measured before, so only their coming back can redraw the picture.
+await at(-300, -200, 0.17);
+await page.waitForSelector('.world.snap', { state: 'attached' });
+const live = () => page.locator('.world > .card:not([data-painted])').count();
+for (const dx of [45, -45]) {
+  await pan(20, dx, 0);
+  await sleep(1200);
+  check((await live()) === 0, `moved ${dx > 0 ? 'away' : 'back'}: every card is in the picture again`, String(await live()));
+}
+
+// Tall cards never drawn before, with the screen far below their top: still there.
+const tall = (await api('POST', '/api/boards/root/cards', { cards: [
+  { type: 'column', x: -5000, y: 0, w: 280, data: { title: 'Tall column' } },
+  { type: 'note', x: -4600, y: 0, w: 240, data: { html: '<p>A line of the long note</p>'.repeat(120) } },
+  { type: 'note', x: -4300, y: 0, w: 240, data: { html: 'Many words without a break. '.repeat(300) } },
+  { type: 'todo', x: -4000, y: 0, w: 240, data: { title: 'Long list', items: Array.from({ length: 90 }, (_, i) => ({ id: String(i), text: `Item ${i}` })) } },
+  { type: 'drawing', x: -3700, y: 0, w: 100, data: { vw: 100, vh: 3000, strokes: [] } },
+] })).cards;
+await api('POST', '/api/boards/root/cards', { cards: Array.from({ length: 40 }, (_, i) => ({ type: 'note', column_id: tall[0].id, sort: i, data: { html: `Kid ${i}` } })) });
+for (const s of [0.9, 0.45, 0.22]) {
+  await at(5100 * s, -1800 * s, s);
+  const gone = await page.evaluate((all) => all.filter((c) => !document.querySelector(`[data-card-id="${c.id}"]`)).map((c) => c.data.title || c.type), tall);
+  check(!gone.length, `at ${s * 100}% tall cards that start far above the screen are there`, gone.join());
+}
+
+// An arrow from a card on the screen to one off it that was never drawn, also one in a column.
+const [here, off, far, box] = (await api('POST', '/api/boards/root/cards', { cards: [
+  { type: 'note', x: -20000, y: 0, w: 240, data: { html: 'Here' } },
+  { type: 'note', x: -21200, y: 0, w: 240, data: { html: 'Off the screen' } },
+  { type: 'note', x: -60000, y: 0, w: 240, data: { html: 'Far away' } },
+  { type: 'column', x: -20000, y: -9000, w: 280, data: { title: 'Up there' } },
+] })).cards;
+const inBox = (await api('POST', '/api/boards/root/cards', { cards: [{ type: 'note', column_id: box.id, sort: 1, data: { html: 'In it' } }] })).cards[0];
+for (const [a, b] of [[here, off], [far, here], [here, inBox]]) await api('POST', '/api/boards/root/arrows', { from_card: a.id, to_card: b.id });
+for (const s of [0.45, 0.22, 0.17]) {
+  await at(20050 * s, 200 * s, s);
+  const lines = await page.locator('.arrow').count();
+  const extra = await page.locator(`.world > .card:is([data-card-id="${far.id}"], [data-card-id="${box.id}"])`).count();
+  check(lines === 3 && extra === 0, `at ${s * 100}% arrows to cards off the screen are drawn, and the far cards aren't kept`, JSON.stringify({ lines, extra }));
+}
+
+// Both ends of an arrow off the screen, on either side of it.
+const sides = (await api('POST', '/api/boards/root/cards', { cards: [-110000, -90000].map((x) => ({ type: 'note', x, y: 0, w: 240, data: { html: 'Side' } })) })).cards;
+await api('POST', '/api/boards/root/arrows', { from_card: sides[0].id, to_card: sides[1].id });
+for (const s of [0.45, 0.22]) {
+  await at(100600 * s, 300 * s, s);
+  const got = await page.evaluate((all) => ({ lines: document.querySelectorAll('.arrow').length, kept: all.filter((id) => document.querySelector(`[data-card-id="${id}"]`)).length }), sides.map((c) => c.id));
+  check(got.lines === 1 && got.kept === 0, `at ${s * 100}% an arrow that crosses the screen is drawn, its cards aren't kept`, JSON.stringify(got));
+}
+
+// Cards seen once that grow while they are off the screen (another device, the CLI): there when the screen is on their new end.
+const [grow, fill] = (await api('POST', '/api/boards/root/cards', { cards: [
+  { type: 'note', x: -150000, y: 0, w: 240, data: { html: 'Short' } },
+  { type: 'column', x: -149600, y: 0, w: 280, data: { title: 'Empty' } },
+] })).cards;
+const there = () => page.evaluate((ids) => ids.map((id) => !!document.querySelector(`[data-card-id="${id}"]`)).join(), [grow.id, fill.id]);
+await at(150300 * 0.45, 200, 0.45);
+const seen = await there();
+await pan(30, 0, 41);
+await sleep(300);
+const away = await there();
+await api('PATCH', '/api/cards', { cards: [{ id: grow.id, data: { html: '<p>A line</p>'.repeat(200) } }] });
+await api('POST', '/api/boards/root/cards', { cards: Array.from({ length: 40 }, (_, i) => ({ type: 'note', column_id: fill.id, sort: i, data: { html: `Kid ${i}` } })) });
+await sleep(1000);
+const grown = await there();
+check(seen === 'true,true' && away === 'false,false' && grown === 'true,true', 'cards that grow while off the screen show when they reach it', JSON.stringify({ seen, away, grown }));
+
+// The same for a column whose cards each grow a little.
+const list = (await api('POST', '/api/boards/root/cards', { cards: [{ type: 'column', x: -200000, y: 0, w: 280, data: { title: 'List' } }] })).cards[0];
+const kids = (await api('POST', '/api/boards/root/cards', { cards: Array.from({ length: 30 }, (_, i) => ({ type: 'note', column_id: list.id, sort: i, data: { html: 'One line' } })) })).cards;
+const drawnList = () => page.evaluate((id) => document.querySelector(`[data-card-id="${id}"]`)?.offsetHeight || 0, list.id);
+await at(200500 * 0.45, 200, 0.45);
+const short = await drawnList();
+await pan(40, 0, 60);
+await sleep(300);
+const gone = await drawnList();
+await api('PATCH', '/api/cards', { cards: kids.map((k) => ({ id: k.id, data: { html: '<p>Line</p>'.repeat(6) } })) });
+await sleep(700);
+await pan(20, 0, -50);
+await sleep(300);
+const [, topY] = /translate\([-\d.e]+px, ([-\d.e]+)px/.exec(await page.locator('.world').evaluate((w) => w.style.transform)).map(Number);
+const long = await drawnList();
+check(short > 0 && gone === 0 && long > short && -topY / 0.45 > short, 'a column whose cards grew while it was off the screen is there when the screen comes to its new end', JSON.stringify({ short, gone, long, top: Math.round(-topY / 0.45) }));
+
+check(!errors.length, 'no page errors', errors.join());
+await browser.close();
+done();

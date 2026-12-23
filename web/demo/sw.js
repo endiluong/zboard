@@ -26,17 +26,27 @@ async function op(storeName, mode, fn) {
       db.close(); // closed after each step, so "Start over" can delete the database
       resolve(req?.result);
     };
-    tx.onerror = () => {
+    // tx.error is still null while the request's error event bubbles here, so take the request's own.
+    tx.onerror = tx.onabort = (e) => {
       db.close();
-      reject(tx.error);
+      const err = req?.error || e.target?.error || tx.error;
+      reject(new Error(`This browser couldn't keep the demo's data: ${err ? `${err.name}: ${err.message}` : e.type}`));
     };
   });
 }
 const storage = {
   loadDb: () => op('db', 'readonly', (s) => s.get('main')),
   saveDb: (bytes) => op('db', 'readwrite', (s) => s.put(bytes, 'main')),
-  putFile: (key, blob) => op('files', 'readwrite', (s) => s.put(blob, key)),
-  getFile: (key) => op('files', 'readonly', (s) => s.get(key)),
+  // As bytes, not as a Blob: Safari can refuse to keep a Blob in IndexedDB (in a private tab).
+  putFile: async (key, blob) => {
+    const kept = { bytes: await blob.arrayBuffer(), type: blob.type };
+    return op('files', 'readwrite', (s) => s.put(kept, key));
+  },
+  getFile: async (key) => {
+    const f = await op('files', 'readonly', (s) => s.get(key));
+    // An older demo kept Blobs. Not told apart by `bytes`: a Blob has a method of that name.
+    return !f || f instanceof Blob ? f : new Blob([f.bytes], { type: f.type });
+  },
 };
 
 // Size, see-through or not, main colour, and an 800 px preview, like the server's sharp step.

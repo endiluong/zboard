@@ -69,6 +69,27 @@ await page.waitForSelector('.card-image img[data-img="loaded"]', { timeout: 1500
 await sleep(500);
 check((await page.locator('.card-note').count()) === 1 && (await page.locator('.card-image').count()) === 1 && (await page.locator('.card-board').count()) === 1, 'all of it is still there after a reload');
 
+// An older demo kept its files as Blobs: those still show.
+const old = await page.evaluate(async (src) => {
+  const { name } = (await indexedDB.databases()).find((d) => /demo/i.test(d.name));
+  const db = await new Promise((ok, no) => Object.assign(indexedDB.open(name), { onsuccess: (e) => ok(e.target.result), onerror: no }));
+  const run = (mode, fn) => new Promise((ok, no) => {
+    const req = fn(db.transaction('files', mode).objectStore('files'));
+    Object.assign(req, { onsuccess: () => ok(req.result), onerror: no });
+  });
+  const keys = await run('readonly', (st) => st.getAllKeys());
+  for (const key of keys) {
+    const kept = await run('readonly', (st) => st.get(key));
+    if (!(kept instanceof Blob)) await run('readwrite', (st) => st.put(new Blob([kept.bytes], { type: kept.type }), key));
+  }
+  const kinds = [];
+  for (const key of keys) kinds.push((await run('readonly', (st) => st.get(key))) instanceof Blob);
+  db.close();
+  const got = await (await fetch(src, { cache: 'no-store' })).blob();
+  return { files: keys.length, blobs: kinds.every(Boolean), w: await createImageBitmap(got).then((b) => b.width, () => 0) };
+}, shown.src);
+check(old.files > 0 && old.blobs && old.w > 0, 'a picture kept by an older demo still shows', JSON.stringify(old));
+
 // Search.
 await page.keyboard.press('Control+k');
 await page.waitForSelector('.search-panel');

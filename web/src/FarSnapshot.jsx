@@ -5,7 +5,7 @@ import { cardFileId } from './util.js';
 
 // Far out (cards only a few dozen pixels wide) Chrome repaints every image on every pan frame,
 // whatever we do with layers: ~34 ms a frame with 1,500 images. So the board is drawn once into
-// a single canvas and the real cards are made invisible (still there, so clicks and drags work).
+// a single canvas and the real cards in it are made invisible (still there, so clicks and drags work).
 // Panning then moves one picture: ~17 ms a frame. Cards being dragged, typed in or resized are left
 // out of the picture and shown live (Board.jsx, liveIds); selected ones stay in it, under their frame. Text is not drawn; it is unreadable at this size anyway.
 
@@ -29,7 +29,7 @@ function roundRect(g, x, y, w, h, r) {
   g.fill();
 }
 
-export default function FarSnapshot({ active, scale, worldRef, rects, cards, files, skip, version, onDrawn }) {
+export default function FarSnapshot({ active, scale, worldRef, rects, cards, files, skip, version, drawn, onDrawn }) {
   const canvasRef = useRef(null);
   const timer = useRef(0);
   const since = useRef(0); // when it became active
@@ -60,6 +60,10 @@ export default function FarSnapshot({ active, scale, worldRef, rects, cards, fil
       // A card in a column paints with its column; sort is stable, so the column stays under its cards.
       const topOf = (c) => (c.column_id && cards[c.column_id]) || c;
       items.sort((a, b) => stackOrder(topOf(a.c), topOf(b.c)));
+      // Only what is in the picture is hidden (styles.css): a card that comes in while the board moves shows itself
+      // until the next drawing.
+      const painted = new Set(items.map(({ el }) => el));
+      for (const el of els) el.toggleAttribute('data-painted', painted.has(el));
       if (!items.length) {
         cv.width = cv.height = 0;
         return;
@@ -162,7 +166,8 @@ export default function FarSnapshot({ active, scale, worldRef, rects, cards, fil
       clearTimeout(timer.current);
       world?.removeEventListener('load', soon, true);
     };
-  }, [active, scale, cards, files, skip, version, worldRef, rects, onDrawn]);
+    // drawn: which cards the page has. One that comes back at its old size changes nothing else.
+  }, [active, scale, cards, files, skip, version, drawn, worldRef, rects, onDrawn]);
   useEffect(() => (active ? () => onDrawn(false) : undefined), [active, onDrawn]);
 
   if (!active) {

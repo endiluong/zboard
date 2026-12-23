@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { bornOrder, createBoard, edgePoint, intersects, packTight, stackOrder } from '@scope/board-core';
+import { bornOrder, boundsOf, createBoard, edgePoint, intersects, packTight, stackOrder } from '@scope/board-core';
 import { boxIn, dotsAt, drawResize, drawView, listenWheel } from '@scope/board-dom';
 import { useBoard, useBoardEvent } from '@scope/board-react';
 import { api, openEvents, uploadFile, uploadFiles, uploadLimit } from './api.js';
@@ -15,7 +15,7 @@ import { setInClipper } from './clipper.js';
 import ImageEditor from './ImageEditor.jsx';
 import FarSnapshot from './FarSnapshot.jsx';
 import { dropTargetAt, hitAt, useBoardInput } from './boardInput.js';
-import { createCardIndex, placeOf } from './cardIndex.js';
+import { createCardIndex } from './cardIndex.js';
 import { CULL_AFTER, cullKeyAt } from './culling.js';
 import LabelPicker from './Labels.jsx';
 import ColorPicker from './ColorPicker.jsx';
@@ -376,17 +376,20 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   // Card rectangles in world units, measured from offsets (never on pan). Cards culled off
   // screen keep their last size and follow their card's place; while dragging, only the dragged cards are measured again.
   const measureFrame = useRef(0);
+  const [cardIndex] = useState(createCardIndex);
   const cardNode = (id) => worldRef.current?.querySelector(`[data-card-id="${CSS.escape(id)}"]`);
+  // only: ids or nodes of the cards to look at.
   const measure = useCallback((only) => {
     const world = worldRef.current;
     if (!world) return;
     const m = new Map(rects.current);
-    const els = only ? [...only].map(cardNode).filter(Boolean) : world.querySelectorAll('[data-card-id]');
+    const els = only ? [...only].map((x) => (typeof x === 'string' ? cardNode(x) : x)).filter((el) => el?.isConnected) : world.querySelectorAll('[data-card-id]');
     let changed = false;
     for (const el of els) {
       const id = el.dataset.cardId;
       const old = m.get(id);
       const box = boxIn(world, el);
+      cardIndex.measured(id);
       if (old && old.x === box.x && old.y === box.y && old.w === box.w && old.h === box.h) continue;
       m.set(id, box);
       changed = true;
@@ -410,12 +413,20 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     setRectsVersion((v) => v + 1);
   }, []);
   // Measured rectangle, or a guess for a card that was never on screen.
-  const [cardIndex] = useState(createCardIndex);
   const rectOf = (c) => rects.current.get(c.id) || { x: c.x, y: c.y, w: c.w || DEFAULT_W[c.type], h: 200 };
-  const scheduleMeasure = useCallback(() => {
-    cancelAnimationFrame(measureFrame.current);
-    measureFrame.current = requestAnimationFrame(() => measure());
-  }, [measure]);
+  const resized = useRef(new Set()); // nodes waiting for the next frame
+  const measureSoon = useCallback(
+    (nodes) => {
+      for (const el of nodes) resized.current.add(el);
+      cancelAnimationFrame(measureFrame.current);
+      measureFrame.current = requestAnimationFrame(() => {
+        const all = resized.current;
+        resized.current = new Set();
+        measure(all);
+      });
+    },
+    [measure]
+  );
   // While a handle is pulled its card's width goes straight into the page, once per frame; `cards` gets it on
   // release. Measuring moves the frame and the arrows along.
   useEffect(() => {
@@ -1970,17 +1981,37 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   useEffect(() => {
     if (clipCard && !cards[clipCard]) setClip(null);
   }, [clipCard, cards]);
-  const shown = useMemo(() => {
-    if (cullKey === 'all') return topCards;
+  const area = useMemo(() => {
+    if (cullKey === 'all') return null;
     const [tile, i0, j0, i1, j1] = cullKey.split(':').map(Number);
-    const area = { x: i0 * tile, y: j0 * tile, w: (i1 - i0) * tile, h: (j1 - j0) * tile };
-    cardIndex.update(topCards, rects.current);
+    return { x: i0 * tile, y: j0 * tile, w: (i1 - i0) * tile, h: (j1 - j0) * tile };
+  }, [cullKey]);
+  const near = useMemo(() => {
+    if (!area) return null;
+    cardIndex.update(topCards, rects.current, kidsOf, files);
     // Its place from the card, only its size as measured: a card that just moved here must show.
-    const near = cardIndex.near(area).filter((id) => intersects(placeOf(cards[id], rects.current.get(id)), area));
+    return cardIndex.near(area).filter((id) => intersects(cardIndex.placeOf(cards[id]), area));
+  }, [topCards, kidsOf, files, area]);
+  // An arrow is drawn between two measured cards. For one that comes near the screen, a card at its end that was
+  // never drawn is drawn wherever it is, until it is measured. Both ends can be off the screen.
+  const arrowEnds = useMemo(() => {
+    if (!near) return '';
+    const topOf = (id) => (cards[cards[id].column_id] ? cards[id].column_id : id);
+    const ends = new Set();
+    for (const { from_card: a, to_card: b } of Object.values(arrows)) {
+      if (!cards[a] || !cards[b] || (rects.current.has(a) && rects.current.has(b))) continue;
+      const [ta, tb] = [topOf(a), topOf(b)];
+      if (intersects(boundsOf([cardIndex.boxOf(ta), cardIndex.boxOf(tb)]), area)) ends.add(ta).add(tb);
+    }
+    return [...ends].join();
+  }, [near, area, arrows, cards, rectsVersion]);
+  const shown = useMemo(() => {
+    if (!near) return topCards;
     // Drawn wherever they are. A playing video goes on off screen.
     const always = [...sel, editing, ...dragIds, clipCard, clipColumn].filter((id) => cards[id] && !(cards[id].column_id && cards[cards[id].column_id]));
-    return [...new Set([...near, ...always])].map((id) => cards[id]).sort(bornOrder); // as topCards
-  }, [topCards, cullKey, sel, editing, dragIds, clipCard, clipColumn]);
+    const ends = arrowEnds.split(',').filter((id) => cards[id]);
+    return [...new Set([...near, ...ends, ...always])].map((id) => cards[id]).sort(bornOrder); // as topCards
+  }, [topCards, near, arrowEnds, sel, editing, dragIds, clipCard, clipColumn]);
 
   // Far out, images load the 256 px mini instead of the 800 px thumbnail.
   // Swapping every image between thumbnail and mini mid-zoom reloads hundreds at once (measured:
@@ -2000,11 +2031,29 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   // Watch card sizes. Keyed on which cards are rendered, not their positions, so a drag
   // does not re-subscribe every card on every mouse move.
   const shownKey = useMemo(() => shown.map((c) => c.id).join(',') + '|' + [...kidsOf.values()].flat().map((c) => c.id).join(','), [shown, kidsOf]);
+  const watch = useRef(null); // { observer, nodes }
   useEffect(() => {
-    const ro = new ResizeObserver(scheduleMeasure);
-    for (const el of worldRef.current.querySelectorAll('[data-card-id]')) ro.observe(el);
-    return () => ro.disconnect();
-  }, [shownKey, scheduleMeasure]);
+    const observer = new ResizeObserver((entries) => {
+      // A card that grows in a column moves the ones below it, so the whole column is looked at. A card alone
+      // is only itself: measuring every card each time a few come in was most of our work in a pan far out.
+      const nodes = new Set();
+      for (const { target } of entries) {
+        const top = target.parentElement?.closest('[data-card-id]') || target;
+        nodes.add(top);
+        for (const el of top.querySelectorAll('[data-card-id]')) nodes.add(el);
+      }
+      measureSoon(nodes);
+    });
+    watch.current = { observer, nodes: new Set() };
+    return () => observer.disconnect();
+  }, [measureSoon]);
+  useEffect(() => {
+    const { observer, nodes } = watch.current;
+    const now = new Set(worldRef.current.querySelectorAll('[data-card-id]'));
+    for (const el of nodes) if (!now.has(el)) observer.unobserve(el);
+    for (const el of now) if (!nodes.has(el)) observer.observe(el); // tells its size once at the start too
+    watch.current.nodes = now;
+  }, [shownKey, measureSoon]);
 
   const cardLayer = useMemo(
     () =>
@@ -2478,7 +2527,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           style={{ width: Math.ceil(canvasSize.w / dotStep) + 2 * GRID, height: Math.ceil(canvasSize.h / dotStep) + 2 * GRID, backgroundSize: `${GRID}px ${GRID}px`, '--dot-r': `${1.2 / dotSize}px` }}
         />
         <div className={snap && snapReady ? 'world snap' : 'world'} ref={worldRef}>
-          <FarSnapshot active={snap} scale={settledS} worldRef={worldRef} rects={rects} cards={cards} files={files} skip={liveIds} version={rectsVersion} onDrawn={setSnapReady} />
+          <FarSnapshot active={snap} scale={settledS} worldRef={worldRef} rects={rects} cards={cards} files={files} skip={liveIds} version={rectsVersion} drawn={shownKey} onDrawn={setSnapReady} />
           {arrowLayer}
           {cardLayer}
           {selFrames}
