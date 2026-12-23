@@ -3135,8 +3135,7 @@ kbd {
   padding: 0;
   pointer-events: none;
 }
-.img-wrap .card-labels .label-chip,
-.file-tile .card-labels .label-chip {
+.img-wrap .card-labels .label-chip {
   pointer-events: auto;
 }
 .card-board .card-labels {
@@ -4222,49 +4221,32 @@ button.move-fold:hover {
   background: #fff;
   border-bottom: 1px solid var(--line);
 }
-/* Labels on a file tile, or on a page with "Read here", take their own room at the bottom, above that
-   button. The tile grows when it is too small for them (a narrow card, or many labels in a column):
-   `clip` lets it, `hidden` would not. */
-.file-tile:has(> .card-labels),
-.file-page:has(> .file-read ~ .card-labels) {
+/* Labels on a file's tile or page sit at the bottom, above "Read here", and never change its size: only
+   as many show as fit (Cards.jsx, fileFit). On a tile the text or the big extension ends above them. */
+.file-page > .file-read ~ .card-labels {
+  bottom: 44px;
+}
+.file-tile:has(> .card-labels) {
   display: flex;
   flex-direction: column;
   align-items: stretch;
   justify-content: flex-end;
-  overflow: clip;
-  min-height: auto; /* undoes .img-wrap's 40px, which would stop it growing */
 }
-.file-tile > .card-labels,
-.file-page > .file-read ~ .card-labels {
-  position: relative;
-  inset: auto;
+.file-tile > .card-labels {
   flex: none;
   padding: 6px 10px 10px;
-  pointer-events: none;
 }
-.file-tile > .file-read ~ .card-labels,
-.file-page > .file-read ~ .card-labels {
+.file-tile > .file-read ~ .card-labels {
   padding-bottom: 44px;
 }
 .file-tile:has(> .card-labels) > .file-ext {
   margin: auto;
-  padding: 8px 0 2px;
 }
 .file-text-tile:has(> .card-labels) > .text-preview {
   position: relative;
   inset: auto;
-  flex: 1 0 60px;
-  height: 0;
-}
-/* The page keeps its own shape at the top when its box grows. */
-.file-page:has(> .file-read ~ .card-labels) > img {
-  position: absolute;
-  top: 0;
-  left: 0;
-  height: auto;
-}
-.file-page:has(> .file-read ~ .card-labels):has(> img[data-img='loaded']) {
-  background-color: #fff !important; /* paper below the page, not its average colour (set inline) */
+  flex: 1 1 0;
+  min-height: 0;
 }
 .text-preview {
   position: absolute;

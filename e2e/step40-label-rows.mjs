@@ -89,7 +89,8 @@ await sleep(200);
 
 if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/labels.png`, clip: { x: 0, y: 0, width: 1440, height: 900 } });
 // File cards: the chips cover neither the file's text nor its "Read here" button nor its big extension,
-// and none is cut off. On a card of the usual width, a narrow one, and in a column (where every label shows).
+// none is cut off, and the card stays the size it has without labels (what doesn't fit goes behind "+N").
+// On a card of the usual width, a narrow one, and in a column.
 const files = [
   await upload('care.txt', Buffer.from('Rinse the brush.\nDry it flat.'), 'text/plain'),
   await upload('long.txt', Buffer.from('Thin the paint, two coats.\n'.repeat(80)), 'text/plain'),
@@ -97,6 +98,7 @@ const files = [
   await upload('wide.pdf', makePdf(1, 380), 'application/pdf'), // landscape
   await upload('parts.zip', Buffer.from('PK'), 'application/zip'),
 ];
+const TILE = [5 / 4, 5 / 4, 792 / 612, 380 / 612, 3 / 4]; // each file's height for its width
 const NARROW = 120;
 const boardOf = async (title, cards) => {
   const id = (await api('POST', '/api/boards/root/cards', { cards: [{ type: 'board', title, x: 40, y: 1100 }] })).cards[0].data.boardId;
@@ -146,10 +148,14 @@ for (const [size, viewport, extra] of [['desktop', { width: 1500, height: 3000 }
           text: over('.text-preview'), read: over('.file-read'), ext: over('.file-ext'),
           inside: chips.every((b) => b.top >= tile.top - 0.5 && b.bottom <= tile.bottom + 0.5 && b.left >= tile.left - 0.5 && b.right <= tile.right + 0.5),
           textHeight: box(el.querySelector('.text-preview'))?.height / z,
+          ratio: tile.height / tile.width,
+          names: el.querySelectorAll('.card-labels .tag-chip').length + Number(el.querySelector('.label-more')?.textContent.trim().slice(1) || 0),
         };
       });
       check(!r.text && !r.read && !r.ext && r.inside, `${name} the labels cover nothing and none is cut off`, JSON.stringify(r));
-      if (i < 2) check(r.textHeight >= 59, `${name} the text keeps its room`, r.textHeight);
+      check(Math.abs(r.ratio - TILE[i]) < 0.02, `${name} the labels don't change its size`, `${r.ratio} vs ${TILE[i]}`);
+      check(r.names === c.data.labels.length, `${name} every label shows or is counted in "+N"`, r.names);
+      if (i < 2) check(r.textHeight >= 49, `${name} the text keeps its room`, r.textHeight);
     }
     if (process.env.SHOT_DIR) await p.screenshot({ path: `${process.env.SHOT_DIR}/labels-${size}-${fb.kind.replace(/\W+/g, '-')}.png` });
   }

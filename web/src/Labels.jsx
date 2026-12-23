@@ -13,7 +13,7 @@ export function labelColor(name) {
 export const labelTag = (label) => String(label).trim().toLowerCase().replace(/\s+/g, '-');
 
 // Chips on a card. They are tag chips, so clicking one searches for it. `fit` (from fitLabels) shows only
-// the chips that fit in two rows, then a "+N" chip for the rest.
+// the chips that fit in its rows, then a "+N" chip for the rest.
 export function LabelChips({ labels, fit }) {
   if (!labels?.length) return null;
   const shown = fit ? labels.slice(0, fit.shown) : labels;
@@ -37,7 +37,7 @@ export function LabelChips({ labels, fit }) {
 // How wide a card must be for its chips to take at most two rows. A card grows from its own width `w`
 // up to `max`; chips that still don't fit in two rows hide behind a "+N" chip. `pad` is the space left
 // and right of the chips. Chip sizes follow .label-chip in styles.css (12px semibold, 8px side padding,
-// 4px gap). Returns { w, shown }.
+// 4px gap). `most`: rows allowed, two unless the caller has another room for them. Returns { w, shown }.
 const CHIP_PAD = 16;
 const CHIP_GAP = 4;
 let ctx = null;
@@ -55,7 +55,7 @@ function chipWidth(label) {
   }
   return tw + CHIP_PAD;
 }
-// Rows the chips take in `room` px, and how many fit in two rows with a "+N" chip after them.
+// Rows the chips take in `room` px, and how many fit with a "+N" chip after them.
 function pack(widths, room) {
   let rows = 1;
   let x = 0;
@@ -68,18 +68,21 @@ function pack(widths, room) {
   }
   return rows;
 }
-export function fitLabels(labels, w, max, pad) {
+// Rows of chips that fit in `room` px of height: 22px each, 4px between them. Never less than one.
+export const labelRows = (room) => Math.max(1, Math.floor((room + CHIP_GAP) / (22 + CHIP_GAP)));
+export function fitLabels(labels, w, max, pad, most = 2) {
   if (!labels?.length || typeof document === 'undefined') return null;
   const widths = labels.map(chipWidth);
   const total = widths.reduce((a, b) => a + b, 0) + CHIP_GAP * (widths.length - 1);
-  if (pack(widths, w - pad) <= 2) return { w, shown: labels.length };
-  // Narrowest width from w to max where everything fits in two rows (a step of 4 px is plenty).
-  for (let x = Math.max(w, Math.ceil(total / 2) + pad); x <= max; x += 4) {
-    if (pack(widths, x - pad) <= 2) return { w: x, shown: labels.length };
+  if (pack(widths, w - pad) <= most) return { w, shown: labels.length };
+  // Narrowest width from w to max where everything fits in the rows (a step of 4 px is plenty).
+  for (let x = Math.max(w, Math.ceil(total / most) + pad); x <= max; x += 4) {
+    if (pack(widths, x - pad) <= most) return { w: x, shown: labels.length };
   }
-  // Still more than two rows at the widest: show as many as fit with the "+N" chip.
+  // Still too many rows at the widest: show as many as fit with the "+N" chip (in a single row that can
+  // be the "+N" chip alone).
   let shown = labels.length - 1;
-  while (shown > 1 && pack([...widths.slice(0, shown), chipWidth(`+${labels.length - shown}`)], max - pad) > 2) shown--;
+  while (shown > (most > 1 ? 1 : 0) && pack([...widths.slice(0, shown), chipWidth(`+${labels.length - shown}`)], max - pad) > most) shown--;
   return { w: max, shown };
 }
 
