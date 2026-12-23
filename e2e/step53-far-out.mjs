@@ -141,6 +141,23 @@ for (const s of [0.45, 0.22]) {
   check(got.lines === 1 && got.kept === 0, `at ${s * 100}% an arrow that crosses the screen is drawn, its cards aren't kept`, JSON.stringify(got));
 }
 
+// Cards seen once that grow while they are off the screen (another device, the CLI): there when the screen is on their new end.
+const [grow, fill] = (await api('POST', '/api/boards/root/cards', { cards: [
+  { type: 'note', x: -150000, y: 0, w: 240, data: { html: 'Short' } },
+  { type: 'column', x: -149600, y: 0, w: 280, data: { title: 'Empty' } },
+] })).cards;
+const there = () => page.evaluate((ids) => ids.map((id) => !!document.querySelector(`[data-card-id="${id}"]`)).join(), [grow.id, fill.id]);
+await at(150300 * 0.45, 200, 0.45);
+const seen = await there();
+await pan(30, 0, 41);
+await sleep(300);
+const away = await there();
+await api('PATCH', '/api/cards', { cards: [{ id: grow.id, data: { html: '<p>A line</p>'.repeat(200) } }] });
+await api('POST', '/api/boards/root/cards', { cards: Array.from({ length: 40 }, (_, i) => ({ type: 'note', column_id: fill.id, sort: i, data: { html: `Kid ${i}` } })) });
+await sleep(1000);
+const grown = await there();
+check(seen === 'true,true' && away === 'false,false' && grown === 'true,true', 'cards that grow while off the screen show when they reach it', JSON.stringify({ seen, away, grown }));
+
 check(!errors.length, 'no page errors', errors.join());
 await browser.close();
 done();

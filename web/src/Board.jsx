@@ -15,7 +15,7 @@ import { setInClipper } from './clipper.js';
 import ImageEditor from './ImageEditor.jsx';
 import FarSnapshot from './FarSnapshot.jsx';
 import { dropTargetAt, hitAt, useBoardInput } from './boardInput.js';
-import { createCardIndex, guessHeight, placeOf } from './cardIndex.js';
+import { createCardIndex } from './cardIndex.js';
 import { CULL_AFTER, cullKeyAt } from './culling.js';
 import LabelPicker from './Labels.jsx';
 import ColorPicker from './ColorPicker.jsx';
@@ -1989,12 +1989,13 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     if (!area) return null;
     cardIndex.update(topCards, rects.current, kidsOf, files);
     // Its place from the card, only its size as measured: a card that just moved here must show.
-    return cardIndex.near(area).filter((id) => intersects(placeOf(cards[id], rects.current.get(id), () => guessHeight(cards[id], kidsOf, files)), area));
+    return cardIndex.near(area).filter((id) => intersects(cardIndex.placeOf(cards[id]), area));
   }, [topCards, kidsOf, files, area]);
   // An arrow is drawn between two measured cards. For one that comes near the screen, a card at its end that was
   // never drawn is drawn wherever it is, until it is measured. Both ends can be off the screen.
   const arrowEnds = useMemo(() => {
     if (!near) return '';
+    cardIndex.update(topCards, rects.current, kidsOf, files); // it must know each measured size before the card goes
     const topOf = (id) => (cards[cards[id].column_id] ? cards[id].column_id : id);
     const ends = new Set();
     for (const { from_card: a, to_card: b } of Object.values(arrows)) {
@@ -2003,7 +2004,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       if (intersects(boundsOf([cardIndex.boxOf(ta), cardIndex.boxOf(tb)]), area)) ends.add(ta).add(tb);
     }
     return [...ends].join();
-  }, [near, area, arrows, cards, rectsVersion]);
+  }, [near, area, topCards, kidsOf, files, arrows, cards, rectsVersion]);
   const shown = useMemo(() => {
     if (!near) return topCards;
     // Drawn wherever they are. A playing video goes on off screen.
