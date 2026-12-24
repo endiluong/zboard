@@ -155,9 +155,24 @@ const card = (id, more) => ({ id, board_id: 'b', x: 0, data: {}, ...more });
     return [d.board, ...d.breadcrumbs].map((b) => b.title).join();
   };
   check('a load keeps the name that the board is getting', await names(), 'New,Home,New');
+  check('so does the card that opens it', sync.shown(card('k', { child: { id: 'b', title: 'Old', count: 2 } })).child.title, 'New');
   sent[0].resolve({});
   await name;
   check('and then the server has the word', await names(), 'Old,Home,Old');
+}
+{
+  const { sent, ask, names } = server();
+  const sync = createSync();
+  const onCard = card('k', { child: { id: 'b', title: 'Old' } });
+  const bar = sync.save({ ids: ['b'], patches: [{ id: 'b', title: 'From the bar' }] }, ask('bar'));
+  sync.save({ ids: ['k', 'b'], patches: [{ id: 'k', child: { title: 'From the card' } }, { id: 'b', title: 'From the card' }] }, ask('card'));
+  await tick();
+  check('a board named in the top bar and then on its card: the last name shows', sync.shown(onCard).child.title, 'From the card');
+  check('and is sent last', names(), 'bar');
+  sent[0].resolve({});
+  await bar;
+  await tick();
+  check('once the first is answered', names(), 'bar card');
 }
 check('a change merges the data and the board inside', patched({ id: 'a', data: { t: 1 }, child: { id: 'i', title: 'x' } }, { x: 2, child: { title: 'y' } }), { id: 'a', data: { t: 1 }, child: { id: 'i', title: 'y' }, x: 2 });
 console.log(`FAILS=${fails}`);

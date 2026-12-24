@@ -153,6 +153,18 @@ test('unsubscribing stops that subscription only, and destroy stops all', () => 
   expect(board.undo.size()).toBe(0);
 });
 
+test('an undo step can be taken off again, once', async () => {
+  const board = createBoard();
+  const ran: number[] = [];
+  const [, off] = [1, 2, 3].map((n) => board.undo.push(() => void ran.push(n)));
+  off!();
+  off!();
+  while (await board.undo.undo());
+  expect(ran).toEqual([3, 1]);
+  off!();
+  expect(board.undo.size()).toBe(0);
+});
+
 test('undo runs the newest step first, keeps only the last steps, and drops one that fails', async () => {
   const board = createBoard({ undoLimit: 2 });
   const ran: number[] = [];

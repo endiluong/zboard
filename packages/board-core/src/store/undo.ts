@@ -1,8 +1,8 @@
 export type UndoStep = () => void | Promise<void>;
 
 export interface Undo {
-  /** A step is a function that puts things back. The app decides what is one step. */
-  push(step: UndoStep): void;
+  /** A step is a function that puts things back. The app decides what is one step. The answer takes it off again, for a change that is gone by itself. */
+  push(step: UndoStep): () => void;
   /**
    * Runs the newest step and answers true, or false when there is none. A step that fails rejects, and is
    * gone: the app reloads the board then, so running it again later would undo from the wrong state.
@@ -19,6 +19,10 @@ export function createUndo(limit: number): Undo {
     push(step) {
       steps.push(step);
       if (steps.length > limit) steps.shift();
+      return () => {
+        const at = steps.lastIndexOf(step);
+        if (at >= 0) steps.splice(at, 1);
+      };
     },
     async undo() {
       const step = steps.pop();

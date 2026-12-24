@@ -171,6 +171,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const cameraInput = useRef(null);
   const rects = useRef(new Map());
   const fresh = useRef(new Set());
+  const makings = useRef(new Map()); // new cards that open for typing: id -> takes the making of it off the undo steps
   const space = useRef(false);
   const pointer = useRef(null);
   const toastTimer = useRef(null);
@@ -477,7 +478,10 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           return answer;
         });
         applyCards(made);
-        if (record && isMaster()) pushUndo(() => deleteCards(ids, { record: false })); // not made's: one that is being deleted is not in there
+        if (record && isMaster()) {
+          const forget = pushUndo(() => deleteCards(ids, { record: false }));
+          if (edit) makings.current.set(ids[0], forget);
+        }
         return made;
       } catch (e) {
         setCards((p) => {
@@ -492,6 +496,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     [boardId, applyCards, pushUndo, notify] // deleteCards is hoisted via ref below
   );
 
+  // Answers true once the server has deleted them.
   const deleteCards = useCallback(
     async (ids, { record = true } = {}) => {
       if (!ids.length) return;
@@ -517,6 +522,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
             applyArrows(r.arrows);
           });
         }
+        return true;
       } catch (e) {
         saveFailed(e);
       }
@@ -972,6 +978,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     setClip(null);
   }, []);
 
+  // A new card that was left empty goes away, and once it has, undo has nothing to do for it.
+  const dropFresh = async (id) => {
+    fresh.current.delete(id);
+    if (await deleteCards([id], { record: false })) makings.current.get(id)?.();
+  };
   const actions = useMemo(
     () => ({
       saveData: (id, data) => patchCards([{ id, data }]),
@@ -981,26 +992,20 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         const c = S.current.cards[id];
         if (!c) return;
         const empty = !htmlText(html).trim();
-        if (empty && fresh.current.has(id)) {
-          fresh.current.delete(id);
-          deleteCards([id], { record: false });
-          return;
-        }
+        if (empty && fresh.current.has(id)) return dropFresh(id);
         fresh.current.delete(id);
         if (html !== (c.data.html || '')) patchCards([{ id, data: { html } }]);
       },
-      dropIfFresh: (id) => {
-        if (fresh.current.has(id)) {
-          fresh.current.delete(id);
-          deleteCards([id], { record: false });
-        }
-      },
+      dropIfFresh: (id) => fresh.current.has(id) && dropFresh(id),
       setLink,
       renameBoard: async (cardId, title) => {
         setCards((p) => (p[cardId] ? { ...p, [cardId]: patched(p[cardId], { child: { title } }) } : p));
+        const boardOf = () => S.current.cards[cardId]?.child?.id ?? madeBoards.get(cardId);
+        // Under the board's own id too, as a new name from the top bar is (App.jsx): the last one counts.
+        const known = boardOf();
         try {
-          await sync.save({ ids: [cardId], patches: [{ id: cardId, child: { title } }] }, () => {
-            const childId = S.current.cards[cardId]?.child?.id ?? madeBoards.get(cardId);
+          await sync.save({ ids: [cardId, known].filter(Boolean), patches: [{ id: cardId, child: { title } }, ...(known ? [{ id: known, title }] : [])] }, () => {
+            const childId = boardOf();
             if (!childId) return null; // it is still being made
             setCards((p) => {
               const n = { ...p };
