@@ -158,7 +158,7 @@ test('an undo step with nothing left to put back is passed over', async () => {
   const ran: string[] = [];
   board.undo.push(() => void ran.push('first'));
   board.undo.push(() => false);
-  board.undo.push(async () => false);
+  board.undo.push(async () => false as const);
   expect(await board.undo.undo()).toBe(true);
   expect(ran).toEqual(['first']);
   board.undo.push(() => false);

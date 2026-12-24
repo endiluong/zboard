@@ -171,7 +171,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const cameraInput = useRef(null);
   const rects = useRef(new Map());
   const fresh = useRef(new Set());
-  const dropped = useRef(new Set()); // new cards that were left empty: undo has nothing to do for them
+  const dropped = useRef(new Map()); // new cards that were left empty: id -> did the server delete it (a promise)
   const space = useRef(false);
   const pointer = useRef(null);
   const toastTimer = useRef(null);
@@ -478,7 +478,13 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           return answer;
         });
         applyCards(made);
-        if (record && isMaster()) pushUndo(() => !ids.every((id) => dropped.current.has(id)) && deleteCards(ids, { record: false }));
+        if (record && isMaster()) {
+          pushUndo(async () => {
+            const gone = await Promise.all(ids.map((id) => dropped.current.get(id)));
+            if (gone.every(Boolean)) return false;
+            await deleteCards(ids, { record: false });
+          });
+        }
         return made;
       } catch (e) {
         setCards((p) => {
@@ -977,8 +983,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
 
   const dropFresh = (id) => {
     fresh.current.delete(id);
-    dropped.current.add(id);
-    deleteCards([id], { record: false }).then((ok) => ok || dropped.current.delete(id));
+    dropped.current.set(id, deleteCards([id], { record: false }));
   };
   const actions = useMemo(
     () => ({

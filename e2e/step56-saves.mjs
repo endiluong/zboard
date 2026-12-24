@@ -249,15 +249,18 @@ await make('Note', 700, 500);
 await page.keyboard.type('Keep me too');
 await away();
 await until(async () => (await home()).length === had + 1);
-hold = (m, p) => p === '/api/cards/delete' && { fail: true };
-await make('Note', 950, 500);
-await page.keyboard.press('Escape');
-await page.getByText("Can't reach the ZBoard server").waitFor();
-await until(async () => (await page.locator('.card-note').count()) === (await home()).filter((c) => c.type === 'note').length);
+for (const wait of [0, 1500]) {
+  hold = nth(0, (m, p) => p === '/api/cards/delete', { before: wait, fail: true });
+  await make('Note', 950, 500);
+  await page.keyboard.press('Escape');
+  if (!wait) await page.getByText("Can't reach the ZBoard server").waitFor();
+  await sleep(300);
+  await page.keyboard.press('Control+z');
+  await sleep(wait);
+  await until(async () => (await home()).length === had + 1, 3000);
+  check((await home()).some((c) => /Keep me too/.test(c.data.html)) && (await home()).length === had + 1, `when an empty note could not be deleted, undo takes that one away and nothing else${wait ? ', also when it comes before the failure' : ''}`);
+}
 hold = () => ({});
-await page.keyboard.press('Control+z');
-await until(async () => (await home()).length === had + 1, 3000);
-check((await home()).some((c) => /Keep me too/.test(c.data.html)) && (await home()).length === had + 1, 'when an empty note could not be deleted, undo takes that one away and nothing else');
 await page.keyboard.press('Control+z');
 await until(async () => (await home()).length === had);
 
