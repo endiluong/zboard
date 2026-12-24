@@ -299,6 +299,23 @@ cards near the screen. The code before the engine (aad0506) was as slow as "befo
 Most cards drawn at once: 3,865 before, 628 after. What is left in the far pan is making the new cards
 as they come in.
 
+### Steps 11 to 13, headless Chromium on the owner's PC (WSL)
+
+24 Dec 2026, 10,000 notes and 1,000 images, median of 3 runs, js50 / js95 in ms, run in this order.
+Before is `1a67bde` (after step 11's Canvas), after is `3ab12e0` (all of steps 11 to 13). No slow frames in any median.
+
+| test | before | after | before again |
+| --- | --- | --- | --- |
+| pan | 0.7 / 2.2 | 0.7 / 2.3 | 0.7 / 2.3 |
+| zoom | 1.7 / 3.7 | 1.7 / 3.7 | 1.6 / 3.7 |
+| far pan | 3.4 / 16.0 | 3.3 / 17.0 | 2.7 / 15.4 |
+| drag 1 | 5.0 / 5.8 | 5.0 / 5.8 | 5.6 / 6.3 |
+| drag 100 | 7.4 / 9.8 | 7.7 / 9.7 | 7.8 / 10.0 |
+| resize | 0.9 / 1.1 | 1.0 / 1.2 | 1.0 / 1.2 |
+
+Far pan's single runs overlap (15.6 to 18.9 after, 15.2 to 16.7 before), so 1 ms more there can't be ruled out.
+Other tests ran on the PC during part of it.
+
 ### Owner's PC
 
 ```

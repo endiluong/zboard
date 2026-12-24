@@ -16,7 +16,9 @@ export function dragSet(ids: Iterable<string>, elements: ReadonlyMap<string, Boa
     .sort(stackOrder);
   let top = 0;
   for (const el of elements.values()) top = Math.max(top, el.z);
-  const onTop = moving.every((el, i) => el.z === top - moving.length + 1 + i);
+  const lowest = moving[0];
+  const above = (el: BoardElement) => stackOrder(el, lowest!) > 0 && !held.has(el.id); // also one with the same z, but newer
+  const onTop = moving.every((el, i) => el.z === top - moving.length + 1 + i) && ![...elements.values()].some(above);
   return new Map(
     moving.map((el, i) => {
       const z = onTop ? el.z : top + 1 + i;

@@ -6,7 +6,7 @@
 //   failed     red, a ✕ in the middle and why; tapping it chooses the file again (or retries), the bin removes it
 import { Icon } from './icons.jsx';
 import { formatBytes } from './Menu.jsx';
-import { DEFAULT_W } from './util.js';
+import { cardTypes } from './Cards.jsx';
 
 export default function UploadCard({ u, onCancel, onFailedTap, onRemove }) {
   const pct = u.total ? Math.min(100, Math.floor((u.sent / u.total) * 100)) : 0;
@@ -47,7 +47,7 @@ export default function UploadCard({ u, onCancel, onFailedTap, onRemove }) {
   return (
     <div
       className={`card card-uploading st-${u.status}${failed && onFailedTap ? ' tappable' : ''}`}
-      style={{ left: u.x, top: u.y, width: DEFAULT_W.file, zIndex: 1e6 }}
+      style={{ left: u.x, top: u.y, width: cardTypes.get('file').width, zIndex: 1e6 }}
       data-upload={u.id}
       role={failed && onFailedTap ? 'button' : 'status'}
       tabIndex={failed && onFailedTap ? 0 : undefined}

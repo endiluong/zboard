@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createBoard, type BoardElement } from '@scope/board-core';
-import { boxIn, dotsAt, dotsLayer, drawResize, drawView, followPointers, listenWheel, pointerInput, redrawSharp } from '@scope/board-dom';
+import { boxIn, connectPage, dotsAt, dotsLayer, drawDrag, drawResize, drawView, elementNodes, elementStyle, followPointers, listenWheel, pageHost, pointerInput, redrawSharp, shownElements } from '@scope/board-dom';
 
 const el = (id: string): BoardElement => ({ id, type: 'note', x: 0, y: 0, w: 240, h: null, z: 0, parent: null, order: null });
 const event = (type: string, clientX: number, more: PointerEventInit = {}) => new PointerEvent(type, { pointerId: 1, pointerType: 'mouse', clientX, clientY: 5, button: type === 'pointermove' ? -1 : 0, ...more });
@@ -209,4 +209,93 @@ test('the wheel moves the board, and the page only when the board leaves it alon
   stop();
   expect([wheel(box), board.getTransient().view.y]).toEqual([false, -40]);
   board.destroy();
+});
+
+test('pageHost reads what a press is on from the attributes on the page', () => {
+  document.body.innerHTML = `<div id="c"><div data-element-id="a"><p id="text">x</p><button id="b"></button><i id="h" data-handle="resize"></i><i id="odd" data-handle="fly"></i></div>
+    <svg><g data-link-id="l"><path id="line"/></g></svg><i id="lost" data-handle="resize"></i><button id="out"></button></div>`;
+  const host = pageHost(() => nodeOf('c'));
+  const at = (id: string) => host.hitAt({ ...pointerInput(event('pointerdown', 0)), target: document.getElementById(id) });
+  expect(at('text')).toEqual({ kind: 'element', id: 'a' });
+  expect(at('b')).toEqual({ kind: 'ui', id: 'a' });
+  expect(at('h')).toEqual({ kind: 'handle', id: 'a', handle: 'resize' });
+  expect(at('odd')).toEqual({ kind: 'element', id: 'a' });
+  expect(at('line')).toEqual({ kind: 'link', id: 'l' });
+  expect([at('c'), at('lost')]).toEqual([{ kind: 'empty' }, { kind: 'empty' }]);
+  expect(at('out')).toEqual({ kind: 'ui', id: undefined });
+  expect(host.hitAt({ ...pointerInput(event('pointerdown', 0)), target: null })).toEqual({ kind: 'empty' });
+  expect(pageHost(() => null).canvasRect()).toEqual({ x: 0, y: 0, w: 0, h: 0 });
+});
+
+test('a whole drag on a page: drawn once per frame, one commit, and nothing left behind', () => {
+  const canvas = document.body;
+  canvas.innerHTML = '<div id="a" data-element-id="a"></div><div id="b" data-element-id="b"></div>';
+  const board = createBoard({ host: pageHost(() => canvas), elements: [el('a'), el('b')] });
+  const nodes = elementNodes(board, () => canvas);
+  for (const id of ['a', 'b']) nodes.set(id, nodeOf(id));
+  const commits: unknown[] = [];
+  board.on('commit', ({ kind, patches }) => commits.push(kind, patches));
+  const stop = connectPage(board, canvas, nodes);
+  const on = (type: string, x: number, more = {}) => nodeOf('a')!.dispatchEvent(event(type, x, { bubbles: true, cancelable: true, ...more }));
+  on('pointerdown', 0);
+  on('pointermove', 20);
+  on('pointermove', 40);
+  expect([nodeOf('a')!.style.translate ?? '', frames.length]).toEqual(['', 1]);
+  nextFrame();
+  expect([nodeOf('a')!.style.translate, nodeOf('b')!.style.translate ?? '']).toEqual(['40px 0px', '']);
+  on('pointerup', 40);
+  expect([nodeOf('a')!.style.translate, commits]).toEqual(['', ['move', [{ id: 'a', x: 40, y: 0, z: 1, parent: null }]]]);
+
+  // The right button and the middle one are the board's, not the browser's.
+  expect([on('pointerdown', 0, { button: 1 }), on('contextmenu', 0)]).toEqual([false, false]);
+  on('pointerup', 0, { button: 1 });
+  const field = nodeOf('a')!.appendChild(document.createElement('input'));
+  expect(field.dispatchEvent(event('contextmenu', 0, { bubbles: true, cancelable: true }))).toBe(true); // paste, spelling
+  stop();
+  on('pointerdown', 0);
+  expect(board.isBusy()).toBe(false);
+});
+
+test('a drag that is stopped half way puts the elements back on the page', () => {
+  const board = createBoard({ host: { hitAt: () => ({ kind: 'element', id: 'a' }), canvasRect: () => ({ x: 0, y: 0, w: 100, h: 100 }) }, elements: [el('a')] });
+  const stop = drawDrag(board, nodeOf);
+  press(board);
+  window.dispatchEvent(event('pointermove', 30));
+  nextFrame();
+  expect(nodeOf('a')!.style.translate).toBe('30px 0px');
+  stop();
+  expect(nodeOf('a')!.style.translate).toBe('');
+});
+
+test('elementNodes tells the board the size of what is drawn, and forgets what went', () => {
+  let tell: (entries: { target: Element }[]) => void = () => {};
+  const watched = new Set<Element>();
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(fn: typeof tell) {
+      tell = fn;
+    }
+    observe = (node: Element) => watched.add(node);
+    unobserve = (node: Element) => watched.delete(node);
+  });
+  const board = make();
+  const node = Object.defineProperties(document.createElement('div'), { offsetWidth: { value: 240 }, offsetHeight: { value: 70 } });
+  const nodes = elementNodes(board, () => document.body);
+  nodes.set('a', node);
+  nodes.set('a', node);
+  tell([{ target: node }]);
+  expect(board.getState().rects.get('a')).toEqual({ x: 0, y: 0, w: 240, h: 70 });
+  board.setRects(new Map(), { replace: true });
+  nodes.set('a', null);
+  tell([{ target: node }]); // it was already on its way
+  expect([board.getState().rects.size, watched.size, nodes.get('a')]).toEqual([0, 0, null]);
+  vi.unstubAllGlobals();
+});
+
+test('what a canvas draws: no elements inside another, the dragged ones as they look, oldest first', () => {
+  const list = [{ ...el('new'), created_at: 2 }, { ...el('old'), created_at: 1 }, { ...el('in'), parent: 'old' }, { ...el('lost'), parent: 'gone' }];
+  const elements = new Map(list.map((e) => [e.id, e]));
+  const shown = shownElements({ elements, dragging: new Map([['in', { ...el('in'), z: 9 }]]) });
+  expect(shown.map((e) => e.id)).toEqual(['old', 'new', 'in', 'lost']);
+  expect(elementStyle({ ...el('a'), x: 5, h: 30, z: 2 })).toEqual({ position: 'absolute', left: '5px', top: '0px', width: '240px', height: '30px', zIndex: 2 });
+  expect(elementStyle(el('a')).height).toBeUndefined();
 });

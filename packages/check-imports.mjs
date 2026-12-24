@@ -66,7 +66,7 @@ function sources(root, dir) {
   if (!fs.existsSync(at)) return [];
   return fs
     .readdirSync(at, { recursive: true, withFileTypes: true })
-    .filter((f) => f.isFile() && /\.(m?[jt]s|[jt]sx)$/.test(f.name)) // .vue files need their <script> cut out first: with board-vue
+    .filter((f) => f.isFile() && /\.(m?[jt]s|[jt]sx)$/.test(f.name)) // no .vue files: board-vue is written without them
     .map((f) => path.join(f.parentPath, f.name));
 }
 

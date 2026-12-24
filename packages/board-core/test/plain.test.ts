@@ -10,7 +10,8 @@ const three = () => createBoard({ elements: [el('a'), el('b', { x: 300 }), el('c
 test('the public API is exactly this', () => {
   expect(Object.keys(core).sort()).toEqual([
     ...['DEFAULT_LIMITS', 'DEFAULT_TIMINGS', 'createBoard'],
-    ...['bornOrder', 'boundsOf', 'createSpatialIndex', 'dragSet', 'edgePoint', 'fit', 'intersects', 'packTight', 'pinch', 'resizeRects', 'stackOrder', 'toWorld', 'unitsOf', 'zoomAt'],
+    ...['bornOrder', 'boundsOf',
+    'checkLayout', 'createSpatialIndex', 'dragSet', 'edgePoint', 'fit', 'intersects', 'packTight', 'pinch', 'resizeRects', 'stackOrder', 'toWorld', 'unitsOf', 'zoomAt'],
   ].sort());
 });
 

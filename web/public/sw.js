@@ -6,6 +6,9 @@ const SHELL_CACHE = 'zb-shell-' + VERSION;
 const IMAGE_CACHE = 'zb-images-v1';
 
 self.addEventListener('install', (e) => {
+  // Live data doesn't come past this worker at all, where the browser can do that: what a page sends while it is
+  // closing (web/src/sync.js, flush) is lost if it has to.
+  e.addRoutes?.({ condition: { urlPattern: { pathname: '/api/*' } }, source: 'network' }).catch(() => {});
   e.waitUntil(caches.open(SHELL_CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
 

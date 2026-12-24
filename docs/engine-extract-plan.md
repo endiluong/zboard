@@ -535,8 +535,9 @@ Swap or move a part: `{ ...layout, bottom: [], right: ['zoom'] }` or `parts.zoom
 - **zboard uses source:** each package's `exports` has a `zb-source` condition pointing at
   `src/index.ts`. Vite gets `resolve.conditions: ['zb-source', ...defaultClientConditions]`, also in
   the demo's three `build()` calls (#14, #15). No package build is needed for zboard.
-- **Library build:** tsup, ESM + `.d.ts`, React/Vue as peer dependencies. The `zb-source` condition
-  is stripped at publish (#18).
+- **Library build:** `npm run pack` (`packages/pack.mjs`): plain `tsc`, ESM + `.d.ts`, React/Vue as peer
+  dependencies. Not tsup, so no bundler is needed. The `zb-source` condition is stripped there (#18).
+  `npm run test:pack` installs the result in an empty project and compiles the READMEs' code with it.
 - **Tests:** vitest. The core runs in Node, no DOM. `board-dom` and adapters use happy-dom for event
   translation only. Browser behaviour stays with zboard's e2e steps.
 - **Small API:** only `src/index.ts` is exported. A test lists the export names.
@@ -603,6 +604,9 @@ How to find where lag comes from:
 
 ## 7. Order of work
 
+**Where it stands (24 Dec 2026):** steps 1-10 are merged into `main-rework`; steps 11-13 are in PR 76.
+Step 14 waits for the owner's decisions (section 11).
+
 Every step: zboard behaves the same, same class names and data attributes. Checks: unit tests, web
 build, the listed e2e steps on a fresh throwaway server, the full list on **high** steps. `step4` and
 `step7` need Windows or the stress script; `step8.sh` needs `~/zboard`; where they can't run, the PR
@@ -654,7 +658,8 @@ says so.
     step2, step5, step27-demo, step43, step45. 12-14 PRs.
 12. **Finish build, CI and demo** (section 6), READMEs and npm texts (section 12), changesets. 2 PRs.
 13. **Vue, after zboard is done** (owner's answer): `board-vue` and the tiny example app (pan, zoom,
-    select, resize, drag), with a CI job that builds it and `e2e/step49-vue-example.mjs`. ~800.
+    select, resize, drag), with a CI job that builds it and `e2e/step57-examples.mjs`. ~800. Done as one
+    example in both React and Vue (`packages/example`), which is also the code the READMEs show.
     Risk none for zboard. 2-3 PRs.
 14. **Repo split.** After the owner decides license, names and when. Outside this repo.
 

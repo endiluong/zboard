@@ -1,0 +1,10 @@
+/* What the canvas needs. The rest is up to you. */
+.canvas { position: relative; height: 100vh; overflow: hidden; touch-action: none; user-select: none; }
+.dots, .world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+.dots { pointer-events: none; background-image: radial-gradient(circle, #ccc var(--dot-r), transparent calc(var(--dot-r) * 1.1)); }
+
+.note { box-sizing: border-box; padding: 16px; border-radius: 8px; background: #fff3bf; font: 15px/1.4 system-ui, sans-serif; cursor: grab; }
+.note[data-selected] { outline: 2px solid #1971c2; }
+.note i { position: absolute; top: 0; right: -6px; width: 12px; height: 100%; cursor: ew-resize; }
+.bar { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 8px; }
+.marquee { position: fixed; border: 1px solid #1971c2; background: #1971c222; pointer-events: none; }

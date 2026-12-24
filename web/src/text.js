@@ -2,10 +2,12 @@
 // on the card), inside the card, or full screen (TextReader.jsx). The parser and the highlighter
 // (markdown.js) load the first time one is shown, like pdf.js for PDFs.
 import { useEffect, useState } from 'react';
-import { fileUrl } from './pdf.js';
+import { PDF_SUPPORTED, fileUrl, isPdf } from './pdf.js';
 
 export const isMarkdown = (f) => !!f && (/^\.(md|markdown)$/i.test(f.ext || '') || /\.(md|markdown)$/i.test(f.name || '') || f.mime === 'text/markdown');
 export const isText = (f) => !!f && (isMarkdown(f) || /^\.txt$/i.test(f.ext || '') || /\.txt$/i.test(f.name || ''));
+// Files that open in a reader (full screen, or inside their card) rather than downloading.
+export const readable = (f) => (isPdf(f) && PDF_SUPPORTED) || isText(f);
 // Bigger files aren't drawn (a phone would stall on a huge page); they offer Download instead.
 export const TEXT_MAX = 2 * 1024 * 1024;
 // The beginning shown on the card.

@@ -5,7 +5,7 @@ name: Packages
 on:
   push:
     branches: [main, main-rework]
-    paths: &paths ['packages/**', 'web/**', 'package.json', 'package-lock.json', '.github/workflows/packages.yml']
+    paths: &paths ['packages/**', 'web/**', '.changeset/**', 'e2e/lib.mjs', 'e2e/step57-examples.mjs', 'package.json', 'package-lock.json', '.github/workflows/packages.yml']
   pull_request:
     paths: *paths
 
@@ -34,4 +34,29 @@ jobs:
       - run: npm test
       - name: Web app with the packages
         run: node web/test/packages.mjs
+      - run: node web/test/sync.mjs
       - run: npm run build --workspace web
+      - name: What npm would get, installed in an empty project
+        run: npm run test:pack
+
+  # The small example app, in React and in Vue, in a real browser.
+  example:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build --workspace packages/example
+      - run: npm install --no-save --no-package-lock --no-audit --no-fund # e2e/ has no lockfile
+        working-directory: e2e
+      - run: npx playwright-core install --with-deps chromium
+        working-directory: e2e
+      - run: node e2e/step57-examples.mjs
+        env:
+          PW_CHANNEL: chromium

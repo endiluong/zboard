@@ -1,8 +1,8 @@
 ---
 schema: 1
-zeview_version: 0.1.0
+zeview_version: 0.1.2
 storage: committed
-updated: 2026-12-13
+updated: 2026-12-24
 ---
 
 # ZBoard Zeview profile
@@ -37,6 +37,7 @@ What Zeview needs to know about this project. `/zeview:setup` wrote it on 2026-1
 | web-build | `cd web && npm run build` | yes (Express serves only an existing build, `README.md:499`) |
 | server-api | `cd server && npm test` (curl checks on :3999, `server/test/step1.sh`) | yes |
 | packages | `npm run check` at the root (import rules, types, unit tests; also run by CI, `.github/workflows/packages.yml`) | yes |
+| packages-npm | `npm run test:pack` at the root, when `packages/` changed (installs what npm would get in an empty project and compiles the READMEs' code; needs the npm registry; also run by CI) | yes |
 | demo-server | `cd web && node demo/test.mjs` (also run by CI, `.github/workflows/pages.yml:34`) | yes |
 
 `web/` and `server/` have no linter, formatter or type checker; `packages/` has types and import rules (`npm run check`). E2E scripts (`e2e/step2.mjs` ... `step35-stacking.mjs`, `e2e/step8.sh` for the CLI) are linked per feature in `features/`.

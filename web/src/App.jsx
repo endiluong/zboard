@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, setUnauthorizedHandler } from './api.js';
+import { api, save, setUnauthorizedHandler } from './api.js';
 import { DEMO, REPO_URL } from './demo.js';
 import Board from './Board.jsx';
 import { bootDone } from './boot.js';
-import { Icon } from './icons.jsx';
 import History from './History.jsx';
 import Keys, { NotFound } from './Keys.jsx';
 import Menu from './Menu.jsx';
 import { isMaster, setMe } from './role.js';
+import TopBar from './parts/TopBar.jsx';
+import { saveFailed, sync } from './saves.js';
 import Search from './Search.jsx';
 
 // #/b/<board id>?focus=<card id>
@@ -78,7 +79,6 @@ export default function App() {
     },
     [route.board]
   );
-  const [renaming, setRenaming] = useState(false);
   const closeHistory = useCallback(() => setHistoryOpen(false), []);
 
   useEffect(() => {
@@ -110,8 +110,6 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  useEffect(() => setRenaming(false), [route.board]);
-
   useEffect(() => {
     document.title = info.board && info.board.id !== 'root' ? `${info.board.title} · ZBoard` : 'ZBoard';
   }, [info.board]);
@@ -137,11 +135,13 @@ export default function App() {
 
   const crumbs = info.breadcrumbs;
   async function renameBoard(id, title) {
-    setRenaming(false);
     const old = crumbs.find((b) => b.id === id)?.title;
     if (!title || title === old) return;
     setInfo((inf) => ({ board: inf.board?.id === id ? { ...inf.board, title } : inf.board, breadcrumbs: inf.breadcrumbs.map((b) => (b.id === id ? { ...b, title } : b)) }));
-    await api('PATCH', `/api/boards/${id}`, { title }).catch(() => setInfo((inf) => ({ ...inf, breadcrumbs: inf.breadcrumbs.map((b) => (b.id === id ? { ...b, title: old } : b)) })));
+    await sync.save({ ids: [id] }, () => save('PATCH', `/api/boards/${id}`, { title })).catch((e) => {
+      setInfo((inf) => ({ ...inf, breadcrumbs: inf.breadcrumbs.map((b) => (b.id === id ? { ...b, title: old } : b)) }));
+      saveFailed(e);
+    });
   }
   async function logout() {
     await api('POST', '/api/logout').catch(() => {});
@@ -150,72 +150,7 @@ export default function App() {
 
   return (
     <div className="app">
-      <header className="topbar">
-        {/* Phones and the installed app have no browser Back button: this goes up one board. */}
-        {crumbs.length > 1 && (
-          <a className="icon-btn back-btn" href={`#/b/${crumbs[crumbs.length - 2].id}`} aria-label={`Back to ${crumbs[crumbs.length - 2].title || 'Untitled'}`}>
-            <Icon name="chevronLeft" size={22} />
-          </a>
-        )}
-        <a className="logo" href="#/b/root" data-tip="Home" data-drop-board={route.board !== 'root' ? 'root' : undefined}>
-          ZBoard
-        </a>
-        <nav className="crumbs">
-          {crumbs.map((b, i) => (
-            <span key={b.id} className="crumb-wrap">
-              {i > 0 && <span className="crumb-sep">/</span>}
-              {i === crumbs.length - 1 && renaming ? (
-                <input
-                  className="crumb-input"
-                  autoFocus
-                  defaultValue={b.title}
-                  aria-label="Board name"
-                  onFocus={(e) => e.target.select()}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') e.target.blur();
-                    if (e.key === 'Escape') {
-                      e.target.value = b.title;
-                      e.target.blur();
-                    }
-                  }}
-                  onBlur={(e) => renameBoard(b.id, e.target.value.trim())}
-                />
-              ) : (
-                <a
-                  href={`#/b/${b.id}`}
-                  className={i === crumbs.length - 1 ? 'crumb current' : 'crumb'}
-                  data-drop-board={i < crumbs.length - 1 ? b.id : undefined}
-                  data-tip={i === crumbs.length - 1 && isMaster() ? 'Double-click to rename' : undefined}
-                  onDoubleClick={i === crumbs.length - 1 && isMaster() ? () => setRenaming(true) : undefined}
-                >
-                  {b.title || 'Untitled'}
-                </a>
-              )}
-            </span>
-          ))}
-        </nav>
-        <div className="topbar-right">
-          <button className="search-btn" onClick={() => setSearch({})} data-tip="Search (Ctrl+K)" aria-label="Search">
-            <Icon name="search" size={18} />
-            <span>Search</span>
-            <kbd>Ctrl K</kbd>
-          </button>
-          {isMaster() && (
-            <>
-              <button className={savedOpen ? 'icon-btn on' : 'icon-btn'} onClick={() => setSavedOpen((o) => !o)} data-tip="Saved items" aria-label="Saved items">
-                <Icon name="inbox" />
-                {clipCount > 0 && <span className="badge">{clipCount}</span>}
-              </button>
-              <button className={historyOpen ? 'icon-btn history-btn on' : 'icon-btn history-btn'} onClick={() => setHistoryOpen(true)} data-tip="History" aria-label="History">
-                <Icon name="history" />
-              </button>
-            </>
-          )}
-          <button className="icon-btn" onClick={() => setMenu(true)} data-tip="Menu" aria-label="Menu">
-            <Icon name="menu" />
-          </button>
-        </div>
-      </header>
+      <TopBar crumbs={crumbs} here={route.board} onRename={renameBoard} savedOpen={savedOpen} clipCount={clipCount} onSaved={() => setSavedOpen((o) => !o)} historyOpen={historyOpen} onHistory={() => setHistoryOpen(true)} onSearch={() => setSearch({})} onMenu={() => setMenu(true)} />
       {DEMO && (
         <div className="demo-banner">
           <span>

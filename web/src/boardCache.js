@@ -2,6 +2,7 @@
 // or seen earlier in this visit. Opening such a board draws it at once instead of showing an
 // empty canvas while the request crosses the network; Board still fetches it fresh right after.
 import { api } from './api.js';
+import { sync } from './saves.js';
 
 const MAX = 30;
 const boards = new Map(); // id -> { data, at } | { pending: Promise }
@@ -29,10 +30,13 @@ export function fetchBoard(id) {
 export function prefetchBoard(id) {
   const hit = boards.get(id);
   if (hit && (hit.pending || Date.now() - hit.at < 5000)) return;
-  const pending = api('GET', url(id)).then((d) => {
-    remember(id, d);
-    return d;
-  });
+  // Through sync: a save that ends before the board is opened may not be in this answer.
+  const pending = sync.load(id, () =>
+    api('GET', url(id)).then((d) => {
+      remember(id, d);
+      return d;
+    })
+  );
   boards.set(id, { ...hit, pending });
   // A failed prefetch leaves whatever was there before (opening the board reports the error).
   pending.catch(() => {

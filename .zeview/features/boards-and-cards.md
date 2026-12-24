@@ -9,6 +9,8 @@ The main surface: an infinite canvas per board holding notes, to-dos, images, li
 - `canvas.move-to-board`: Move in the selection's toolbar, or right-click > Move to board, opens a window (`web/src/MoveTo.jsx`) with all boards as a folding tree and a search; a click picks, Move moves. Moved cards, also those dropped on a board card or a breadcrumb, land below everything on the target board (`web/src/land.js`); one undo restores places, columns and arrows
 - `canvas.arrange`: Arrange menu tidies a selection into a grid, groups it by label or packs it tight (`packages/board-core/src/math/pack.ts`); undo restores it
 - `canvas.nav`: open a nested board, browser Back goes up
+- `canvas.saves`: the board shows what the server last said plus the changes it hasn't answered yet; saves of one card go one after the other (`web/src/sync.js`)
+- `canvas.card-types`: what each kind of card does in its own way (width, what a double click does, copied text, label chips) is one entry in `TYPES` in `web/src/Cards.jsx`, on `defineElementTypes` of `packages/board-react`; a kind this copy doesn't know asks for a reload.
 - `canvas.stacking`: a click, tap or selection never changes a card's layer; the selected card's outline and handles are drawn above every card (`SelectionFrame` in `web/src/Cards.jsx`), so a covered card can still be resized and connected. Layers change only with Bring to front, Send to back and drag; equal z stacks newer on top, also far out (`packages/board-core/src/math/stack.ts`, `web/src/FarSnapshot.jsx`)
 
 ## How to get to it (user POV)
@@ -34,6 +36,8 @@ Preconditions: app started with `zv-app.sh`, logged in, `.canvas` visible.
 
 - `cd e2e && PW=$PWD/node_modules/playwright-core ZB_URL=$URL SHOT_DIR=$RUN_DIR/canvas node --require $H/zv-pw-wsl.cjs step2.mjs`
 - same, with `step17.mjs` (arrange) and `step44-pack-tight.mjs` (pack tight); the packing alone: `npm test -- pack` at the root
+- same, with `step56-saves.mjs` (saving over a slow connection: nothing typed is taken back or lost); the rules alone: `node web/test/sync.mjs`
+- same, with `step55-card-types.mjs`: width, colour strip, copied text and double click of every kind of card, and a kind nobody knows
 - same, with `step51-resize.mjs`: the card, its frame and its arrows follow while a handle is held; one save on release, undo, cancel, columns, cards widened by labels
 - same, with `step46-move-to-board.mjs` (Move to board: window, landing, undo, roles, phone)
 - same, with `step19.mjs` (Back through the board tree)

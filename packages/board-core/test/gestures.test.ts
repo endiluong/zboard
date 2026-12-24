@@ -127,6 +127,11 @@ test('dragSet: a child moves inside its parent, or comes out of it where it was 
   expect(set('kid')).toEqual([['kid', 610, 180, 10, null]]);
   expect(set('col', 'low', 'gone')).toEqual([['low', 0, 200, 10, null], ['col', 0, 200, 11, null]]);
   expect(dragSet(['top'], elements, rects).get('top')).toBe(elements.get('top')); // on top already: z stays
+
+  const same = new Map([el('old'), el('new')].map((e) => [e.id, e])); // equal z: 'old' was made earlier, or sorts earlier by id
+  const [first, second] = [...same.keys()].sort();
+  expect(dragSet([first!], same, new Map()).get(first!)!.z).toBe(1);
+  expect(dragSet([second!], same, new Map()).get(second!)!.z).toBe(0);
 });
 
 test('a child dropped on the board keeps its own width, and undo knows its place in the parent', () => {

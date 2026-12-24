@@ -1,30 +1,12 @@
 // Finds the cards near a place without going through the whole board: for drawing only what is near the
 // screen. It holds a box for every card that isn't in a column.
 import { boundsOf, createSpatialIndex } from '@scope/board-core';
-import { cardFileId, DEFAULT_W } from './util.js';
+import { cardTypes, widthOf } from './Cards.jsx';
+import { cardFileId } from './util.js';
 
-// A guess at how tall a card is that isn't drawn, from what is in it. Better too tall than too short: a card
-// guessed too short is left out while its end is on the screen, and then it is never measured either.
-// file: the card's picture or file, for its shape. A column is guessed without the cards in it.
+// A card guessed too short is left out while its end is on the screen, and then it is never measured either: no
+// card that isn't measured counts as shorter than this.
 const SHORTEST = 320;
-function guessHeight(c, file, w) {
-  const d = c.data || {};
-  const lines = (text) => Math.ceil(String(text || '').length / Math.max(1, (w - 28) / 9));
-  let h = 80;
-  if (c.type === 'note') {
-    // Each paragraph, list item or break ends its line; a line break in the text can too.
-    for (const part of String(d.html || '').split(/<\/(?:p|div|li|h\d|pre|blockquote)>|<br[^>]*>|\n/i)) h += 34 * Math.max(1, lines(part.replace(/<[^>]*>/g, '')));
-  } else if (c.type === 'todo') {
-    for (const i of d.items || []) h += 8 + 24 * Math.max(1, lines(i.text) * 1.3);
-  } else if (c.type === 'image' || c.type === 'file') {
-    const tall = file?.width && file?.height ? (d.rotate % 180 ? file.width / file.height : file.height / file.width) : 1.5;
-    h += w * tall * (d.crop ? d.crop.h / d.crop.w : 1) + 24 * lines(d.caption);
-  } else if (c.type === 'link') h += w + 80; // its picture, title and text
-  else if (c.type === 'drawing') h = (w * (d.vh || 1)) / (d.vw || 1);
-  return Math.ceil(h) || 0;
-}
-
-const widthOf = (c) => c.w || DEFAULT_W[c.type];
 
 // A number for what is in a card: another number means that its size may be another too.
 function hash(text, h = 7) {
@@ -50,7 +32,7 @@ export function createCardIndex() {
     let l = looks.get(c.data);
     if (!l || l.w !== w || l.file !== file || l.cover !== cover) {
       const content = hash(JSON.stringify([c.data, w, file?.width, file?.height, cover]));
-      looks.set(c.data, (l = { w, file, cover, h: guessHeight(c, file, w), content }));
+      looks.set(c.data, (l = { w, file, cover, h: Math.ceil(cardTypes.get(c.type).height(c, w, file)) || 0, content }));
     }
     if (c.type !== 'column') return l;
     let { h, content } = l;
