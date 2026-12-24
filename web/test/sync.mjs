@@ -132,6 +132,19 @@ const card = (id, more) => ({ id, board_id: 'b', x: 0, data: {}, ...more });
   check('and the late answer does not take it back', sync.shown(late).data.t, 'new');
   check('after that the server has the word', sync.shown(card('a', { data: { t: 'server' } })).data.t, 'server');
 }
+{
+  const { sent, ask } = server();
+  const sync = createSync();
+  let answer;
+  const loading = sync.load('b', () => new Promise((resolve) => (answer = resolve))); // its answer takes very long
+  const move = sync.save({ ids: ['a'], patches: [{ id: 'a', x: 1 }] }, ask('move'));
+  sent[0].resolve({ cards: [] });
+  await move;
+  const x = async (load) => (await load).cards[0].x;
+  check('a load that began after a save has the word', await x(sync.load('b', async () => ({ cards: [card('a', { x: 99 })], arrows: [] }))), 99);
+  answer({ cards: [card('a')], arrows: [] });
+  check('one that began before it does not take it back', await x(loading), 1);
+}
 check('a change merges the data and the board inside', patched({ id: 'a', data: { t: 1 }, child: { id: 'i', title: 'x' } }, { x: 2, child: { title: 'y' } }), { id: 'a', data: { t: 1 }, child: { id: 'i', title: 'y' }, x: 2 });
 console.log(`FAILS=${fails}`);
 process.exitCode = fails ? 1 : 0;

@@ -8,8 +8,9 @@
 export const patched = (item, p) => ({ ...item, ...p, data: p.data ? { ...item.data, ...p.data } : item.data, ...(p.child && { child: { ...item.child, ...p.child } }) });
 
 export function createSync() {
-  let saves = []; // oldest first: { ids, patches, made, gone, earlier, start, ended }
-  let reads = 0; // whole-board loads on their way
+  let saves = []; // oldest first: { ids, patches, made, gone, earlier, start, ended: its number }
+  let ends = 0; // how many saves have ended
+  const reads = new Set(); // whole-board loads on their way: { from: ends when it began }
 
   // The item with the saves on it that it can't have from the server yet. undefined: it is gone.
   function on(item, id, list) {
@@ -23,7 +24,15 @@ export function createSync() {
   const open = () => saves.filter((s) => !s.ended);
   // Also one that has ended before an earlier save of the same items, which flush can bring about: that one is still
   // laid over what the server says, and would hide it.
-  const showing = () => saves.filter((s) => !s.ended || s.earlier.some((e) => !e.ended));
+  const shows = (s) => !s.ended || s.earlier.some((e) => !e.ended);
+  const showing = () => saves.filter(shows);
+
+  // What the answer to this load may not have.
+  const missing = (read) => (s) => shows(s) || s.ended > read.from;
+  const tidy = () => {
+    const needed = [shows, ...[...reads].map(missing)];
+    saves = saves.filter((s) => needed.some((is) => is(s)));
+  };
 
   /** A board from the server, { cards, arrows, ... }, with these saves on it. New items are only added to their own board. */
   function over(board, boardId, list) {
@@ -68,11 +77,11 @@ export function createSync() {
           const now = (items) => items.map((i) => on(i, i.id, later)).filter(Boolean);
           return later.length && answer?.cards ? { ...answer, cards: now(answer.cards), ...(answer.arrows && { arrows: now(answer.arrows) }) } : answer;
         } finally {
-          mine.ended = true;
+          mine.ended = ++ends;
           mine.earlier = earlier.filter((s) => !s.ended);
           // A load that began before this ended may not have it: kept until that is in.
           if (!worked) saves = saves.filter((s) => s !== mine);
-          if (!reads) saves = showing();
+          tidy();
         }
       })();
       return mine.answer;
@@ -86,11 +95,13 @@ export function createSync() {
      * made meanwhile, including new items.
      */
     async load(boardId, fetch) {
-      reads++;
+      const read = { from: ends };
+      reads.add(read);
       try {
-        return over(await fetch(), boardId, saves);
+        return over(await fetch(), boardId, saves.filter(missing(read)));
       } finally {
-        if (!--reads) saves = showing();
+        reads.delete(read);
+        tidy();
       }
     },
     /** The same for a board that was read before, from what is known now. */

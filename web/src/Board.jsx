@@ -28,7 +28,7 @@ import { CULL_AFTER, cullKeyAt } from './culling.js';
 import DrawLayer from './Draw.jsx';
 import { inkBounds, mapStrokes } from './ink.js';
 import SavedPanel, { CLIP_DRAG_TYPE } from './SavedPanel.jsx';
-import { madeBoards, sync } from './saves.js';
+import { madeBoards, openBoard, saveFailed, sync } from './saves.js';
 import { patched } from './sync.js';
 import { cachedBoard, fetchBoard, prefetchBoard, remember } from './boardCache.js';
 import { Icon } from './icons.jsx';
@@ -212,9 +212,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     []
   );
 
+  const here = useRef(true); // false: another board is on the screen
   const load = useCallback(async () => {
     try {
       const d = await sync.load(boardId, () => fetchBoard(boardId));
+      if (!here.current) return;
       setCards(byId(d.cards.filter((c) => c.board_id === boardId)));
       setArrows(byId(d.arrows));
       setFiles((f) => ({ ...f, ...d.files }));
@@ -222,6 +224,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       onInfo(info.current);
       setLoaded(true);
     } catch (e) {
+      if (!here.current) return;
       if (e.status === 404) {
         notify('That board no longer exists');
         location.hash = '#/b/root';
@@ -229,11 +232,15 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     }
   }, [boardId, onInfo, notify]);
 
-  // Saves made before this board was opened (on it earlier, or a card moved here) answer to a board that is gone.
   useEffect(() => {
-    let here = true;
-    sync.ended()?.then(() => here && load());
-    return () => (here = false);
+    here.current = true;
+    openBoard.current = { notify, load };
+    // Saves made before this board was opened (on it earlier, or a card moved here) answer to a board that is gone.
+    sync.ended()?.then(() => here.current && load());
+    return () => {
+      here.current = false;
+      openBoard.current = null;
+    };
   }, [boardId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -476,12 +483,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           for (const id of ids) delete n[id];
           return n;
         });
-        notify(e);
-        load(); // it may have reached the server all the same
+        saveFailed(e);
         return [];
       }
     },
-    [boardId, applyCards, pushUndo, notify, load] // deleteCards is hoisted via ref below
+    [boardId, applyCards, pushUndo, notify] // deleteCards is hoisted via ref below
   );
 
   const deleteCards = useCallback(
@@ -510,11 +516,10 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           });
         }
       } catch (e) {
-        notify(e);
-        load();
+        saveFailed(e);
       }
     },
-    [applyCards, applyArrows, pushUndo, notify, load]
+    [applyCards, applyArrows, pushUndo, notify]
   );
 
   // finish: optional, awaited before the request and answers the patches to send. For a move to another
@@ -546,11 +551,10 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         applyCards(r.cards);
         return true;
       } catch (e) {
-        notify(e);
-        load();
+        saveFailed(e);
       }
     },
-    [boardId, applyCards, pushUndo, notify, load]
+    [boardId, applyCards, pushUndo, notify]
   );
 
   const createArrow = useCallback(
@@ -564,11 +568,10 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         if (record && isMaster()) pushUndo(() => deleteArrowRef.current(id, { record: false }));
       } catch (e) {
         applyArrows([], [id]);
-        notify(e);
-        load();
+        saveFailed(e);
       }
     },
-    [boardId, applyArrows, pushUndo, notify, load]
+    [boardId, applyArrows, pushUndo, notify]
   );
 
   const deleteArrow = useCallback(
@@ -581,11 +584,10 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         await sync.save({ ids: [id], gone: [id] }, () => save('DELETE', `/api/arrows/${id}`));
         if (record && a) pushUndo(() => createArrow(a.from_card, a.to_card, { record: false, id: a.id, label: a.label, color: a.color, data: a.data }));
       } catch (e) {
-        notify(e);
-        load();
+        saveFailed(e);
       }
     },
-    [applyArrows, pushUndo, createArrow, notify, load]
+    [applyArrows, pushUndo, createArrow, notify]
   );
   const deleteArrowRef = useRef(deleteArrow);
   deleteArrowRef.current = deleteArrow;
@@ -600,12 +602,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       const before = { label: a.label ?? null, color: a.color ?? null, data: { start: st.start, end: st.end, dashed: st.dashed, weight: st.weight } };
       setArrows((p) => (p[id] ? { ...p, [id]: patched(p[id], patch) } : p));
       if (record) pushUndo(() => patchArrow(id, before, { record: false }));
-      sync.save({ ids: [id], patches: [{ id, ...patch }] }, () => save('PATCH', `/api/arrows/${id}`, patch)).catch((e) => {
-        notify(e);
-        load();
-      });
+      sync.save({ ids: [id], patches: [{ id, ...patch }] }, () => save('PATCH', `/api/arrows/${id}`, patch)).catch(saveFailed);
     },
-    [pushUndo, notify, load]
+    [pushUndo, notify]
   );
 
   // Moves are saved in boardInput.js: a drop in a column or a board needs more than its patches.
@@ -958,11 +957,10 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       try {
         await sync.save({ ids, patches: ids.map((id) => ({ id, child: { cover } })) }, () => save('PATCH', `/api/boards/${childId}`, { data: { cover } }));
       } catch (e) {
-        notify(e);
-        load();
+        saveFailed(e);
       }
     },
-    [pushUndo, notify, patchCards, load]
+    [pushUndo, patchCards]
   );
 
   // An uploaded video full screen, from where it is if it is already playing in its card.
@@ -1010,8 +1008,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
             return save('PATCH', `/api/boards/${childId}`, { title });
           });
         } catch (e) {
-          notify(e);
-          load();
+          saveFailed(e);
         }
       },
       setCover,

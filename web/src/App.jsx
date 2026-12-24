@@ -8,7 +8,7 @@ import Keys, { NotFound } from './Keys.jsx';
 import Menu from './Menu.jsx';
 import { isMaster, setMe } from './role.js';
 import TopBar from './parts/TopBar.jsx';
-import { sync } from './saves.js';
+import { saveFailed, sync } from './saves.js';
 import Search from './Search.jsx';
 
 // #/b/<board id>?focus=<card id>
@@ -138,7 +138,10 @@ export default function App() {
     const old = crumbs.find((b) => b.id === id)?.title;
     if (!title || title === old) return;
     setInfo((inf) => ({ board: inf.board?.id === id ? { ...inf.board, title } : inf.board, breadcrumbs: inf.breadcrumbs.map((b) => (b.id === id ? { ...b, title } : b)) }));
-    await sync.save({ ids: [id] }, () => save('PATCH', `/api/boards/${id}`, { title })).catch(() => setInfo((inf) => ({ ...inf, breadcrumbs: inf.breadcrumbs.map((b) => (b.id === id ? { ...b, title: old } : b)) })));
+    await sync.save({ ids: [id] }, () => save('PATCH', `/api/boards/${id}`, { title })).catch((e) => {
+      setInfo((inf) => ({ ...inf, breadcrumbs: inf.breadcrumbs.map((b) => (b.id === id ? { ...b, title: old } : b)) }));
+      saveFailed(e);
+    });
   }
   async function logout() {
     await api('POST', '/api/logout').catch(() => {});

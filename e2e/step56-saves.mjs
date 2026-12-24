@@ -20,9 +20,10 @@ let letGo;
 await page.route('**/api/**', async (route) => {
   const req = route.request();
   if (req.url().includes('/api/events')) return route.continue(); // it never ends
-  const { before = 0, after = 0 } = hold(req.method(), new URL(req.url()).pathname) || {};
+  const { before = 0, after = 0, fail } = hold(req.method(), new URL(req.url()).pathname) || {};
   if (before === Infinity) return new Promise((end) => (letGo = () => route.abort().catch(() => {}).then(end))); // no answer
   await sleep(before);
+  if (fail) return route.abort().catch(() => {});
   const res = await route.fetch().catch(() => null);
   if (!res) return route.abort().catch(() => {});
   const body = await res.body();
@@ -227,6 +228,21 @@ await page.keyboard.press('Delete');
 await sleep(14_000);
 check((await home()).length === had && !(await page.locator('.card-note', { hasText: 'Gone soon' }).count()), 'a card deleted while the server is slow to make it stays away');
 hold = () => ({});
+
+// ---------- a save that fails when its board is no longer on the screen ----------
+const crumbs = () => page.locator('.topbar').innerText();
+hold = (m, p) => (patches(m, p) ? { before: 1500, fail: true } : m === 'GET' && p === '/api/boards/root' ? { after: 1500 } : {});
+await page.getByText("Can't reach the ZBoard server").waitFor({ state: 'detached' });
+await boxes.nth(0).click();
+await open(minis);
+const names2 = await crumbs();
+check(await page.getByText("Can't reach the ZBoard server").waitFor({ timeout: 5000 }).then(() => true, () => false), 'a save that fails after its board was left still says so');
+await sleep(2500);
+check((await crumbs()) === names2 && /Minis/.test(names2), 'and the top bar keeps the board that is open', `${names2} | ${await crumbs()}`);
+hold = () => ({});
+await page.goto(`${BASE}/#/b/root`);
+await boxes.first().waitFor();
+await sleep(400);
 
 // ---------- the page is reloaded with a save still waiting for its turn ----------
 // Slowed down by the browser itself: a request held back above would end with the page.
