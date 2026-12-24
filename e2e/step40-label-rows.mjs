@@ -114,6 +114,8 @@ const fileBoards = [
   { kind: 'narrow', ...(await boardOf('Narrow files', files.map((f, i) => fileCard(f, i, NARROW, many)))) },
   { kind: 'narrow, two labels', ...(await boardOf('Narrow files, two labels', files.map((f, i) => fileCard(f, i, NARROW, two)))) },
 ];
+const twelve = [...many, 'metal', 'varnish', 'skin'];
+fileBoards.push({ kind: '170 px, twelve labels', ...(await boardOf('Files, twelve labels', files.map((f, i) => fileCard(f, i, 170, twelve)))) });
 for (const [kind, w] of [['in a column', 260], ['in a narrow column', NARROW]]) {
   const colBoard = await boardOf(`Files ${kind}`, [{ type: 'column', x: 40, y: 40, w, data: { title: 'Files' } }]);
   fileBoards.push({
@@ -166,13 +168,16 @@ for (const [size, viewport, extra] of [['desktop', { width: 2100, height: 3000 }
           ratio: tile.height / tile.width,
           width: tile.width / z,
           out: tile.right - box(el).right,
-          names: el.querySelectorAll('.card-labels .tag-chip').length + Number(el.querySelector('.label-more')?.textContent.trim().slice(1) || 0),
+          shown: el.querySelectorAll('.card-labels .tag-chip').length,
+          more: Number(el.querySelector('.label-more')?.textContent.trim().slice(1) || 0),
+          total: Number(el.querySelector('.file-labels-btn')?.textContent.trim() || 0),
         };
       });
       check(!r.text && !r.read && !r.ext && r.inside && r.out <= 0.5, `${name} the labels cover nothing and none is cut off`, JSON.stringify(r));
       const ratio = /pdf$/.test(files[i].name) ? Math.max(TILE[i], MIN_PAGE / r.width) : TILE[i];
       check(Math.abs(r.ratio - ratio) < 0.02, `${name} the labels don't change its size`, `${r.ratio} vs ${ratio}`);
-      check(r.names === c.data.labels.length, `${name} every label shows or is counted in "+N"`, r.names);
+      const all = c.data.labels.length;
+      check(r.shown >= 1 && (r.shown + r.more === all || (!r.more && r.total === all)), `${name} a name shows, and the rest are counted`, JSON.stringify(r));
       if (i < 2) check(r.textHeight >= 45, `${name} the text keeps its room`, r.textHeight);
     }
     if (process.env.SHOT_DIR) await p.screenshot({ path: `${process.env.SHOT_DIR}/labels-${size}-${fb.kind.replace(/\W+/g, '-')}.png` });
@@ -195,6 +200,22 @@ for (const [size, viewport, extra] of [['desktop', { width: 2100, height: 3000 }
       check((await pdfCard.locator('.card-labels').count()) === 0, `${size}: leaving the board and coming back hides them`);
     }
   }
+  await context.close();
+}
+// A PDF whose labels show, moved to another board: they are hidden when that board opens.
+{
+  const from = await boardOf('Move from', [fileCard(files[2], 0, 220, many)]);
+  const to = await boardOf('Move to', []);
+  const { page: p, context } = await login(browser);
+  await p.goto(`${BASE}/#/b/${from.id}`);
+  const card = p.locator(`[data-card-id="${from.cards[0].id}"]`);
+  await card.locator('.file-labels-btn').click();
+  check((await card.locator('.card-labels').count()) === 1, 'the labels show before the move');
+  await api('PATCH', '/api/cards', { cards: [{ id: from.cards[0].id, board_id: to.id }] });
+  await card.waitFor({ state: 'detached', timeout: 8000 });
+  await p.evaluate((id) => (location.hash = `#/b/${id}`), to.id);
+  await card.locator('.file-labels-btn').waitFor({ timeout: 8000 });
+  check((await card.locator('.card-labels').count()) === 0, 'a PDF moved to another board starts with its labels hidden there');
   await context.close();
 }
 check(errors.length === 0, 'no page errors', errors.join('; '));

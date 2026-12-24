@@ -387,7 +387,8 @@ function CardText({ file, at }) {
 
 // PDF cards whose labels are showing. They start hidden, as they cover the page, and hide again when you
 // leave the board (Board.jsx). Kept here, not in the card: one scrolled off the screen is unmounted.
-const labelsShown = new Set();
+// By board too: one moved to another board, and opened there, starts hidden.
+const labelsShown = new Set(); // `<board id> <card id>`
 export const hidePdfLabels = () => labelsShown.clear();
 
 // A PDF, Markdown or text file open inside its card (one at a time, like a video: Board.jsx `clip`).
@@ -449,17 +450,19 @@ function FileBody({ card, editing, selected, inColumn, colW, file, actions, lowR
   // icon on a card too narrow for both. On a page too short for a row of labels above the buttons (a slide
   // or a banner on a narrow card), the labels take the place of "Read here" while they show.
   const pdfLabels = pdf && d.labels?.length > 0;
-  const [showLabels, setShowLabels] = useState(() => labelsShown.has(card.id));
+  const labelsKey = `${card.board_id} ${card.id}`;
+  const [showLabels, setShowLabels] = useState(() => labelsShown.has(labelsKey));
   const toggleLabels = () => {
-    if (showLabels) labelsShown.delete(card.id);
-    else labelsShown.add(card.id);
+    if (showLabels) labelsShown.delete(labelsKey);
+    else labelsShown.add(labelsKey);
     setShowLabels(!showLabels);
   };
   const beside = pdfLabels && !!picture && tileH < 68;
   const pad = beside ? 70 : LABEL_PAD;
   const fileFit = useMemo(() => fitLabels(d.labels, cardW, cardW, pad, most), [d.labels, cardW, pad, most]);
+  const iconOnly = pdfLabels && (beside || cardW < 190);
   const readHere = canRead && !(beside && showLabels) && (
-    <button className={'file-read' + (pdfLabels && cardW < 168 ? ' icon-only' : '')} title={pdfLabels && cardW < 168 ? 'Read here' : undefined} onClick={() => actions.readInCard(card.id)} aria-label="Read here" data-tip="Read here, in the card">
+    <button className={'file-read' + (iconOnly ? ' icon-only' : '')} title={iconOnly ? 'Read here' : undefined} onClick={() => actions.readInCard(card.id)} aria-label="Read here" data-tip="Read here, in the card">
       <Icon name="book" size={15} />
       <span>Read here</span>
     </button>
@@ -471,7 +474,7 @@ function FileBody({ card, editing, selected, inColumn, colW, file, actions, lowR
         <Icon name="tag" size={14} />
         <span>{d.labels.length}</span>
       </button>
-      {showLabels && <LabelChips labels={d.labels} fit={fileFit} />}
+      {showLabels && <LabelChips labels={d.labels} fit={fileFit} counted={beside} />}
     </>
   );
   return (

@@ -3148,6 +3148,17 @@ kbd {
   justify-content: flex-start;
   padding: 0 12px 10px;
 }
+/* One row too narrow for a name and "+3": the name is cut short. */
+.card-labels.squeezed {
+  flex-wrap: nowrap;
+}
+.card-labels.squeezed .label-chip:not(.label-more) {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.card-labels.squeezed .label-more {
+  flex: none;
+}
 /* "+3": the labels that didn't fit in two rows (hover lists them). */
 .label-more {
   background: var(--ink-2);
