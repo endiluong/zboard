@@ -200,12 +200,32 @@ const hung = Date.now();
 await boxes.nth(0).click();
 await title.fill('After the hang');
 await title.blur();
-check(await until(async () => (await cardOf(todo.id)).data.title === 'After the hang', 13_000), 'a save that hangs holds the next one back for 10 seconds, not for ever');
-check((await boxes.nth(0).isChecked()) && (await title.inputValue()) === 'After the hang' && !(await cardOf(todo.id)).data.items[0].done, 'the one that hangs is not saved yet');
-const told = await page.getByText("Can't reach the ZBoard server").waitFor({ timeout: 25_000 }).then(() => Date.now() - hung, () => 0);
-check(told > 28_000, 'after 30 seconds a message says so', told);
+const told = await page.getByText("Can't reach the ZBoard server").waitFor({ timeout: 40_000 }).then(() => Date.now() - hung, () => 0);
+check(told > 28_000, 'a save that never answers: after 30 seconds a message says so', told);
+check(await until(async () => (await cardOf(todo.id)).data.title === 'After the hang'), 'and the change after it is saved');
 check(await until(async () => !(await boxes.nth(0).isChecked()) && (await title.inputValue()) === 'After the hang'), 'and the screen shows what the server has');
 await letGo();
+
+// ---------- a slow answer, and a card deleted before the server has made it ----------
+hold = nth(0, patches, { after: 12_000 });
+await boxes.nth(0).click();
+await boxes.nth(1).click();
+await sleep(13_000);
+check((await ticks()) === '10', 'an answer after 12 seconds does not take back what was done since', await ticks());
+const saved = async () => (await cardOf(todo.id)).data.items.map((i) => +i.done).join('');
+check(await until(async () => (await saved()) === '10'), 'and the server has both changes');
+await boxes.nth(0).click(); // as they were
+await boxes.nth(1).click();
+await until(async () => (await saved()) === '01');
+hold = nth(0, creates, { before: 12_000 });
+const had = (await home()).length;
+await make('Note', 700, 500);
+await page.keyboard.type('Gone soon');
+await away();
+await page.locator('.card-note', { hasText: 'Gone soon' }).click();
+await page.keyboard.press('Delete');
+await sleep(14_000);
+check((await home()).length === had && !(await page.locator('.card-note', { hasText: 'Gone soon' }).count()), 'a card deleted while the server is slow to make it stays away');
 hold = () => ({});
 
 // ---------- the page is reloaded with a save still waiting for its turn ----------

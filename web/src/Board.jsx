@@ -1348,7 +1348,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         },
         async (patches) => {
           await earlier; // so two quick moves don't take the same place
-          const board = await api('GET', `/api/boards/${encodeURIComponent(target)}?files=1`);
+          const board = await save('GET', `/api/boards/${encodeURIComponent(target)}?files=1`);
           title = board.board.title || 'Untitled';
           const at = landing(items, files, board);
           return patches.map((p) => ({ ...p, ...at.get(p.id) }));

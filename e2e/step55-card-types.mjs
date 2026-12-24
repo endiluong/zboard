@@ -54,15 +54,29 @@ for (const { type, copies = '' } of kinds) {
 }
 
 // ---------- cut in the menu, paste with the keys ----------
+// The clipboard still has the last card copied above. The browser may let the menu write to it, or refuse.
+const cutMove = async (what, x, y) => {
+  await page.keyboard.press('Escape');
+  const from = await card('color').boundingBox();
+  await page.mouse.click(from.x + 6, from.y + 14, { button: 'right' });
+  await page.locator('.ctx-menu .ctx-label', { hasText: 'Cut' }).click();
+  await page.mouse.move(x, y);
+  await page.keyboard.press('Control+v');
+  await sleep(800);
+  const to = await card('color').boundingBox();
+  const left = [await page.locator('.card.cut').count(), await page.locator('.card').count()].join();
+  check(Math.hypot(to.x - from.x, to.y - from.y) > 60 && left === `0,${kinds.length}`, `color: Cut in the menu and Ctrl+V move a card that has no text${what}`, `${from.x},${from.y} ${to.x},${to.y} ${left}`);
+};
+const spot = await card('color').boundingBox();
+await cutMove('', spot.x + 20, spot.y + 130);
+await page.evaluate(() => {
+  navigator.clipboard.write = navigator.clipboard.writeText = () => Promise.reject(new Error('refused'));
+});
 await page.keyboard.press('Escape');
-const from = await card('color').boundingBox();
-await page.mouse.click(from.x + 6, from.y + 14, { button: 'right' });
-await page.locator('.ctx-menu .ctx-label', { hasText: 'Cut' }).click();
-await page.mouse.move(from.x + 20, from.y + 330);
-await page.keyboard.press('Control+v');
-await sleep(800);
-const to = await card('color').boundingBox();
-check(to.y > from.y + 100 && !(await page.locator('.card.cut').count()), 'color: Cut in the menu and Ctrl+V move a card that has no text', `${from.y} ${to.y}`);
+const note = await card('note').boundingBox();
+await page.mouse.click(note.x + 6, note.y + 14);
+await page.keyboard.press('Control+c');
+await cutMove(', also when the browser refuses the clipboard', spot.x + 100, spot.y + 40);
 
 // ---------- double click ----------
 const twice = async (type) => {

@@ -7,10 +7,7 @@
 /** An item with a change on it: fields are replaced, `data` and `child` (the board a board card opens) are merged. */
 export const patched = (item, p) => ({ ...item, ...p, data: p.data ? { ...item.data, ...p.data } : item.data, ...(p.child && { child: { ...item.child, ...p.child } }) });
 
-// ms. A request that never answers must not hold back what is changed after it for ever.
-const MAX_WAIT = 10_000;
-
-export function createSync({ maxWait = MAX_WAIT } = {}) {
+export function createSync() {
   let saves = []; // oldest first: { ids, patches, made, gone, earlier, start, ended }
   let reads = 0; // whole-board loads on their way
 
@@ -24,8 +21,8 @@ export function createSync({ maxWait = MAX_WAIT } = {}) {
     return item;
   }
   const open = () => saves.filter((s) => !s.ended);
-  // Also one that has ended before an earlier save of the same items: that one is still laid over what the server
-  // says, and would hide it.
+  // Also one that has ended before an earlier save of the same items, which flush can bring about: that one is still
+  // laid over what the server says, and would hide it.
   const showing = () => saves.filter((s) => !s.ended || s.earlier.some((e) => !e.ended));
 
   /** A board from the server, { cards, arrows, ... }, with these saves on it. New items are only added to their own board. */
@@ -42,8 +39,9 @@ export function createSync({ maxWait = MAX_WAIT } = {}) {
   return {
     /**
      * Saves a change that is already on the screen. send() makes the request; it is called once the earlier saves of
-     * the same items have ended, whether they worked or not, or after maxWait. When the page closes that is earlier
-     * (flush). A send() that can't make its request yet answers null then, and is called again in its turn.
+     * the same items have ended, whether they worked or not. When the page closes that is earlier (flush): a send() that
+     * can't make its request yet answers null then, and is called again in its turn. A request must end some time
+     * (save in api.js), or what comes after it never goes.
      * ids: what it touches. patches: [{ id, ...fields }]. made: new items (Map by id). gone: ids of deleted ones.
      */
     async save({ ids, patches, made, gone }, send) {
@@ -59,17 +57,16 @@ export function createSync({ maxWait = MAX_WAIT } = {}) {
       };
       saves.push(mine);
       mine.answer = (async () => {
-        if (earlier.length) {
-          const late = setTimeout(mine.start, maxWait);
-          await Promise.race([Promise.allSettled(earlier.map((s) => s.answer)), early]);
-          clearTimeout(late);
-        }
+        if (earlier.length) await Promise.race([Promise.allSettled(earlier.map((s) => s.answer)), early]);
         try {
           mine.start();
           const answer = await request;
           if (made) for (const item of [answer?.cards, answer?.arrows, answer?.arrow].flat()) if (item) made.set(item.id, item);
           worked = true;
-          return answer;
+          // Sent side by side, a later one can have been answered first: it is not known below once this has ended.
+          const later = saves.slice(saves.indexOf(mine) + 1).filter((s) => s.earlier.includes(mine));
+          const now = (items) => items.map((i) => on(i, i.id, later)).filter(Boolean);
+          return later.length && answer?.cards ? { ...answer, cards: now(answer.cards), ...(answer.arrows && { arrows: now(answer.arrows) }) } : answer;
         } finally {
           mine.ended = true;
           mine.earlier = earlier.filter((s) => !s.ended);

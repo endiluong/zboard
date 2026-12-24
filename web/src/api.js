@@ -73,7 +73,7 @@ export async function api(method, url, body, type, signal) {
   return data;
 }
 
-/** A change to a board. One that gets no answer in 30 seconds ends as a failed one, so that the user hears of it. */
+/** For a change to a board, and what it needs first. Without an answer in 30 seconds it fails: the user hears of it, and the changes that wait for it (sync.js) go on. */
 export const save = (method, url, body) => api(method, url, body, undefined, AbortSignal.timeout(30_000));
 
 export async function uploadFiles(files) {

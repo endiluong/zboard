@@ -20,17 +20,33 @@ function readClip() {
   }
 }
 
-// The menu has no clipboard event to write into, so use the async API (custom types need the "web " prefix).
+// `alone`: only localStorage has these cards, not the system clipboard (yet). Then what that one still holds from an
+// earlier copy is not what the user wants.
+function setAlone(clip, alone) {
+  if (readClip()?.at !== clip.at) return; // something else was copied meanwhile
+  try {
+    localStorage.setItem(CLIP_KEY, JSON.stringify({ ...clip, alone }));
+  } catch {}
+}
+function newest(clip) {
+  const stored = readClip();
+  return stored?.alone && stored.at > clip.at ? stored : clip;
+}
+
+// The menu has no clipboard event to write into, so use the async API (custom types need the "web " prefix). The
+// browser can refuse it, and on plain http there is none.
 const toSystemClipboard = (clip) => {
   const text = textOf(clip);
+  const there = () => setAlone(clip, false);
+  setAlone(clip, true);
   try {
     const item = new ClipboardItem({
       'text/plain': new Blob([text], { type: 'text/plain' }),
       ['web ' + CLIP_TYPE]: new Blob([JSON.stringify(clip)], { type: 'web ' + CLIP_TYPE }),
     });
-    navigator.clipboard.write([item]).catch(() => navigator.clipboard.writeText(text).catch(() => {}));
+    navigator.clipboard.write([item]).catch(() => navigator.clipboard.writeText(text)).then(there, () => {});
   } catch {
-    navigator.clipboard?.writeText(text).catch(() => {});
+    navigator.clipboard?.writeText(text).then(there, () => {});
   }
 };
 
@@ -131,7 +147,7 @@ export function useClipboard({ S, boardId, notify, patchCards, createCards, crea
     async (at) => {
       try {
         for (const it of (await navigator.clipboard?.read?.()) || []) {
-          if (it.types.includes('web ' + CLIP_TYPE)) return pasteClip(JSON.parse(await (await it.getType('web ' + CLIP_TYPE)).text()), at);
+          if (it.types.includes('web ' + CLIP_TYPE)) return pasteClip(newest(JSON.parse(await (await it.getType('web ' + CLIP_TYPE)).text())), at);
           const img = it.types.find((t) => t.startsWith('image/'));
           if (img) return addImages([new File([await it.getType(img)], 'pasted.' + img.split('/')[1], { type: img })], at);
           if (it.types.includes('text/plain')) {
@@ -200,7 +216,7 @@ export function useClipboard({ S, boardId, notify, patchCards, createCards, crea
       if (!clip?.zboard && stored && (plainText === textOf(stored) || (!plainText && !dt.files.length))) clip = stored;
       if (clip?.zboard) {
         e.preventDefault();
-        pasteClip(clip, at);
+        pasteClip(newest(clip), at);
         return;
       }
       const files = [...dt.files];
