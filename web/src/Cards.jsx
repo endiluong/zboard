@@ -22,7 +22,7 @@ const CardPdf = lazy(() => import('./PdfReader.jsx').then((m) => ({ default: m.C
 const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
 // Card colour: the old named pastels ('yellow', …) are classes; a picked colour is a hex value.
-const isHex = (c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
+export const isHex = (c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
 
 // lowRes is 'thumb' | 'mini' | 'micro' (older code passed true/false).
 const sizeName = (v) => (v === true ? 'mini' : v === false || !v ? 'thumb' : v);
@@ -851,6 +851,8 @@ function noteHeight({ data: d }, w) {
   return h;
 }
 const todoHeight = ({ data: d }, w) => (d?.items || []).reduce((h, i) => h + 8 + 24 * Math.max(1, linesOf(i.text, w) * 1.3), HEAD);
+// How high it probably is, from the guess above, which is too high on purpose: for its shape while it waits to be drawn.
+export const likelyHeight = (card, guess) => (card.type === 'note' || card.type === 'todo' ? 44 + (guess - HEAD) * 0.55 : guess);
 function pictureHeight({ data: d }, w, file) {
   const tall = file?.width && file?.height ? (d?.rotate % 180 ? file.width / file.height : file.height / file.width) : 1.5;
   return HEAD + w * tall * (d?.crop ? d.crop.h / d.crop.w : 1) + 24 * linesOf(d?.caption, w);
@@ -948,7 +950,7 @@ function labelFitOf(card, w) {
 export const shownWidth = (card, w) => labelFitOf(card, w)?.w ?? w;
 
 // A see-through PNG: drawn without a card frame.
-const isCutout = (card, file) => card.type === 'image' && file?.alpha === 1;
+export const isCutout = (card, file) => card.type === 'image' && file?.alpha === 1;
 
 // The selected card's outline and handles, in a layer above every card: a card that sits under a
 // neighbour stays there when selected, and its handles can still be seen and grabbed. This is the only

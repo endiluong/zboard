@@ -78,6 +78,28 @@ await sleep(400);
 const fast = await look();
 check(most.max <= 50 && most.came > 200 && fast.missing === 0, 'a fast pan brings cards in a few at a time, and all are there right after', JSON.stringify({ ...most, ...fast }));
 
+// A very fast one brings in more than there is time for: a card that isn't there yet shows as a plain box.
+await at(-300, -200, 0.22);
+const rush = await page.evaluate(async (all) => {
+  const c = document.querySelector('.canvas').getBoundingClientRect();
+  const seen = { boxes: 0, empty: 0 };
+  for (let i = 0; i < 24; i++) {
+    document.querySelector('.canvas').dispatchEvent(new WheelEvent('wheel', { deltaX: 100, deltaY: 40, bubbles: true, cancelable: true }));
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame); // the transform can be a frame ahead of the cards
+    const [, x, y = 0, s] = /translate\(([-\d.e]+)px(?:, ([-\d.e]+)px)?\) scale\(([-\d.e]+)\)/.exec(document.querySelector('.world').style.transform).map(Number);
+    const has = new Set([...document.querySelectorAll('.world > .card')].map((el) => el.dataset.cardId));
+    const boxes = new Set([...document.querySelectorAll('.card-wait')].map((el) => `${parseFloat(el.style.left)},${parseFloat(el.style.top)}`));
+    seen.boxes = Math.max(seen.boxes, boxes.size);
+    const on = all.filter((k) => k.x * s + x < c.width && (k.x + 240) * s + x > 0 && k.y * s + y < c.height && (k.y + 40) * s + y > 0);
+    seen.empty = Math.max(seen.empty, on.filter((k) => !has.has(k.id) && !boxes.has(`${k.x},${k.y}`)).length);
+  }
+  return seen;
+}, made.map(({ id, x, y }) => ({ id, x, y })));
+await sleep(600);
+const boxesLeft = await page.locator('.card-wait').count();
+check(rush.boxes > 20 && rush.empty === 0 && boxesLeft === 0 && (await look()).missing === 0, 'in a very fast pan every card on the screen is there or shows as a box, and no box stays', JSON.stringify({ ...rush, boxesLeft }));
+
 // Zooming out in one step: everything on the screen is there at once, not a few cards at a time. The page is looked
 // at in every frame, from the one that shows the new zoom.
 for (const [from, to] of [[1, 0.21], [0.45, 0.23], [0.3, 0.12]]) {

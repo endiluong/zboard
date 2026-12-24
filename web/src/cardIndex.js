@@ -1,7 +1,7 @@
 // Finds the cards near a place without going through the whole board: for drawing only what is near the
 // screen. It holds a box for every card that isn't in a column.
 import { boundsOf, createSpatialIndex } from '@scope/board-core';
-import { cardTypes, widthOf } from './Cards.jsx';
+import { cardTypes, likelyHeight, widthOf } from './Cards.jsx';
 import { cardFileId } from './util.js';
 
 // A card guessed too short is left out while its end is on the screen, and then it is never measured either: no
@@ -16,7 +16,7 @@ function hash(text, h = 7) {
 
 export function createCardIndex() {
   const index = createSpatialIndex();
-  // id -> { w, h: how big it counts as, box: where, content: a number for what is in it, seen: that number when it
+  // id -> { w, h: how big it counts as, like: how high it probably is, box: where, content: a number for what is in it, seen: that number when it
   // was last measured }
   const held = new Map();
   const again = new Set(); // measured again at the same size: nothing else says that they are sure now
@@ -66,7 +66,7 @@ export function createCardIndex() {
         // As big as it was last measured. But one that changed since then may have grown while it wasn't drawn.
         const tall = Math.max(SHORTEST, h);
         const sure = r && old?.seen === content;
-        const size = { w: sure ? r.w : Math.max(r?.w ?? 0, widthOf(c)), h: sure ? r.h : Math.max(r?.h ?? 0, tall), content, seen: old?.seen };
+        const size = { w: sure ? r.w : Math.max(r?.w ?? 0, widthOf(c)), h: sure ? r.h : Math.max(r?.h ?? 0, tall), like: r?.h ?? likelyHeight(c, h), content, seen: old?.seen };
         const place = { x: c.x, y: c.y, w: size.w, h: size.h };
         // Both places while they differ: a card that just moved is measured a moment later.
         size.box = r ? boundsOf([r, place]) : place;
@@ -97,5 +97,7 @@ export function createCardIndex() {
     boxOf: (id) => held.get(id)?.box,
     // Its place from the card, only its size from here: a card that just moved.
     placeOf: (c) => ({ x: c.x, y: c.y, w: held.get(c.id).w, h: held.get(c.id).h }),
+    // The same with its most likely height, for drawing its shape before it is there.
+    shapeOf: (c) => ({ x: c.x, y: c.y, w: held.get(c.id).w, h: held.get(c.id).like }),
   };
 }

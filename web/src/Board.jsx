@@ -5,7 +5,7 @@ import { BoardProvider, Canvas, FIRST_SIZE, Host, Slot, useBoard, useBoardEvent 
 import { api, openEvents, save, uploadFile, uploadFiles, uploadLimit } from './api.js';
 import { PIECE, cancelUpload, getJobs, onFinished, repickUpload, resumeUploads, retryUpload, startUpload, subscribe } from './uploads.js';
 import { bootDone } from './boot.js';
-import { CardView, SelectionFrame, cardTypes, hidePdfLabels, shownWidth, widthOf, youtubeId } from './Cards.jsx';
+import { CardView, SelectionFrame, cardTypes, hidePdfLabels, isCutout, isHex, shownWidth, widthOf, youtubeId } from './Cards.jsx';
 import ImageViewer from './ImageViewer.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import MoveTo from './MoveTo.jsx';
@@ -53,6 +53,8 @@ const TextReader = lazy(() => import('./TextReader.jsx'));
 import { byId, cardFileId, clamp, htmlText, isImageFile, isUrl, sortBetween, textToHtml, uid } from './util.js';
 
 const EMPTY = new Set();
+// Cards that are not a box: nothing stands in for them while they wait to be drawn.
+const SEE_THROUGH = new Set(['board', 'drawing']);
 const GRID = 24; // the dotted background's gap, in world px
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
@@ -1689,6 +1691,17 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     return (lastNear.current = was?.length === ids.length && ids.every((id, i) => id === was[i]) ? was : ids);
   }, [topCards, kidsOf, files, area]);
   const nearNow = useSteppedCards(near, topCards, view.s, area, (id) => cardIndex.placeOf(cards[id]));
+  // A plain box in its colour for each card that waits its turn, so a fast pan never shows an empty board.
+  const waiting = useMemo(() => {
+    if (nearNow === near) return null;
+    const here = new Set(nearNow);
+    return near.filter((id) => !here.has(id) && !SEE_THROUGH.has(cards[id].type) && !isCutout(cards[id], files[cardFileId(cards[id])])).map((id) => {
+      const c = cards[id];
+      const { x, y, w, h } = cardIndex.shapeOf(c);
+      const own = isHex(c.color) ? c.color : c.type === 'image' ? files[cardFileId(c)]?.color : undefined;
+      return <div key={id} className={`card-wait${c.color && !isHex(c.color) ? ` c-${c.color}` : ''}`} style={{ left: x, top: y, width: w, height: h, background: own || undefined }} />;
+    });
+  }, [nearNow]); // eslint-disable-line react-hooks/exhaustive-deps
   // An arrow is drawn between two measured cards. For one that comes near the screen, a card at its end that was
   // never drawn is drawn wherever it is, until it is measured. Both ends can be off the screen.
   const arrowEnds = useMemo(() => {
@@ -2045,6 +2058,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
             layers={
               <>
                 <FarSnapshot active={snap} scale={settledS} worldRef={worldRef} rects={rects} cards={cards} files={files} skip={liveIds} version={rectsVersion} drawn={shownKey} onDrawn={setSnapReady} />
+                {waiting}
                 {arrowLayer}
                 {cardLayer}
                 {selFrames}

@@ -331,9 +331,11 @@ and 2x, two at 3x):
 
 The share of frames over 16.7 ms does not tell this story when slowed down (2x: 32.9% before, 36.2% after): before, there
 were few frames and each late one was very late. With 1,000 pictures as well, at 1x: 11.7% over 16.7 ms before (one run),
-0.0% after (0.0 to 1.1% in five runs). In a very fast pan the last cards of a strip show up to a quarter of a second late.
-The numbers are from 043d9d3, where a zoom also brought the cards in step by step; it draws them all at once now, and one
-far pan at 3x after that change was no slower (127 frames, p95 33.4).
+0.0% after (0.0 to 1.1% in five runs). In a very fast pan many cards are only a plain box in their colour until it slows down (at 22% and
+120 px a frame, up to 585 at once, all real 0.35 s after it stops).
+The numbers are from 043d9d3. After it a zoom draws all cards at once again, and the plain boxes came. Those cost a little,
+at 3x in the same hour: 31 frames and p95 350.0 before, 69 and 82 frames and p95 83.4 and 66.7 without the boxes, 60 and
+63 frames and p95 100.0 and 83.4 with them.
 
 On 204 cards (180 notes, 24 images) at 2x, two runs each: at most one late frame in every run, before and after; far pan
 js95 8.0 and 8.6 before, 6.1 and 5.5 after.
