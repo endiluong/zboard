@@ -1,7 +1,7 @@
 // Finds the cards near a place without going through the whole board: for drawing only what is near the
 // screen. It holds a box for every card that isn't in a column.
 import { boundsOf, createSpatialIndex } from '@scope/board-core';
-import { cardTypes, likelyHeight, widthOf } from './Cards.jsx';
+import { cardTypes, widthOf } from './Cards.jsx';
 import { cardFileId } from './util.js';
 
 // A card guessed too short is left out while its end is on the screen, and then it is never measured either: no
@@ -16,13 +16,15 @@ function hash(text, h = 7) {
 
 export function createCardIndex() {
   const index = createSpatialIndex();
-  // id -> { w, h: how big it counts as, like: how high it probably is, box: where, content: a number for what is in it, seen: that number when it
+  // id -> { w, h: how big it counts as, last: how high it was measured last, box: where, content: a number for what is in it, seen: that number when it
   // was last measured }
   const held = new Map();
   const again = new Set(); // measured again at the same size: nothing else says that they are sure now
   const looks = new WeakMap(); // a card's data -> { w, file, cover, h, content }: made again only when one changes
   let cards = [];
   let rects = new Map();
+  let inside; // the cards of each column, and the files by id, as last told
+  let fileOf;
   let drawn = []; // the measured box of each card, in the same order
 
   // The guess for a card, and the number for what is in it. A column's come from the cards in it as well.
@@ -43,12 +45,19 @@ export function createCardIndex() {
     }
     return { h, content };
   }
+  function likely(c, w = widthOf(c)) {
+    const file = fileOf?.[cardFileId(c)];
+    const h = cardTypes.get(c.type).likely(c, lookAt(c, null, fileOf, w).h, file);
+    return c.type === 'column' ? (inside?.get(c.id) || []).reduce((sum, k) => sum + 8 + likely(k, w - 20), h) : h;
+  }
 
   return {
     // Call it before every look. A drag makes a new list on every move, so it must stay cheap on a big
     // board: a card that is the same object, at the same place in the list, costs one comparison.
     // kids: the cards of each column; files: by id.
     update(nextCards, nextRects, kids, files) {
+      inside = kids;
+      fileOf = files;
       if (cards === nextCards && rects === nextRects) return;
       let sameIds = cards.length === nextCards.length;
       const nextDrawn = new Array(nextCards.length);
@@ -66,7 +75,7 @@ export function createCardIndex() {
         // As big as it was last measured. But one that changed since then may have grown while it wasn't drawn.
         const tall = Math.max(SHORTEST, h);
         const sure = r && old?.seen === content;
-        const size = { w: sure ? r.w : Math.max(r?.w ?? 0, widthOf(c)), h: sure ? r.h : Math.max(r?.h ?? 0, tall), like: r?.h ?? likelyHeight(c, h), content, seen: old?.seen };
+        const size = { w: sure ? r.w : Math.max(r?.w ?? 0, widthOf(c)), h: sure ? r.h : Math.max(r?.h ?? 0, tall), last: r?.h, content, seen: old?.seen };
         const place = { x: c.x, y: c.y, w: size.w, h: size.h };
         // Both places while they differ: a card that just moved is measured a moment later.
         size.box = r ? boundsOf([r, place]) : place;
@@ -97,7 +106,11 @@ export function createCardIndex() {
     boxOf: (id) => held.get(id)?.box,
     // Its place from the card, only its size from here: a card that just moved.
     placeOf: (c) => ({ x: c.x, y: c.y, w: held.get(c.id).w, h: held.get(c.id).h }),
-    // The same with its most likely height, for drawing its shape before it is there.
-    shapeOf: (c) => ({ x: c.x, y: c.y, w: held.get(c.id).w, h: held.get(c.id).like }),
+    // For the plain box that stands in for it before it is drawn: its height as last measured, or the most likely one.
+    // Nothing for a card that isn't a box.
+    shapeOf(c) {
+      const height = likely(c);
+      return height > 0 ? { left: c.x, top: c.y, width: widthOf(c), height: held.get(c.id).last ?? height } : null;
+    },
   };
 }

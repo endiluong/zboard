@@ -15,6 +15,7 @@ const width = (s, count) => {
 };
 check('a small board is drawn whole', cullKeyAt({ x: 0, y: 0, s: 0.2 }, size, 150) === 'all');
 check('far out, a big board draws less past the screen than one with a few hundred cards', width(0.22, 11000) < width(0.22, 204), [width(0.22, 11000), width(0.22, 204)]);
+check('cards in columns count too', cullKeyAt({ x: 0, y: 0, s: 0.22 }, size, 300, 9000) === cullKeyAt({ x: 0, y: 0, s: 0.22 }, size, 9000));
 check('close up, both draw the same', width(1, 11000) === width(1, 204));
 
 // 40 x 10 cards; the window moves right by some columns.

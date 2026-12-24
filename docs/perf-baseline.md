@@ -333,9 +333,9 @@ The share of frames over 16.7 ms does not tell this story when slowed down (2x: 
 were few frames and each late one was very late. With 1,000 pictures as well, at 1x: 11.7% over 16.7 ms before (one run),
 0.0% after (0.0 to 1.1% in five runs). In a very fast pan many cards are only a plain box in their colour until it slows down (at 22% and
 120 px a frame, up to 585 at once, all real 0.35 s after it stops).
-The numbers are from 043d9d3. After it a zoom draws all cards at once again, and the plain boxes came. Those cost a little,
-at 3x in the same hour: 31 frames and p95 350.0 before, 69 and 82 frames and p95 83.4 and 66.7 without the boxes, 60 and
-63 frames and p95 100.0 and 83.4 with them.
+The numbers are from 043d9d3. After it a zoom draws all cards at once again, and the plain boxes came. Later runs at 3x,
+on a machine whose speed varies between runs: **before** 31 and 72 frames, p95 350.0 and 149.9; **after, with the boxes**
+60, 63, 92 and 88 frames, p95 100.0, 83.4, 66.7 and 66.7. So the longest pauses are about a half to a quarter of what they were.
 
 On 204 cards (180 notes, 24 images) at 2x, two runs each: at most one late frame in every run, before and after; far pan
 js95 8.0 and 8.6 before, 6.1 and 5.5 after.

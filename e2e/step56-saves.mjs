@@ -325,7 +325,15 @@ await boxes.first().waitFor();
 const kept = await page.locator('.card-board .board-title').allInnerTexts();
 check(kept.includes('Shelf') && !kept.includes('Painted minis'), 'a board renamed and left: its card never shows the old name', kept.join());
 await sleep(2200);
+hold = (m, p) => m === 'GET' && p === `/api/boards/${minis}` && { after: 1500 };
+await page.evaluate((b) => (location.hash = `#/b/${b}`), minis);
+const crumbsSeen = new Set();
+for (let i = 0; i < 20; i++, await sleep(100)) crumbsSeen.add(await page.locator('.crumb.current').innerText().catch(() => ''));
+check(crumbsSeen.has('Shelf') && !crumbsSeen.has('Painted minis'), 'and opened again, its own name is the new one from the start', [...crumbsSeen].join());
 hold = () => ({});
+await open('root');
+await boxes.first().waitFor();
+await sleep(300);
 
 // ---------- the page is reloaded with a save still waiting for its turn ----------
 // Slowed down by the browser itself: a request held back above would end with the page.

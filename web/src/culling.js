@@ -11,9 +11,10 @@ const NEAR = { tile: 600 };
 const FAR = { tile: 128, edge: 96 };
 const FAR_BELOW = 0.5;
 const FAR_AFTER = 600;
-export function cullKeyAt(view, size, count) {
+// count: the cards that aren't in a column; all: with those.
+export function cullKeyAt(view, size, count, all = count) {
   if (count <= CULL_AFTER) return 'all';
-  const { tile: px, edge } = view.s < FAR_BELOW && count > FAR_AFTER ? FAR : NEAR;
+  const { tile: px, edge } = view.s < FAR_BELOW && all > FAR_AFTER ? FAR : NEAR;
   // Tiles are sized for the zoom rounded down to a power of two, so zooming only changes the set
   // of rendered cards when an edge crosses a tile or the zoom passes a doubling, not every step.
   const step = 2 ** Math.floor(Math.log2(view.s));

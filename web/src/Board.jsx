@@ -5,7 +5,7 @@ import { BoardProvider, Canvas, FIRST_SIZE, Host, Slot, useBoard, useBoardEvent 
 import { api, openEvents, save, uploadFile, uploadFiles, uploadLimit } from './api.js';
 import { PIECE, cancelUpload, getJobs, onFinished, repickUpload, resumeUploads, retryUpload, startUpload, subscribe } from './uploads.js';
 import { bootDone } from './boot.js';
-import { CardView, SelectionFrame, cardTypes, hidePdfLabels, isCutout, isHex, shownWidth, widthOf, youtubeId } from './Cards.jsx';
+import { CardView, SelectionFrame, cardTypes, hidePdfLabels, isHex, shownWidth, widthOf, youtubeId } from './Cards.jsx';
 import ImageViewer from './ImageViewer.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import MoveTo from './MoveTo.jsx';
@@ -31,7 +31,7 @@ import { inkBounds, mapStrokes } from './ink.js';
 import SavedPanel, { CLIP_DRAG_TYPE } from './SavedPanel.jsx';
 import { madeBoards, openBoard, saveFailed, sync } from './saves.js';
 import { patched } from './sync.js';
-import { cachedBoard, fetchBoard, prefetchBoard, remember } from './boardCache.js';
+import { cachedBoard, fetchBoard, prefetchBoard, remember, setOpenInfo } from './boardCache.js';
 import { Icon } from './icons.jsx';
 import { fileUrl, isPdf, makePdfPreview } from './pdf.js';
 import { isVideo, makeVideoPreview } from './video.js';
@@ -53,8 +53,6 @@ const TextReader = lazy(() => import('./TextReader.jsx'));
 import { byId, cardFileId, clamp, htmlText, isImageFile, isUrl, sortBetween, textToHtml, uid } from './util.js';
 
 const EMPTY = new Set();
-// Cards that are not a box: nothing stands in for them while they wait to be drawn.
-const SEE_THROUGH = new Set(['board', 'drawing']);
 const GRID = 24; // the dotted background's gap, in world px
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
@@ -160,6 +158,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   // now, so coming back never flashes an older copy.
   const info = useRef(cached && { board: cached.board, breadcrumbs: cached.breadcrumbs });
   useLayoutEffect(() => {
+    setOpenInfo(info);
     if (info.current) onInfo(info.current);
     return () => {
       if (info.current) remember(boardId, { ...info.current, cards: Object.values(S.current.cards), arrows: Object.values(S.current.arrows), files: S.current.files });
@@ -1653,7 +1652,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   };
 
   // ---------- rendering ----------
-  const { topCards, kidsOf } = useMemo(() => {
+  const { topCards, kidsOf, allCount } = useMemo(() => {
     const all = Object.values(cards);
     const kidsOf = new Map();
     const topCards = [];
@@ -1665,10 +1664,10 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     }
     for (const list of kidsOf.values()) list.sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
     topCards.sort(bornOrder);
-    return { topCards, kidsOf };
+    return { topCards, kidsOf, allCount: all.length };
   }, [cards]);
 
-  const cullKey = cullKeyAt(view, canvasSize, topCards.length);
+  const cullKey = cullKeyAt(view, canvasSize, topCards.length, allCount);
   const clipCard = clip?.cardId;
   const clipColumn = cards[clipCard]?.column_id;
   // Its card deleted, or another board opened: stopped, so it doesn't start by itself if the card returns.
@@ -1695,11 +1694,12 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const waiting = useMemo(() => {
     if (nearNow === near) return null;
     const here = new Set(nearNow);
-    return near.filter((id) => !here.has(id) && !SEE_THROUGH.has(cards[id].type) && !isCutout(cards[id], files[cardFileId(cards[id])])).map((id) => {
+    return near.filter((id) => !here.has(id)).map((id) => {
       const c = cards[id];
-      const { x, y, w, h } = cardIndex.shapeOf(c);
-      const own = isHex(c.color) ? c.color : c.type === 'image' ? files[cardFileId(c)]?.color : undefined;
-      return <div key={id} className={`card-wait${c.color && !isHex(c.color) ? ` c-${c.color}` : ''}`} style={{ left: x, top: y, width: w, height: h, background: own || undefined }} />;
+      const shape = cardIndex.shapeOf(c);
+      if (!shape) return null;
+      const named = c.color && !isHex(c.color) ? ` c-${c.color}` : '';
+      return <div key={id} className={`card-wait${named}`} style={{ ...shape, background: cardTypes.get(c.type).tone(c, files[cardFileId(c)]) || (isHex(c.color) ? c.color : undefined) }} />;
     });
   }, [nearNow]); // eslint-disable-line react-hooks/exhaustive-deps
   // An arrow is drawn between two measured cards. For one that comes near the screen, a card at its end that was
@@ -1911,7 +1911,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   // A pan step must render when other cards come near the screen, or while something outside the world layer
   // follows the view: the format bar, the cover picker, the drawing layer.
   const followsView = !!(editingNote || coverCard || drawing);
-  needsRender.current = (v) => followsView || cullKeyAt(v, canvasSize, topCards.length) !== cullKey;
+  needsRender.current = (v) => followsView || cullKeyAt(v, canvasSize, topCards.length, allCount) !== cullKey;
 
   // What the toolbar and the menu can do.
   const app = {

@@ -427,7 +427,7 @@ input {
 /* Stands in for a card that is about to be drawn (Board.jsx, waiting): under every card, never pressed. */
 .card-wait {
   position: absolute;
-  z-index: -1;
+  z-index: -2000000; /* also under cards sent to the back */
   background: var(--panel);
   border-radius: var(--radius);
   pointer-events: none;
