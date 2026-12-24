@@ -1,6 +1,7 @@
 // Label chips on cards take at most two rows: a board or note with many labels shows wider (up to a cap;
 // a picture or file card keeps its width), and labels that still don't fit show as a "+N" chip. Chips on
 // a picture board keep space around them. On file cards they cover neither the text nor "Read here".
+// A PDF card's labels are hidden until its labels button is pressed, and again after leaving the board.
 // Needs a server on ZB_URL started from an empty data dir. SHOT_DIR (optional) gets screenshots.
 import { api, BASE, check, done, launch, login, makePdf, noisePng, sleep } from './lib.mjs';
 
@@ -134,6 +135,15 @@ for (const [size, viewport, extra] of [['desktop', { width: 2100, height: 3000 }
         await p.goto(`${BASE}/#/b/${fb.id}?focus=${c.id}`);
       }
       const name = `${size}, ${fb.kind}, ${files[i].name}:`;
+      if (/pdf$/.test(files[i].name)) {
+        await card.locator('.file-page img[data-img="loaded"]').waitFor({ timeout: 20000 }).catch(() => {});
+        const btn = card.locator('.file-labels-btn');
+        const at = await btn.boundingBox().catch(() => null);
+        const readAt = await card.locator('.file-read').boundingBox().catch(() => null);
+        check(at && !(await card.locator('.card-labels').count()) && (await btn.textContent()).trim() === String(c.data.labels.length), `${name} the labels start hidden, the button counts them`);
+        check(at && readAt && at.x + at.width <= readAt.x + 0.5, `${name} the labels button and "Read here" are side by side`, JSON.stringify([at, readAt]));
+        await (size === 'phone' ? btn.tap() : btn.click());
+      }
       const shown = await card.locator('.card-labels .label-chip').first().waitFor({ timeout: 8000 }).then(() => true, () => false);
       if (!shown) {
         check(false, `${name} the card is on the screen`);
@@ -150,7 +160,7 @@ for (const [size, viewport, extra] of [['desktop', { width: 2100, height: 3000 }
         const tile = box(el.querySelector('.file-tile, .file-page'));
         const over = (sel) => chips.some((b) => hit(b, box(el.querySelector(sel))));
         return {
-          text: over('.text-preview'), read: over('.file-read'), ext: over('.file-ext'),
+          text: over('.text-preview'), read: over('.file-read') || over('.file-labels-btn'), ext: over('.file-ext'),
           inside: chips.every((b) => b.top >= tile.top - 0.5 && b.bottom <= tile.bottom + 0.5 && b.left >= tile.left - 0.5 && b.right <= tile.right + 0.5),
           textHeight: box(el.querySelector('.text-preview'))?.height / z,
           ratio: tile.height / tile.width,
@@ -166,6 +176,24 @@ for (const [size, viewport, extra] of [['desktop', { width: 2100, height: 3000 }
       if (i < 2) check(r.textHeight >= 45, `${name} the text keeps its room`, r.textHeight);
     }
     if (process.env.SHOT_DIR) await p.screenshot({ path: `${process.env.SHOT_DIR}/labels-${size}-${fb.kind.replace(/\W+/g, '-')}.png` });
+    if (fb.kind === 'usual width') {
+      // (Not on the phone: it got here by ?focus=, which selects the card.)
+      if (size === 'desktop') check((await p.locator('.sel-frame').count()) === 0, 'the labels button doesn\'t select its card');
+      const pdfCard = p.locator(`[data-card-id="${fb.cards[2].id}"]`);
+      await p.goto(`${BASE}/#/b/${fb.id}?focus=${fb.cards[2].id}`);
+      await pdfCard.locator('.card-labels').waitFor({ timeout: 8000 }).catch(() => {});
+      check((await pdfCard.locator('.card-labels').count()) === 1, `${size}: shown labels stay while you are on the board`);
+      const press = async (l) => (size === 'phone' ? l.tap() : l.click());
+      await press(pdfCard.locator('.file-labels-btn'));
+      check((await pdfCard.locator('.card-labels').count()) === 0, `${size}: a second press hides them`);
+      await press(pdfCard.locator('.file-labels-btn'));
+      check((await pdfCard.locator('.card-labels').count()) === 1, `${size}: and a third shows them`);
+      await p.evaluate(() => (location.hash = '#/b/root'));
+      await p.locator('.card-board').first().waitFor({ timeout: 8000 });
+      await p.evaluate((h) => (location.hash = h), `#/b/${fb.id}?focus=${fb.cards[2].id}`);
+      await pdfCard.locator('.file-labels-btn').waitFor({ timeout: 8000 });
+      check((await pdfCard.locator('.card-labels').count()) === 0, `${size}: leaving the board and coming back hides them`);
+    }
   }
   await context.close();
 }

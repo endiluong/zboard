@@ -4223,21 +4223,15 @@ button.move-fold:hover {
   border-bottom: 1px solid var(--line);
 }
 /* Labels on a file's tile or page sit at the bottom, above "Read here", and never change its size: only
-   as many show as fit (Cards.jsx, fileFit). On a tile the text or the big extension ends above them. */
-.file-page > .file-read ~ .card-labels {
+   as many show as fit (Cards.jsx, fileFit). On a tile the text or the big extension ends above them.
+   A PDF's show only after a press on .file-labels-btn. */
+.file-page > .file-labels-btn ~ .card-labels {
   bottom: 44px;
 }
-.file-page.labels-beside > .file-read ~ .card-labels {
-  right: 44px;
+.file-page.labels-beside > .file-labels-btn ~ .card-labels {
+  left: 60px;
+  right: 8px;
   bottom: 9px;
-}
-.file-page.labels-beside > .file-read {
-  width: 28px;
-  padding: 0;
-  justify-content: center;
-}
-.file-page.labels-beside > .file-read span {
-  display: none;
 }
 .file-tile:has(> .card-labels) {
   display: flex;
@@ -4249,7 +4243,8 @@ button.move-fold:hover {
   flex: none;
   padding: 6px 10px 10px;
 }
-.file-tile > .file-read ~ .card-labels {
+.file-tile > .file-read ~ .card-labels,
+.file-tile > .file-labels-btn ~ .card-labels {
   padding-bottom: 44px;
 }
 .file-tile:has(> .card-labels) > .file-ext {
@@ -4307,6 +4302,38 @@ button.move-fold:hover {
   cursor: pointer;
 }
 .file-read:hover {
+  background: rgba(35, 34, 31, 0.9);
+}
+.file-read.icon-only {
+  width: 28px;
+  padding: 0;
+  justify-content: center;
+}
+.file-read.icon-only span {
+  display: none;
+}
+/* Shows and hides a PDF card's labels: a tag and how many there are. */
+.file-labels-btn {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px 0 8px;
+  border: 0;
+  border-radius: 14px;
+  background: rgba(35, 34, 31, 0.72);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.file-labels-btn:hover,
+.file-labels-btn.on {
   background: rgba(35, 34, 31, 0.9);
 }
 /* The reader inside a card: in place of the picture, the same size, scrolling on its own. */

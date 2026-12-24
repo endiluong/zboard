@@ -385,6 +385,11 @@ function CardText({ file, at }) {
   );
 }
 
+// PDF cards whose labels are showing. They start hidden, as they cover the page, and hide again when you
+// leave the board (Board.jsx). Kept here, not in the card: one scrolled off the screen is unmounted.
+const labelsShown = new Set();
+export const hidePdfLabels = () => labelsShown.clear();
+
 // A PDF, Markdown or text file open inside its card (one at a time, like a video: Board.jsx `clip`).
 // It takes the place of the card's picture, the same size, so the card doesn't jump. Drag the card by its
 // name strip; ✕ or Escape closes it.
@@ -438,18 +443,36 @@ function FileBody({ card, editing, selected, inColumn, colW, file, actions, lowR
   const cardW = inColumn ? colW - 22 : card.w || DEFAULT_W.file; // 22: the column's border and padding (styles.css, .col-body)
   const picture = pdf && file.width ? Math.min(file.height / file.width, MAX_TALL.pdf) : 0;
   const tileH = (cardW - 2) * (picture || (text ? 5 / 4 : pdf ? 4 / 3 : 3 / 4));
-  const labelRoom = tileH - (canRead ? 44 : 10) - (picture ? 6 : text ? 56 : 40);
+  const labelRoom = tileH - (canRead || pdf ? 44 : 10) - (picture ? 6 : text ? 56 : 40);
   const most = Math.min(labelRows(labelRoom), inColumn ? Infinity : 2);
-  // A page too short for a row above the button (a slide or a banner on a narrow card): one row beside it,
-  // and the button is only its icon.
-  const beside = !!picture && canRead && tileH < 68 && d.labels?.length > 0;
-  const pad = LABEL_PAD + (beside ? 34 : 0);
+  // A PDF's labels show only when asked for, with the button at its bottom left. "Read here" is only its
+  // icon on a card too narrow for both. On a page too short for a row of labels above the buttons (a slide
+  // or a banner on a narrow card), the labels take the place of "Read here" while they show.
+  const pdfLabels = pdf && d.labels?.length > 0;
+  const [showLabels, setShowLabels] = useState(() => labelsShown.has(card.id));
+  const toggleLabels = () => {
+    if (showLabels) labelsShown.delete(card.id);
+    else labelsShown.add(card.id);
+    setShowLabels(!showLabels);
+  };
+  const beside = pdfLabels && !!picture && tileH < 68;
+  const pad = beside ? 70 : LABEL_PAD;
   const fileFit = useMemo(() => fitLabels(d.labels, cardW, cardW, pad, most), [d.labels, cardW, pad, most]);
-  const readHere = canRead && (
-    <button className="file-read" onClick={() => actions.readInCard(card.id)} aria-label="Read here" data-tip="Read here, in the card">
+  const readHere = canRead && !(beside && showLabels) && (
+    <button className={'file-read' + (pdfLabels && cardW < 168 ? ' icon-only' : '')} title={pdfLabels && cardW < 168 ? 'Read here' : undefined} onClick={() => actions.readInCard(card.id)} aria-label="Read here" data-tip="Read here, in the card">
       <Icon name="book" size={15} />
       <span>Read here</span>
     </button>
+  );
+  const labelsWord = `${showLabels ? 'Hide' : 'Show'} ${d.labels?.length === 1 ? 'the label' : `the ${d.labels?.length} labels`}`;
+  const pdfLabelChips = pdfLabels && (
+    <>
+      <button className={'file-labels-btn' + (showLabels ? ' on' : '')} onClick={toggleLabels} aria-expanded={showLabels} aria-label={labelsWord} title={labelsWord}>
+        <Icon name="tag" size={14} />
+        <span>{d.labels.length}</span>
+      </button>
+      {showLabels && <LabelChips labels={d.labels} fit={fileFit} />}
+    </>
   );
   return (
     <>
@@ -477,7 +500,7 @@ function FileBody({ card, editing, selected, inColumn, colW, file, actions, lowR
             </>
           )}
           {readHere}
-          <LabelChips labels={d.labels} fit={video ? labelFit : fileFit} />
+          {pdf ? pdfLabelChips : <LabelChips labels={d.labels} fit={labelFit} />}
         </div>
       ) : text ? (
         <div className="file-tile file-text-tile">
@@ -489,7 +512,7 @@ function FileBody({ card, editing, selected, inColumn, colW, file, actions, lowR
         <div className={'file-tile' + kind}>
           <span className="file-ext">{ext}</span>
           {pdf && readHere}
-          <LabelChips labels={d.labels} fit={fileFit} />
+          {pdf ? pdfLabelChips : <LabelChips labels={d.labels} fit={fileFit} />}
         </div>
       )}
       <div className="file-meta">
