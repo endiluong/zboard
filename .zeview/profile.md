@@ -96,6 +96,7 @@ The user merges every PR. Earned autonomy arrives in v3; until then this section
 | --- | --- | --- |
 | 1 Discover | done | 2026-12-10 |
 | 2 Confirm | done | 2026-12-10 |
+| Principles | done: PRODUCT, DESIGN, SECURITY (`docs/`) | 2026-12-24 |
 | 3 Propose | done | 2026-12-10 |
 | 4 Environments: local | done | 2026-12-10 |
 | 4 Environments: deploy targets | later (v2) | |
