@@ -244,6 +244,23 @@ await sleep(500);
 await page.keyboard.press('Control+z');
 check(await until(async () => !(await home()).some((c) => /Keep me/.test(c.data.html)), 3000), 'undo passes over a new note that was left empty');
 
+// ...but if the server could not take it away, undo does.
+await make('Note', 700, 500);
+await page.keyboard.type('Keep me too');
+await away();
+await until(async () => (await home()).length === had + 1);
+hold = (m, p) => p === '/api/cards/delete' && { fail: true };
+await make('Note', 950, 500);
+await page.keyboard.press('Escape');
+await page.getByText("Can't reach the ZBoard server").waitFor();
+await until(async () => (await page.locator('.card-note').count()) === (await home()).filter((c) => c.type === 'note').length);
+hold = () => ({});
+await page.keyboard.press('Control+z');
+await until(async () => (await home()).length === had + 1, 3000);
+check((await home()).some((c) => /Keep me too/.test(c.data.html)) && (await home()).length === had + 1, 'when an empty note could not be deleted, undo takes that one away and nothing else');
+await page.keyboard.press('Control+z');
+await until(async () => (await home()).length === had);
+
 // ---------- a save that fails when its board is no longer on the screen ----------
 const crumbs = () => page.locator('.topbar').innerText();
 hold = (m, p) => (patches(m, p) ? { before: 1500, fail: true } : m === 'GET' && p === '/api/boards/root' ? { after: 1500 } : {});

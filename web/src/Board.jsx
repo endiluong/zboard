@@ -493,6 +493,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     [boardId, applyCards, pushUndo, notify] // deleteCards is hoisted via ref below
   );
 
+  // Answers true once the server has deleted them.
   const deleteCards = useCallback(
     async (ids, { record = true } = {}) => {
       if (!ids.length) return;
@@ -518,6 +519,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
             applyArrows(r.arrows);
           });
         }
+        return true;
       } catch (e) {
         saveFailed(e);
       }
@@ -976,7 +978,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const dropFresh = (id) => {
     fresh.current.delete(id);
     dropped.current.add(id);
-    deleteCards([id], { record: false });
+    deleteCards([id], { record: false }).then((ok) => ok || dropped.current.delete(id));
   };
   const actions = useMemo(
     () => ({
@@ -995,9 +997,12 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       setLink,
       renameBoard: async (cardId, title) => {
         setCards((p) => (p[cardId] ? { ...p, [cardId]: patched(p[cardId], { child: { title } }) } : p));
+        const boardOf = () => S.current.cards[cardId]?.child?.id ?? madeBoards.get(cardId);
+        // Under the board's own id too, as a new name from the top bar is (App.jsx): the last one counts.
+        const known = boardOf();
         try {
-          await sync.save({ ids: [cardId], patches: [{ id: cardId, child: { title } }] }, () => {
-            const childId = S.current.cards[cardId]?.child?.id ?? madeBoards.get(cardId);
+          await sync.save({ ids: [cardId, known].filter(Boolean), patches: [{ id: cardId, child: { title } }, ...(known ? [{ id: known, title }] : [])] }, () => {
+            const childId = boardOf();
             if (!childId) return null; // it is still being made
             setCards((p) => {
               const n = { ...p };
