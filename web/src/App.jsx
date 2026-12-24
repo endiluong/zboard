@@ -138,7 +138,7 @@ export default function App() {
     const old = crumbs.find((b) => b.id === id)?.title;
     if (!title || title === old) return;
     setInfo((inf) => ({ board: inf.board?.id === id ? { ...inf.board, title } : inf.board, breadcrumbs: inf.breadcrumbs.map((b) => (b.id === id ? { ...b, title } : b)) }));
-    await sync.save({ ids: [id] }, () => save('PATCH', `/api/boards/${id}`, { title })).catch((e) => {
+    await sync.save({ ids: [id], patches: [{ id, title }] }, () => save('PATCH', `/api/boards/${id}`, { title })).catch((e) => {
       setInfo((inf) => ({ ...inf, breadcrumbs: inf.breadcrumbs.map((b) => (b.id === id ? { ...b, title: old } : b)) }));
       saveFailed(e);
     });

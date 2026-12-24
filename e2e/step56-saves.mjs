@@ -175,9 +175,9 @@ check((await page.locator(`[data-card-id="${note.id}"]`).count()) === 1 && !!(aw
 
 // ---------- another board is opened while a save waits for its turn ----------
 const minis = (await home()).find((c) => c.child?.title === 'Minis').child.id;
-const open = async (id) => {
+const open = async (id, name = 'Minis') => {
   await page.evaluate((b) => (location.hash = `#/b/${b}`), id);
-  await page.waitForFunction((n) => document.querySelector('.crumb.current')?.textContent === n, id === 'root' ? 'Home' : 'Minis');
+  await page.waitForFunction((n) => document.querySelector('.crumb.current')?.textContent === n, id === 'root' ? 'Home' : name);
 };
 await api('PATCH', '/api/cards', { cards: [{ id: todo.id, data: { items: [{ id: 'a1', text: 'one', done: false }, { id: 'a2', text: 'two', done: false }] } }] });
 await until(async () => (await ticks()) === '00');
@@ -228,6 +228,10 @@ await page.keyboard.press('Delete');
 await sleep(14_000);
 check((await home()).length === had && !(await page.locator('.card-note', { hasText: 'Gone soon' }).count()), 'a card deleted while the server is slow to make it stays away');
 hold = () => ({});
+await page.keyboard.press('Control+z');
+check(await until(async () => (await home()).length === had + 1), 'undo brings that card back');
+await page.keyboard.press('Control+z');
+check(await until(async () => (await home()).length === had, 3000), 'and undo again takes away the making of it');
 
 // ---------- a save that fails when its board is no longer on the screen ----------
 const crumbs = () => page.locator('.topbar').innerText();
@@ -239,6 +243,20 @@ const names2 = await crumbs();
 check(await page.getByText("Can't reach the ZBoard server").waitFor({ timeout: 5000 }).then(() => true, () => false), 'a save that fails after its board was left still says so');
 await sleep(2500);
 check((await crumbs()) === names2 && /Minis/.test(names2), 'and the top bar keeps the board that is open', `${names2} | ${await crumbs()}`);
+
+// ---------- a board gets a new name in the top bar, and is loaded before that is answered ----------
+hold = (m, p) => m === 'PATCH' && p === `/api/boards/${minis}` && { before: 2500 };
+await page.locator('.crumb.current').dblclick();
+await page.fill('.crumb-input', 'Painted minis');
+await page.keyboard.press('Enter');
+await page.goto(`${BASE}/#/b/root`);
+await boxes.first().waitFor();
+await page.evaluate((b) => (location.hash = `#/b/${b}`), minis);
+await sleep(1000);
+const name = () => page.locator('.crumb.current').innerText();
+check((await name()) === 'Painted minis', 'a load does not take back a new name from the top bar', await name());
+await sleep(2500);
+check((await name()) === 'Painted minis' && (await home()).some((c) => c.child?.title === 'Painted minis'), 'also once it is saved', await name());
 hold = () => ({});
 await page.goto(`${BASE}/#/b/root`);
 await boxes.first().waitFor();
@@ -260,7 +278,7 @@ await boxes.first().waitFor();
 await boxes.nth(0).click(); // 00
 await sleep(150);
 await boxes.nth(1).click(); // 01
-await open(minis);
+await open(minis, 'Painted minis');
 await page.reload();
 check(await until(async () => (await cardOf(todo.id)).data.items.map((i) => +i.done).join('') === '01'), 'also when another board was opened in between');
 

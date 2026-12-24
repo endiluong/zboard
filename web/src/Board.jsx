@@ -475,7 +475,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           return answer;
         });
         applyCards(made);
-        if (record && isMaster()) pushUndo(() => deleteCards(made.map((c) => c.id), { record: false }));
+        if (record && isMaster()) pushUndo(() => deleteCards(ids, { record: false })); // not made's: one that is being deleted is not in there
         return made;
       } catch (e) {
         setCards((p) => {
