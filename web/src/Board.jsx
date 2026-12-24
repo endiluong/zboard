@@ -24,7 +24,8 @@ import ImageEditor from './ImageEditor.jsx';
 import FarSnapshot from './FarSnapshot.jsx';
 import { dropTargetAt, hitAt, useBoardInput } from './boardInput.js';
 import { createCardIndex } from './cardIndex.js';
-import { CULL_AFTER, cullKeyAt, stepIn } from './culling.js';
+import { CULL_AFTER, cullKeyAt } from './culling.js';
+import { useSteppedCards } from './useSteppedCards.js';
 import DrawLayer from './Draw.jsx';
 import { inkBounds, mapStrokes } from './ink.js';
 import SavedPanel, { CLIP_DRAG_TYPE } from './SavedPanel.jsx';
@@ -1687,21 +1688,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const was = lastNear.current;
     return (lastNear.current = was?.length === ids.length && ids.every((id, i) => id === was[i]) ? was : ids);
   }, [topCards, kidsOf, files, area]);
-  // Of those, the ones drawn now: when only the view moved, the cards that come in take turns (culling.js).
-  const drawnNear = useRef({ near: null, topCards: null });
-  const [turn, setTurn] = useState(0);
-  const nearNow = useMemo(() => {
-    const was = drawnNear.current;
-    const step = near && was.near && was.topCards === topCards;
-    const now = step ? stepIn(near, new Set(was.near), area, (id) => cardIndex.placeOf(cards[id])) : near;
-    drawnNear.current = { near: now, topCards };
-    return now;
-  }, [near, topCards, turn]);
-  useEffect(() => {
-    if (nearNow === near) return;
-    const next = requestAnimationFrame(() => setTurn((n) => n + 1));
-    return () => cancelAnimationFrame(next);
-  }, [nearNow, near]);
+  const nearNow = useSteppedCards(near, topCards, view.s, area, (id) => cardIndex.placeOf(cards[id]));
   // An arrow is drawn between two measured cards. For one that comes near the screen, a card at its end that was
   // never drawn is drawn wherever it is, until it is measured. Both ends can be off the screen.
   const arrowEnds = useMemo(() => {

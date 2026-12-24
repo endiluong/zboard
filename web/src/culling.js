@@ -28,7 +28,7 @@ export function cullKeyAt(view, size, count) {
 
 // A pan brings in a whole strip of cards at a tile edge, far out a hundred or so. Made all in one frame, that frame
 // is late. So they come in over a few frames, the nearest to the middle of the window first. In a very fast pan the
-// last ones show up to a quarter of a second late: the board moving smoothly matters more there.
+// last ones show up to a quarter of a second late: the board moving smoothly matters more there. Only for a pan: see useSteppedCards.js.
 const FEWEST = 8;
 const MOST = 24;
 // near: the ids of the cards in the window; had: a set of the ids drawn before; placeOf(id): the box of a card.

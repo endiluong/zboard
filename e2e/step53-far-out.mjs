@@ -78,6 +78,34 @@ await sleep(400);
 const fast = await look();
 check(most.max <= 50 && most.came > 200 && fast.missing === 0, 'a fast pan brings cards in a few at a time, and all are there right after', JSON.stringify({ ...most, ...fast }));
 
+// Zooming out in one step: everything on the screen is there at once, not a few cards at a time. The page is looked
+// at in every frame, from the one that shows the new zoom.
+for (const [from, to] of [[1, 0.21], [0.45, 0.23], [0.3, 0.12]]) {
+  await at(-300, -200, from);
+  const slow = await page.evaluate(
+    async ([all, ratio]) => {
+      const world = document.querySelector('.world');
+      const canvas = document.querySelector('.canvas');
+      const c = canvas.getBoundingClientRect();
+      const view = () => /translate\(([-\d.e]+)px(?:, ([-\d.e]+)px)?\) scale\(([-\d.e]+)\)/.exec(world.style.transform).map(Number);
+      const s0 = view()[3];
+      canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: -Math.log(ratio) / 0.0025, ctrlKey: true, clientX: c.x + 5, clientY: c.y + 5, bubbles: true, cancelable: true }));
+      const gone = [];
+      for (let i = 0; i < 20; i++) {
+        await new Promise(requestAnimationFrame);
+        const [, x, y = 0, s] = view();
+        if (s === s0) continue;
+        const has = new Set([...document.querySelectorAll('.world > .card')].map((el) => el.dataset.cardId));
+        gone.push(all.filter((k) => k.x * s + x < c.width && (k.x + 240) * s + x > 0 && k.y * s + y < c.height && (k.y + 40) * s + y > 0 && !has.has(k.id)).length);
+      }
+      return { gone, s: view()[3] };
+    },
+    [made.map(({ id, x, y }) => ({ id, x, y })), to / from]
+  );
+  // The transform can be a frame ahead of the cards.
+  check(slow.s < from * 0.7 && slow.gone.length > 3 && slow.gone.slice(2).every((n) => !n), `zooming out from ${from * 100}% fills the screen at once`, JSON.stringify(slow));
+}
+
 await at(-300, -200, 0.17);
 await page.waitForSelector('.world.snap', { state: 'attached' });
 const inPicture = await page.locator('.world > .card[data-painted]').count();
