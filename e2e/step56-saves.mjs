@@ -264,6 +264,21 @@ hold = () => ({});
 await page.keyboard.press('Control+z');
 await until(async () => (await home()).length === had);
 
+// Undo pressed while an empty note is still being deleted leaves alone what is made after it.
+hold = nth(0, (m, p) => p === '/api/cards/delete', { before: 1500 });
+await make('Note', 950, 500);
+await page.keyboard.press('Escape');
+await sleep(200);
+await page.keyboard.press('Control+z');
+await make('Note', 700, 500);
+await page.keyboard.type('Made after undo');
+await away();
+await sleep(2500);
+check((await home()).some((c) => /Made after undo/.test(c.data.html)) && (await home()).length === had + 1, 'undo during a slow delete does not take what is made after it');
+hold = () => ({});
+await page.keyboard.press('Control+z');
+await until(async () => (await home()).length === had);
+
 // ---------- a save that fails when its board is no longer on the screen ----------
 const crumbs = () => page.locator('.topbar').innerText();
 hold = (m, p) => (patches(m, p) ? { before: 1500, fail: true } : m === 'GET' && p === '/api/boards/root' ? { after: 1500 } : {});
