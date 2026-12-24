@@ -153,6 +153,18 @@ test('unsubscribing stops that subscription only, and destroy stops all', () => 
   expect(board.undo.size()).toBe(0);
 });
 
+test('an undo step with nothing left to put back is passed over', async () => {
+  const board = createBoard();
+  const ran: string[] = [];
+  board.undo.push(() => void ran.push('first'));
+  board.undo.push(() => false);
+  board.undo.push(async () => false);
+  expect(await board.undo.undo()).toBe(true);
+  expect(ran).toEqual(['first']);
+  board.undo.push(() => false);
+  expect(await board.undo.undo()).toBe(false);
+});
+
 test('undo runs the newest step first, keeps only the last steps, and drops one that fails', async () => {
   const board = createBoard({ undoLimit: 2 });
   const ran: number[] = [];

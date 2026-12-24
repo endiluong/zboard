@@ -233,6 +233,17 @@ check(await until(async () => (await home()).length === had + 1), 'undo brings t
 await page.keyboard.press('Control+z');
 check(await until(async () => (await home()).length === had, 3000), 'and undo again takes away the making of it');
 
+// ---------- an empty new note leaves no undo step ----------
+await make('Note', 700, 500);
+await page.keyboard.type('Keep me');
+await away();
+await until(async () => (await home()).length === had + 1);
+await make('Note', 950, 500);
+await page.keyboard.press('Escape');
+await sleep(500);
+await page.keyboard.press('Control+z');
+check(await until(async () => !(await home()).some((c) => /Keep me/.test(c.data.html)), 3000), 'undo passes over a new note that was left empty');
+
 // ---------- a save that fails when its board is no longer on the screen ----------
 const crumbs = () => page.locator('.topbar').innerText();
 hold = (m, p) => (patches(m, p) ? { before: 1500, fail: true } : m === 'GET' && p === '/api/boards/root' ? { after: 1500 } : {});
@@ -251,6 +262,9 @@ await page.fill('.crumb-input', 'Painted minis');
 await page.keyboard.press('Enter');
 await page.goto(`${BASE}/#/b/root`);
 await boxes.first().waitFor();
+await sleep(400);
+const onCard = await page.locator('.card-board .board-title').allInnerTexts();
+check(onCard.includes('Painted minis'), 'its card on the board above has the new name at once', onCard.join());
 await page.evaluate((b) => (location.hash = `#/b/${b}`), minis);
 await sleep(1000);
 const name = () => page.locator('.crumb.current').innerText();

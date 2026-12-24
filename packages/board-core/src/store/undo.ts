@@ -1,10 +1,12 @@
-export type UndoStep = () => void | Promise<void>;
+/** Puts something back, now or in a promise. The answer `false`: there was nothing left to put back. Any other is ignored. */
+export type UndoStep = () => unknown;
 
 export interface Undo {
   /** A step is a function that puts things back. The app decides what is one step. */
   push(step: UndoStep): void;
   /**
-   * Runs the newest step and answers true, or false when there is none. A step that fails rejects, and is
+   * Runs the newest step and answers true, or false when there is none. A step that answers false doesn't count: the
+   * one before it runs then. A step that fails rejects, and is
    * gone: the app reloads the board then, so running it again later would undo from the wrong state.
    */
   undo(): Promise<boolean>;
@@ -21,10 +23,8 @@ export function createUndo(limit: number): Undo {
       if (steps.length > limit) steps.shift();
     },
     async undo() {
-      const step = steps.pop();
-      if (!step) return false;
-      await step();
-      return true;
+      for (let step = steps.pop(); step; step = steps.pop()) if ((await step()) !== false) return true;
+      return false;
     },
     size: () => steps.length,
     clear: () => void (steps.length = 0),

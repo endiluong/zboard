@@ -19,7 +19,8 @@ export function createSync() {
       if (s.made?.has(id)) item = s.made.get(id);
       if (item) for (const p of s.patches || []) if (p.id === id) item = patched(item, p);
     }
-    return item;
+    const inside = item?.child?.id && on(item.child, item.child.id, list); // the board that a card opens can get a new name too
+    return inside && inside !== item.child ? { ...item, child: inside } : item;
   }
   const open = () => saves.filter((s) => !s.ended);
   // Also one that has ended before an earlier save of the same items, which flush can bring about: that one is still

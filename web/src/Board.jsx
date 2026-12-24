@@ -171,6 +171,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const cameraInput = useRef(null);
   const rects = useRef(new Map());
   const fresh = useRef(new Set());
+  const dropped = useRef(new Set()); // new cards that were left empty: undo has nothing to do for them
   const space = useRef(false);
   const pointer = useRef(null);
   const toastTimer = useRef(null);
@@ -477,7 +478,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           return answer;
         });
         applyCards(made);
-        if (record && isMaster()) pushUndo(() => deleteCards(ids, { record: false })); // not made's: one that is being deleted is not in there
+        if (record && isMaster()) pushUndo(() => !ids.every((id) => dropped.current.has(id)) && deleteCards(ids, { record: false }));
         return made;
       } catch (e) {
         setCards((p) => {
@@ -972,6 +973,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     setClip(null);
   }, []);
 
+  const dropFresh = (id) => {
+    fresh.current.delete(id);
+    dropped.current.add(id);
+    deleteCards([id], { record: false });
+  };
   const actions = useMemo(
     () => ({
       saveData: (id, data) => patchCards([{ id, data }]),
@@ -981,20 +987,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         const c = S.current.cards[id];
         if (!c) return;
         const empty = !htmlText(html).trim();
-        if (empty && fresh.current.has(id)) {
-          fresh.current.delete(id);
-          deleteCards([id], { record: false });
-          return;
-        }
+        if (empty && fresh.current.has(id)) return dropFresh(id);
         fresh.current.delete(id);
         if (html !== (c.data.html || '')) patchCards([{ id, data: { html } }]);
       },
-      dropIfFresh: (id) => {
-        if (fresh.current.has(id)) {
-          fresh.current.delete(id);
-          deleteCards([id], { record: false });
-        }
-      },
+      dropIfFresh: (id) => fresh.current.has(id) && dropFresh(id),
       setLink,
       renameBoard: async (cardId, title) => {
         setCards((p) => (p[cardId] ? { ...p, [cardId]: patched(p[cardId], { child: { title } }) } : p));

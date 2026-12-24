@@ -155,6 +155,7 @@ const card = (id, more) => ({ id, board_id: 'b', x: 0, data: {}, ...more });
     return [d.board, ...d.breadcrumbs].map((b) => b.title).join();
   };
   check('a load keeps the name that the board is getting', await names(), 'New,Home,New');
+  check('so does the card that opens it', sync.shown(card('k', { child: { id: 'b', title: 'Old', count: 2 } })).child.title, 'New');
   sent[0].resolve({});
   await name;
   check('and then the server has the word', await names(), 'Old,Home,Old');
