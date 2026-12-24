@@ -41,8 +41,13 @@ Going against one of these is a warning.
 
 The reviewer doesn't report these unless a change makes one worse.
 
-- Assistants and visitors can read every board.
 - Someone who can read the server's data folder or change its `.env` has full access.
-- Sessions last 400 days, until the password changes.
 - The Clipper can run on every website, because it shows a Save button on pictures anywhere.
 - Deleted text stays in the history for 90 days and in older backups.
+
+### Accepted for now: tech debt for the auth overhaul
+
+These are to be reworked, not permanent choices. Until then they are accepted like the ones above.
+
+- Assistants and visitors can read every board.
+- Sessions last 400 days, until the password changes.
