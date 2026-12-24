@@ -4,7 +4,7 @@ import { canAdd, owns } from './role.js';
 import { Icon } from './icons.jsx';
 import { CoverTile } from './Cover.jsx';
 import { strokePath } from './ink.js';
-import { LabelChips, fitLabels } from './Labels.jsx';
+import { LabelChips, fitLabels, labelRows } from './Labels.jsx';
 import { rotatedImgStyle } from './ImageEditor.jsx';
 import { inkFor } from './Cover.jsx';
 import { colorName } from './colorNames.js';
@@ -385,6 +385,12 @@ function CardText({ file, at }) {
   );
 }
 
+// PDF cards whose labels are showing. They start hidden, as they cover the page, and hide again when you
+// leave the board (Board.jsx). Kept here, not in the card: one scrolled off the screen is unmounted.
+// By board too: one moved to another board, and opened there, starts hidden.
+const labelsShown = new Set(); // `<board id> <card id>`
+export const hidePdfLabels = () => labelsShown.clear();
+
 // A PDF, Markdown or text file open inside its card (one at a time, like a video: Board.jsx `clip`).
 // It takes the place of the card's picture, the same size, so the card doesn't jump. Drag the card by its
 // name strip; ✕ or Escape closes it.
@@ -402,7 +408,7 @@ function CardReader({ file, pdf, box, scale, page, at }) {
   );
 }
 
-function FileBody({ card, editing, selected, inColumn, file, actions, lowRes, labelFit, playing, settledS }) {
+function FileBody({ card, editing, selected, inColumn, colW, file, actions, lowRes, labelFit, playing, settledS }) {
   const d = card.data;
   const fileId = d.fileId;
   const pdf = isPdf(file);
@@ -433,11 +439,43 @@ function FileBody({ card, editing, selected, inColumn, file, actions, lowRes, la
     .filter(Boolean)
     .join(' · ');
   const pageBox = pdf && file.width ? { aspectRatio: `${file.width} / ${Math.min(file.height, file.width * MAX_TALL.pdf)}` } : null;
-  const readHere = canRead && (
-    <button className="file-read" onClick={() => actions.readInCard(card.id)} aria-label="Read here" data-tip="Read here, in the card">
+  // The labels sit on the file's picture or tile, which keeps its size: as many rows as fit above "Read
+  // here" and under the text or the big extension, then "+N". A video's picture keeps the usual two rows.
+  const cardW = inColumn ? colW - 22 : card.w || DEFAULT_W.file; // 22: the column's border and padding (styles.css, .col-body)
+  const picture = pdf && file.width ? Math.min(file.height / file.width, MAX_TALL.pdf) : 0;
+  const tileH = (cardW - 2) * (picture || (text ? 5 / 4 : pdf ? 4 / 3 : 3 / 4));
+  const labelRoom = tileH - (canRead || pdf ? 44 : 10) - (picture ? 6 : text ? 56 : 40);
+  const most = Math.min(labelRows(labelRoom), inColumn ? Infinity : 2);
+  // A PDF's labels show only when asked for, with the button at its bottom left. "Read here" is only its
+  // icon on a card too narrow for both. On a page too short for a row of labels above the buttons (a slide
+  // or a banner on a narrow card), the labels take the place of "Read here" while they show.
+  const pdfLabels = pdf && d.labels?.length > 0;
+  const labelsKey = `${card.board_id} ${card.id}`;
+  const [showLabels, setShowLabels] = useState(() => labelsShown.has(labelsKey));
+  const toggleLabels = () => {
+    if (showLabels) labelsShown.delete(labelsKey);
+    else labelsShown.add(labelsKey);
+    setShowLabels(!showLabels);
+  };
+  const beside = pdfLabels && !!picture && tileH < 68;
+  const pad = beside ? 70 : LABEL_PAD;
+  const fileFit = useMemo(() => fitLabels(d.labels, cardW, cardW, pad, most), [d.labels, cardW, pad, most]);
+  const iconOnly = pdfLabels && (beside || cardW < 190);
+  const readHere = canRead && !(beside && showLabels) && (
+    <button className={'file-read' + (iconOnly ? ' icon-only' : '')} title={iconOnly ? 'Read here' : undefined} onClick={() => actions.readInCard(card.id)} aria-label="Read here" data-tip="Read here, in the card">
       <Icon name="book" size={15} />
       <span>Read here</span>
     </button>
+  );
+  const labelsWord = `${showLabels ? 'Hide' : 'Show'} ${d.labels?.length === 1 ? 'the label' : `the ${d.labels?.length} labels`}`;
+  const pdfLabelChips = pdfLabels && (
+    <>
+      <button className={'file-labels-btn' + (showLabels ? ' on' : '')} onClick={toggleLabels} aria-expanded={showLabels} aria-label={labelsWord} title={labelsWord}>
+        <Icon name="tag" size={14} />
+        <span>{d.labels.length}</span>
+      </button>
+      {showLabels && <LabelChips labels={d.labels} fit={fileFit} counted={beside} />}
+    </>
   );
   return (
     <>
@@ -453,7 +491,7 @@ function FileBody({ card, editing, selected, inColumn, file, actions, lowRes, la
           at={textAt}
         />
       ) : (pdf || video) && file.width ? (
-        <div className="img-wrap file-page" style={{ ...(pageBox || { aspectRatio: `${file.width} / ${Math.min(file.height, file.width * MAX_TALL.video)}` }), backgroundColor: file.color || '#ffffff' }}>
+        <div className={'img-wrap file-page' + (beside ? ' labels-beside' : '')} style={{ ...(pageBox || { aspectRatio: `${file.width} / ${Math.min(file.height, file.width * MAX_TALL.video)}` }), backgroundColor: file.color || '#ffffff' }}>
           {/* ?v: a redrawn preview gets a new address, so no cache shows the old one. */}
           <SafeImg src={`/files/${fileId}/${sizeName(lowRes)}?v=${file.width}x${file.height}`} alt={file.name || ''} draggable={false} loading="lazy" decoding="async" />
           {video && (
@@ -465,19 +503,19 @@ function FileBody({ card, editing, selected, inColumn, file, actions, lowRes, la
             </>
           )}
           {readHere}
-          <LabelChips labels={d.labels} fit={labelFit} />
+          {pdf ? pdfLabelChips : <LabelChips labels={d.labels} fit={labelFit} />}
         </div>
       ) : text ? (
         <div className="file-tile file-text-tile">
           <TextPreview file={file} />
           {readHere}
-          <LabelChips labels={d.labels} fit={labelFit} />
+          <LabelChips labels={d.labels} fit={fileFit} />
         </div>
       ) : (
         <div className={'file-tile' + kind}>
           <span className="file-ext">{ext}</span>
           {pdf && readHere}
-          <LabelChips labels={d.labels} fit={labelFit} />
+          {pdf ? pdfLabelChips : <LabelChips labels={d.labels} fit={fileFit} />}
         </div>
       )}
       <div className="file-meta">
@@ -687,6 +725,7 @@ function ColumnBody({ card, editing, kids, clip, sel, editingId, files, actions,
             <CardView
               card={k}
               inColumn
+              colW={card.w || DEFAULT_W.column}
               selected={sel.has(k.id)}
               editing={editingId === k.id}
               file={files[cardFileId(k)]}
@@ -836,7 +875,8 @@ export const CardView = memo(function CardView(props) {
 // with it and cover its neighbours), and the space left and right of the chips (styles.css, .card-labels):
 // a plain board's and a drawing's chips run edge to edge, others sit 10-12 px in.
 const LABEL_MAX = { board: 320, image: 0, file: 0 };
-const labelPad = (card) => (card.type === 'drawing' || (card.type === 'board' && card.child?.cover?.kind !== 'image') ? 0 : 24);
+const LABEL_PAD = 24;
+const labelPad = (card) => (card.type === 'drawing' || (card.type === 'board' && card.child?.cover?.kind !== 'image') ? 0 : LABEL_PAD);
 
 // A see-through PNG: drawn without a card frame.
 const isCutout = (card, file) => card.type === 'image' && file?.alpha === 1;
