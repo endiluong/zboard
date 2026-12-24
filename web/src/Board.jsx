@@ -5,7 +5,7 @@ import { BoardProvider, Canvas, FIRST_SIZE, Host, Slot, useBoard, useBoardEvent 
 import { api, openEvents, save, uploadFile, uploadFiles, uploadLimit } from './api.js';
 import { PIECE, cancelUpload, getJobs, onFinished, repickUpload, resumeUploads, retryUpload, startUpload, subscribe } from './uploads.js';
 import { bootDone } from './boot.js';
-import { CardView, SelectionFrame, cardTypes, shownWidth, widthOf, youtubeId } from './Cards.jsx';
+import { CardView, SelectionFrame, cardTypes, hidePdfLabels, shownWidth, widthOf, youtubeId } from './Cards.jsx';
 import ImageViewer from './ImageViewer.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import MoveTo from './MoveTo.jsx';
@@ -275,6 +275,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         }),
     });
   }, [boardId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => hidePdfLabels, [boardId]); // leaving the board hides the labels shown on its PDF cards
 
   const loadBoards = useCallback(() => {
     api('GET', '/api/boards')
