@@ -145,6 +145,20 @@ const card = (id, more) => ({ id, board_id: 'b', x: 0, data: {}, ...more });
   answer({ cards: [card('a')], arrows: [] });
   check('one that began before it does not take it back', await x(loading), 1);
 }
+{
+  const { sent, ask } = server();
+  const sync = createSync();
+  const name = sync.save({ ids: ['b'], patches: [{ id: 'b', title: 'New' }] }, ask('name'));
+  const old = { cards: [], arrows: [], board: { id: 'b', title: 'Old' }, breadcrumbs: [{ id: 'root', title: 'Home' }, { id: 'b', title: 'Old' }] };
+  const names = async () => {
+    const d = await sync.load('b', async () => old);
+    return [d.board, ...d.breadcrumbs].map((b) => b.title).join();
+  };
+  check('a load keeps the name that the board is getting', await names(), 'New,Home,New');
+  sent[0].resolve({});
+  await name;
+  check('and then the server has the word', await names(), 'Old,Home,Old');
+}
 check('a change merges the data and the board inside', patched({ id: 'a', data: { t: 1 }, child: { id: 'i', title: 'x' } }, { x: 2, child: { title: 'y' } }), { id: 'a', data: { t: 1 }, child: { id: 'i', title: 'y' }, x: 2 });
 console.log(`FAILS=${fails}`);
 process.exitCode = fails ? 1 : 0;

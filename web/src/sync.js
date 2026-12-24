@@ -34,7 +34,7 @@ export function createSync() {
     saves = saves.filter((s) => needed.some((is) => is(s)));
   };
 
-  /** A board from the server, { cards, arrows, ... }, with these saves on it. New items are only added to their own board. */
+  /** A board from the server, { cards, arrows, board, breadcrumbs }, with these saves on it. New items are only added to their own board. */
   function over(board, boardId, list) {
     if (!list.length) return board;
     const made = list.flatMap((s) => (s.made ? [...s.made.values()] : [])).filter((i) => i.board_id === boardId);
@@ -42,7 +42,8 @@ export function createSync() {
       const known = new Map([...items, ...mine].map((i) => [i.id, i]));
       return [...known.values()].map((i) => on(i, i.id, list)).filter((i) => i && i.board_id === boardId); // gone, or moved away
     };
-    return { ...board, cards: all(board.cards, made.filter((i) => !('from_card' in i))), arrows: all(board.arrows, made.filter((i) => 'from_card' in i)) };
+    const named = (b) => b && on(b, b.id, list); // a new name from the top bar
+    return { ...board, board: named(board.board), breadcrumbs: board.breadcrumbs?.map(named), cards: all(board.cards, made.filter((i) => !('from_card' in i))), arrows: all(board.arrows, made.filter((i) => 'from_card' in i)) };
   }
 
   return {
@@ -51,7 +52,7 @@ export function createSync() {
      * the same items have ended, whether they worked or not. When the page closes that is earlier (flush): a send() that
      * can't make its request yet answers null then, and is called again in its turn. A request must end some time
      * (save in api.js), or what comes after it never goes.
-     * ids: what it touches. patches: [{ id, ...fields }]. made: new items (Map by id). gone: ids of deleted ones.
+     * ids: what it touches: cards, arrows, or a board by its own id. patches: [{ id, ...fields }]. made: new items (Map by id). gone: ids of deleted ones.
      */
     async save({ ids, patches, made, gone }, send) {
       const mine = { ids: new Set(ids), patches, made, gone: gone && new Set(gone) };
