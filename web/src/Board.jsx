@@ -24,7 +24,7 @@ import ImageEditor from './ImageEditor.jsx';
 import FarSnapshot from './FarSnapshot.jsx';
 import { dropTargetAt, hitAt, useBoardInput } from './boardInput.js';
 import { createCardIndex } from './cardIndex.js';
-import { CULL_AFTER, cullKeyAt } from './culling.js';
+import { CULL_AFTER, cullKeyAt, stepIn } from './culling.js';
 import DrawLayer from './Draw.jsx';
 import { inkBounds, mapStrokes } from './ink.js';
 import SavedPanel, { CLIP_DRAG_TYPE } from './SavedPanel.jsx';
@@ -353,33 +353,30 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const measure = useCallback((only) => {
     const world = worldRef.current;
     if (!world) return;
-    const m = new Map(rects.current);
+    let m = rects.current; // copied at the first change: it holds every card of the board
     const els = only ? [...only].map((x) => (typeof x === 'string' ? cardNode(x) : x)).filter((el) => el?.isConnected) : world.querySelectorAll('[data-card-id]');
-    let changed = false;
+    const change = () => (m === rects.current ? (m = new Map(m)) : m);
     for (const el of els) {
       const id = el.dataset.cardId;
       const old = m.get(id);
       const box = boxIn(world, el);
       cardIndex.measured(id);
       if (old && old.x === box.x && old.y === box.y && old.w === box.w && old.h === box.h) continue;
-      m.set(id, box);
-      changed = true;
+      change().set(id, box);
     }
     if (!only) {
       const drawn = new Set([...els].map((el) => el.dataset.cardId));
       for (const [id, r] of m) {
         const c = S.current.cards[id];
         if (!c) {
-          m.delete(id);
-          changed = true;
+          change().delete(id);
         } else if (!drawn.has(id) && !c.column_id && (r.x !== Math.round(c.x) || r.y !== Math.round(c.y))) {
-          m.set(id, { ...r, x: Math.round(c.x), y: Math.round(c.y) }); // moved while off screen (undo, another tab)
-          changed = true;
+          change().set(id, { ...r, x: Math.round(c.x), y: Math.round(c.y) }); // moved while off screen (undo, another tab)
         }
       }
     }
     // Re-render only when something moved, so measuring can never feed itself.
-    if (!changed) return;
+    if (m === rects.current) return;
     rects.current = m;
     setRectsVersion((v) => v + 1);
   }, []);
@@ -1680,12 +1677,31 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const [tile, i0, j0, i1, j1] = cullKey.split(':').map(Number);
     return { x: i0 * tile, y: j0 * tile, w: (i1 - i0) * tile, h: (j1 - j0) * tile };
   }, [cullKey]);
+  const lastNear = useRef(null);
   const near = useMemo(() => {
     if (!area) return null;
     cardIndex.update(topCards, rects.current, kidsOf, files);
     // Its place from the card, only its size as measured: a card that just moved here must show.
-    return cardIndex.near(area).filter((id) => intersects(cardIndex.placeOf(cards[id]), area));
+    const ids = cardIndex.near(area).filter((id) => intersects(cardIndex.placeOf(cards[id]), area));
+    // The same cards as before: the same list, so nothing is drawn again.
+    const was = lastNear.current;
+    return (lastNear.current = was?.length === ids.length && ids.every((id, i) => id === was[i]) ? was : ids);
   }, [topCards, kidsOf, files, area]);
+  // Of those, the ones drawn now: when only the view moved, the cards that come in take turns (culling.js).
+  const drawnNear = useRef({ near: null, topCards: null });
+  const [turn, setTurn] = useState(0);
+  const nearNow = useMemo(() => {
+    const was = drawnNear.current;
+    const step = near && was.near && was.topCards === topCards;
+    const now = step ? stepIn(near, new Set(was.near), area, (id) => cardIndex.placeOf(cards[id])) : near;
+    drawnNear.current = { near: now, topCards };
+    return now;
+  }, [near, topCards, turn]);
+  useEffect(() => {
+    if (nearNow === near) return;
+    const next = requestAnimationFrame(() => setTurn((n) => n + 1));
+    return () => cancelAnimationFrame(next);
+  }, [nearNow, near]);
   // An arrow is drawn between two measured cards. For one that comes near the screen, a card at its end that was
   // never drawn is drawn wherever it is, until it is measured. Both ends can be off the screen.
   const arrowEnds = useMemo(() => {
@@ -1700,12 +1716,12 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     return [...ends].join();
   }, [near, area, arrows, cards, rectsVersion]);
   const shown = useMemo(() => {
-    if (!near) return topCards;
+    if (!nearNow) return topCards;
     // Drawn wherever they are. A playing video goes on off screen.
     const always = [...sel, editing, ...dragIds, clipCard, clipColumn].filter((id) => cards[id] && !(cards[id].column_id && cards[cards[id].column_id]));
     const ends = arrowEnds.split(',').filter((id) => cards[id]);
-    return [...new Set([...near, ...ends, ...always])].map((id) => cards[id]).sort(bornOrder); // as topCards
-  }, [topCards, near, arrowEnds, sel, editing, dragIds, clipCard, clipColumn]);
+    return [...new Set([...nearNow, ...ends, ...always])].map((id) => cards[id]).sort(bornOrder); // as topCards
+  }, [topCards, nearNow, arrowEnds, sel, editing, dragIds, clipCard, clipColumn]);
 
   // Far out, images load the 256 px mini instead of the 800 px thumbnail.
   // Swapping every image between thumbnail and mini mid-zoom reloads hundreds at once (measured:

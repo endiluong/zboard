@@ -58,6 +58,26 @@ for (const s of [0.45, 0.22]) {
   check(moved.missing === 0 && moved.drawn < moved.near * 3, 'also right after moving', JSON.stringify(moved));
 }
 
+// A fast pan: the cards come in a few at a time, never a whole strip in one frame, and all are there right after.
+await at(-300, -200, 0.22);
+const most = await page.evaluate(async () => {
+  const had = new Set([...document.querySelectorAll('.world > .card')].map((el) => el.dataset.cardId));
+  let max = 0;
+  let came = 0;
+  for (let i = 0; i < 30; i++) {
+    document.querySelector('.canvas').dispatchEvent(new WheelEvent('wheel', { deltaX: 60, deltaY: 40, bubbles: true, cancelable: true }));
+    await new Promise(requestAnimationFrame);
+    const fresh = [...document.querySelectorAll('.world > .card')].filter((el) => !had.has(el.dataset.cardId));
+    max = Math.max(max, fresh.length);
+    came += fresh.length;
+    for (const el of fresh) had.add(el.dataset.cardId);
+  }
+  return { max, came };
+});
+await sleep(400);
+const fast = await look();
+check(most.max <= 50 && most.came > 200 && fast.missing === 0, 'a fast pan brings cards in a few at a time, and all are there right after', JSON.stringify({ ...most, ...fast }));
+
 await at(-300, -200, 0.17);
 await page.waitForSelector('.world.snap', { state: 'attached' });
 const inPicture = await page.locator('.world > .card[data-painted]').count();
@@ -81,6 +101,15 @@ for (const [id, what] of [[made[62].id, 'a card'], [kid2.id, 'a card in a column
   check(chosen.join() === id, `${what} in the picture can be clicked`, chosen.join());
 }
 await page.keyboard.press('Escape');
+
+// Notes are cleaned before they are shown, whether or not they look plain.
+const dirty = ['<b>bold</b> &lt;i&gt;', '<b onclick="window.hit=1">b</b>', '<img src=x onerror="window.hit=1">x', '<a href="javascript:window.hit=1">a</a>', '<script>window.hit=1</script>s', '<SVG onload="window.hit=1">v', '<b/onclick=window.hit=1>w', '<!--<b>-->c'];
+const unclean = (await api('POST', '/api/boards/root/cards', { cards: dirty.map((html, i) => ({ type: 'note', x: 300 * i, y: -3000, w: 240, data: { html } })) })).cards;
+await at(0, 3100 * 0.45, 0.45);
+const bodies = await page.evaluate((ids) => ids.map((id) => document.querySelector(`[data-card-id="${id}"] .note-body`)?.innerHTML), unclean.map((c) => c.id));
+const hit = await page.evaluate(() => window.hit);
+check(bodies[0] === '<b>bold</b> &lt;i&gt;' && !hit && bodies.every((b) => b != null && !/onclick|onerror|onload|javascript|<script|<svg|<img|<!--/i.test(b)), 'what is in a note is cleaned before it is shown', JSON.stringify(bodies));
+await api('POST', '/api/cards/delete', { ids: unclean.map((c) => c.id) });
 
 // A card that grows in a column moves the one below it: its place is measured again (its frame, arrows).
 await api('POST', '/api/boards/root/arrows', { from_card: kid2.id, to_card: made[0].id });

@@ -15,6 +15,13 @@ export function remember(id, data) {
   while (boards.size > MAX) boards.delete(boards.keys().next().value);
 }
 
+/** A board has a new name: its card on the boards kept here gets it too, so going back never flashes the old one. */
+export function renamed(id, title) {
+  for (const hit of boards.values()) {
+    if (hit.data) hit.data = { ...hit.data, cards: hit.data.cards.map((c) => (c.child?.id === id ? { ...c, child: { ...c.child, title } } : c)) };
+  }
+}
+
 export const cachedBoard = (id) => boards.get(id)?.data || null;
 
 // Fresh contents; shares a prefetch that is still on its way.

@@ -37,6 +37,7 @@ Preconditions: app started with `zv-app.sh`, logged in, `.canvas` visible.
 - `cd e2e && PW=$PWD/node_modules/playwright-core ZB_URL=$URL SHOT_DIR=$RUN_DIR/canvas node --require $H/zv-pw-wsl.cjs step2.mjs`
 - same, with `step17.mjs` (arrange) and `step44-pack-tight.mjs` (pack tight); the packing alone: `npm test -- pack` at the root
 - same, with `step56-saves.mjs` (saving over a slow connection: nothing typed is taken back or lost); the rules alone: `node web/test/sync.mjs`
+- which cards a big board draws, the rules alone: `node web/test/culling.mjs`; in the page: `step53-far-out.mjs`
 - same, with `step55-card-types.mjs`: width, colour strip, copied text and double click of every kind of card, and a kind nobody knows
 - same, with `step51-resize.mjs`: the card, its frame and its arrows follow while a handle is held; one save on release, undo, cancel, columns, cards widened by labels
 - same, with `step46-move-to-board.mjs` (Move to board: window, landing, undo, roles, phone)

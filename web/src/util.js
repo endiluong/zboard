@@ -26,11 +26,12 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   }
 });
 
-export const sanitize = (html) =>
-  DOMPurify.sanitize(html || '', {
-    ALLOWED_TAGS: ['b', 'strong', 'i', 'em', 'u', 's', 'strike', 'del', 'h1', 'h2', 'h3', 'p', 'div', 'br', 'ul', 'ol', 'li', 'a', 'span', 'blockquote', 'code', 'pre'],
-    ALLOWED_ATTR: ['href', 'target', 'rel'],
-  });
+const ALLOWED_TAGS = ['b', 'strong', 'i', 'em', 'u', 's', 'strike', 'del', 'h1', 'h2', 'h3', 'p', 'div', 'br', 'ul', 'ol', 'li', 'a', 'span', 'blockquote', 'code', 'pre'];
+// Only text and allowed tags with nothing in them, as most notes are: there is nothing to take out. The full
+// cleaning makes a whole document each time, and moving over a big board shows hundreds of notes a second.
+const NOT_PLAIN = new RegExp(`<(?!/?(?:${ALLOWED_TAGS.join('|')})>)`);
+
+export const sanitize = (html) => (NOT_PLAIN.test(html || '') ? DOMPurify.sanitize(html, { ALLOWED_TAGS, ALLOWED_ATTR: ['href', 'target', 'rel'] }) : html || '');
 
 export function htmlText(html) {
   const d = document.createElement('div');

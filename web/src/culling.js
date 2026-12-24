@@ -5,13 +5,15 @@
 export const CULL_AFTER = 150;
 // Close up few cards fit on the screen, so the window reaches a whole tile past it: pictures are loaded
 // before they come in. Far out every card near the screen costs time on every frame (the browser draws them all when the
-// board moves) and hundreds fit in such a tile, so the tiles and the edge are smaller there.
+// board moves) and hundreds fit in such a tile, so the tiles and the edge are smaller there. A board with only a few
+// hundred cards is cheap to draw whole: making cards as they come in would cost more.
 const NEAR = { tile: 600 };
 const FAR = { tile: 128, edge: 96 };
 const FAR_BELOW = 0.5;
+const FAR_AFTER = 600;
 export function cullKeyAt(view, size, count) {
   if (count <= CULL_AFTER) return 'all';
-  const { tile: px, edge } = view.s < FAR_BELOW ? FAR : NEAR;
+  const { tile: px, edge } = view.s < FAR_BELOW && count > FAR_AFTER ? FAR : NEAR;
   // Tiles are sized for the zoom rounded down to a power of two, so zooming only changes the set
   // of rendered cards when an edge crosses a tile or the zoom passes a doubling, not every step.
   const step = 2 ** Math.floor(Math.log2(view.s));
@@ -22,4 +24,27 @@ export function cullKeyAt(view, size, count) {
   const i1 = Math.ceil(((size.w - view.x) / view.s + pad) / tile);
   const j1 = Math.ceil(((size.h - view.y) / view.s + pad) / tile);
   return `${tile.toFixed(4)}:${i0}:${j0}:${i1}:${j1}`;
+}
+
+// A pan brings in a whole strip of cards at a tile edge, far out a hundred or so. Made all in one frame, that frame
+// is late. So they come in over a few frames, the nearest to the middle of the window first. In a very fast pan the
+// last ones show up to a quarter of a second late: the board moving smoothly matters more there.
+const FEWEST = 8;
+const MOST = 24;
+// near: the ids of the cards in the window; had: a set of the ids drawn before; placeOf(id): the box of a card.
+// Answers the ids to draw now: `near` itself when that is all of them.
+export function stepIn(near, had, area, placeOf) {
+  const fresh = near.filter((id) => !had.has(id));
+  // None drawn yet: another part of the board, so there is no movement to keep smooth.
+  if (fresh.length <= FEWEST || fresh.length === near.length) return near;
+  const cx = area.x + area.w / 2;
+  const cy = area.y + area.h / 2;
+  const far = new Map();
+  for (const id of fresh) {
+    const { x, y, w, h } = placeOf(id);
+    far.set(id, Math.max(Math.abs(x + w / 2 - cx) / area.w, Math.abs(y + h / 2 - cy) / area.h));
+  }
+  fresh.sort((a, b) => far.get(a) - far.get(b));
+  const later = new Set(fresh.slice(Math.min(MOST, Math.max(FEWEST, Math.ceil(fresh.length / 4)))));
+  return near.filter((id) => !later.has(id));
 }

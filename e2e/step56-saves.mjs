@@ -311,6 +311,22 @@ await page.goto(`${BASE}/#/b/root`);
 await boxes.first().waitFor();
 await sleep(400);
 
+// Going back shows the kept copy of the board above first: it has the new name too.
+await open(minis, 'Painted minis');
+await sleep(500);
+await page.locator('.crumb.current').dblclick();
+await page.fill('.crumb-input', 'Shelf');
+await page.keyboard.press('Enter');
+await until(async () => (await home()).some((c) => c.child?.title === 'Shelf'));
+await sleep(200);
+hold = (m, p) => m === 'GET' && p === '/api/boards/root' && { after: 2000 };
+await open('root');
+await boxes.first().waitFor();
+const kept = await page.locator('.card-board .board-title').allInnerTexts();
+check(kept.includes('Shelf') && !kept.includes('Painted minis'), 'a board renamed and left: its card never shows the old name', kept.join());
+await sleep(2200);
+hold = () => ({});
+
 // ---------- the page is reloaded with a save still waiting for its turn ----------
 // Slowed down by the browser itself: a request held back above would end with the page.
 await page.unrouteAll({ behavior: 'wait' });
@@ -327,7 +343,7 @@ await boxes.first().waitFor();
 await boxes.nth(0).click(); // 00
 await sleep(150);
 await boxes.nth(1).click(); // 01
-await open(minis, 'Painted minis');
+await open(minis, 'Shelf');
 await page.reload();
 check(await until(async () => (await cardOf(todo.id)).data.items.map((i) => +i.done).join('') === '01'), 'also when another board was opened in between');
 
