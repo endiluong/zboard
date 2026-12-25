@@ -43,7 +43,7 @@ if (APP_PASSWORD_HASH && !isHash(APP_PASSWORD_HASH)) {
   console.error('APP_PASSWORD_HASH is not a hash ZBoard made. Make one with: node server/scripts/hash-password.js');
   process.exit(1);
 }
-if (!APP_PASSWORD_HASH) console.log('APP_PASSWORD is in .env as plain text. Safer: APP_PASSWORD_HASH (see "Passwords and roles" in the README).');
+if (!APP_PASSWORD_HASH) console.log('APP_PASSWORD is in .env as plain text. Safer: APP_PASSWORD_HASH (see "Passwords and roles" in docs/guide.md).');
 
 const DIRS = Object.fromEntries(['files', 'thumbs', 'minis', 'tmp'].map((d) => [d, path.join(DATA_DIR, d)]));
 for (const dir of Object.values(DIRS)) fs.mkdirSync(dir, { recursive: true });

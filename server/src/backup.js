@@ -143,7 +143,7 @@ export function createDrive({ getStore, dataDir, clientId, clientSecret, passphr
   }
 
   async function connect() {
-    if (!configured) throw new HttpError(400, 'Google Drive is not set up: add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to .env (see README).');
+    if (!configured) throw new HttpError(400, 'Google Drive is not set up: add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to .env (see docs/guide.md).');
     const r = await form(`${oauthBase}/device/code`, { client_id: clientId, scope: SCOPE });
     if (!r.ok) throw new HttpError(502, `Google refused the sign-in request: ${r.data.error_description || r.data.error || r.status}`);
     const mine = {

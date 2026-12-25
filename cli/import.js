@@ -1,7 +1,7 @@
 // zboard import <folder>: the folder becomes a board on the current board, each folder inside it a board
 // inside that, and so on. Pictures become image cards; PDFs, videos and other files become file cards;
 // .txt and .md files become notes. A post.json in a folder adds a note with its title, date and description
-// and link cards for its url and links (README, "Importing a folder tree").
+// and link cards for its url and links (docs/guide.md, "Importing a folder tree").
 //
 // Running it again adds only what's missing. A board made by an import remembers the folder it came from
 // (importKey on its card), so two folders with the same title (two posts called "WIP") stay two boards.
