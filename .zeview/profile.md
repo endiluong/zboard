@@ -65,7 +65,7 @@ Chosen in setup phase 3.
 
 - Chosen proposal: A, least friction (2026-12-10)
 - When verify runs: once, when the writer thinks the change is done, before the PR opens. Depth follows the diff: `web/` → web-build + touched features' e2e + live drive; `server/` → server-api + API drive; `cli/` → step8; `extension/` → not covered yet; docs only → no verify.
-- When fresh review runs: once per PR, after the PR opens; it re-runs the same scoped verify. A real finding → writer fixes, verifies, review runs again. On CI: on every push to a PR labelled `zeview`, or by hand from the Actions tab (`.github/workflows/zeview.yml`).
+- When fresh review runs: once per PR, after the PR opens; it re-runs the same scoped verify. A real finding → writer fixes, verifies, review runs again. On CI: on every push to a PR labelled `zeview`, or by hand from the Actions tab (`.github/workflows/zeview.yml`). The job is red unless the latest commit has a posted review with no criticals.
 - Review models: inherit
 - PR flow: one PR per change; Z gets a UI preview (screenshots) before a PR opens; Z merges.
 - Other tools in the loop: GitHub Actions (Pages demo; Zeview review on labelled PRs; `zeview-smoke.yml` checks the runner setup)
