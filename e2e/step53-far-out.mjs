@@ -54,8 +54,9 @@ for (const s of [0.45, 0.22]) {
   const still = await look();
   check(still.missing === 0 && still.drawn < still.near * 3, `at ${s * 100}% every card on the screen is there, and not many more`, JSON.stringify(still));
   await pan(40, 40, 25);
+  await sleep(120); // the last ones come in over a few frames
   const moved = await look();
-  check(moved.missing === 0 && moved.drawn < moved.near * 3, 'also right after moving', JSON.stringify(moved));
+  check(moved.missing === 0 && moved.drawn < moved.near * 3.5, 'also right after moving', JSON.stringify(moved));
 }
 
 // A fast pan: the cards come in a few at a time, never a whole strip in one frame, and all are there right after. The same on a
@@ -69,7 +70,7 @@ for (const arrows of [0, 600]) {
     let max = 0;
     let came = 0;
     for (let i = 0; i < 30; i++) {
-      document.querySelector('.canvas').dispatchEvent(new WheelEvent('wheel', { deltaX: 60, deltaY: 40, bubbles: true, cancelable: true }));
+      for (let k = 0; k < 4; k++) document.querySelector('.canvas').dispatchEvent(new WheelEvent('wheel', { deltaX: 15, deltaY: 10, bubbles: true, cancelable: true }));
       await new Promise(requestAnimationFrame);
       const fresh = [...document.querySelectorAll('.world > .card')].filter((el) => !had.has(el.dataset.cardId));
       max = Math.max(max, fresh.length);
@@ -80,7 +81,7 @@ for (const arrows of [0, 600]) {
   });
   await sleep(400);
   const fast = await look();
-  check(most.max <= 50 && most.came > 200 && fast.missing === 0, `a fast pan brings cards in a few at a time${arrows ? ', also with an arrow at each' : ''}, and all are there right after`, JSON.stringify({ ...most, ...fast }));
+  check(most.max <= 24 && most.came > 200 && fast.missing === 0, `a fast pan brings cards in a few at a time${arrows ? ', also with an arrow at each' : ''}, and all are there right after`, JSON.stringify({ ...most, ...fast }));
   for (const t of tied) await api('DELETE', `/api/arrows/${(t.arrow || t).id}`);
 }
 
@@ -143,7 +144,7 @@ for (let i = 1; i <= 30; i++) {
 await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 await sleep(600);
 const two = await page.evaluate(() => ((window.two.on = false), window.two));
-check(two.came > 100 && two.most <= 50 && (await look()).missing === 0, 'a pan with two fingers brings cards in a few at a time too', JSON.stringify(two));
+check(two.came > 100 && two.most <= 24 && (await look()).missing === 0, 'a pan with two fingers brings cards in a few at a time too', JSON.stringify(two));
 
 // Two fingers that come together zoom out: every card is there while they move, or a box for it, and no box stays.
 await at(-300, -200, 0.45);

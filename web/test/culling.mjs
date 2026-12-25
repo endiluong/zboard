@@ -26,6 +26,7 @@ const had = (n) => new Set(near.slice(0, n));
 check('nothing drawn yet: all at once', stepIn(near, new Set([999]), area, placeOf) === near);
 check('a few new ones: all at once', stepIn(near, had(395), area, placeOf) === near);
 check('none new: the same list', stepIn(near, had(400), area, placeOf) === near);
+check('between two turns nothing comes in, unless it is a few', stepIn(near, had(300), area, placeOf, 8).length === 300 && stepIn(near, had(395), area, placeOf, 8) === near && stepIn(near, had(395), area, placeOf, 0).length === 395);
 const first = stepIn(near, had(300), area, placeOf);
 check('a strip of 100 comes in over more frames, and the old ones stay', first.length === 324 && near.slice(0, 300).every((id) => first.includes(id)), first.length);
 check('the ones furthest from the middle come last', !first.some((id) => id >= 340), Math.max(...first));

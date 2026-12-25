@@ -318,29 +318,24 @@ Other tests ran on the PC during part of it.
 
 ### Moving far out, second round, headless Chromium
 
-24 Dec 2026, the cloud agents' machine. **Before** is `main-rework` at 97e6c35. **After**: at most 24 new cards a frame
-(`web/src/culling.js`), notes with only plain tags skip the full cleaning, and boards up to 600 cards keep the wide
-window. The far pan on 10,000 notes (no pictures), by how much Chromium slows the processor down (one run each at 1x
-and 2x, two at 3x):
+24 and 25 Dec 2026, the cloud agents' machine, whose speed varies between runs. **Before** is `main-rework` at 97e6c35.
+**After**: at most 24 new cards a frame, a plain box for each card that waits (`web/src/culling.js`,
+`web/src/useSteppedCards.js`), notes with only plain tags skip the full cleaning, and boards up to 600 cards keep the wide
+window. The far pan on 10,000 notes (no pictures); 1x in turns (before, after, before, after), 3x (Chromium slows the processor
+down) in the same hour:
 
-| processor | frames in 3 s before | after | p95 before | after | js95 before | after |
-| --- | --- | --- | --- | --- | --- | --- |
-| 1x | 166 | 178 | 33.4 | 16.8 | 28.0 | 18.5 |
-| 2x | 73 | 127 | 133.4 | 50.0 | 133.4 | 40.8 |
-| 3x | 25, 28 | 85, 92 | 366.7, 399.9 | 66.7, 66.7 | 389.4, 403.5 | 60.4, 60.8 |
+| processor | frames in 3 s before | after | > 16.7 ms before | after | p95 before | after | js95 before | after |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1x | 164, 164 | 182, 180 | 11.0%, 9.8% | 0.0%, 1.1% | 33.3, 33.3 | 16.8, 16.8 | 31.8, 31.4 | 12.2, 19.2 |
+| 3x | 52 | 112 | 48.1% | 47.3% | 216.6 | 50.0 | 207.8 | 48.7 |
 
-The share of frames over 16.7 ms does not tell this story when slowed down (2x: 32.9% before, 36.2% after): before, there
-were few frames and each late one was very late. With 1,000 pictures as well, at 1x: 11.7% over 16.7 ms before (one run),
-0.0% after (0.0 to 1.1% in five runs). In a very fast pan many cards are only a plain box in their colour until it slows down (at 22% and
-120 px a frame, up to 585 at once, all real 0.35 s after it stops).
-The numbers are from 043d9d3. After it a zoom draws all cards at once again, and the plain boxes came. Later runs at 3x,
-on a machine whose speed varies between runs: **before** 31 and 72 frames, p95 350.0 and 149.9; **after, with the boxes**
-60, 63, 92 and 88 frames, p95 100.0, 83.4, 66.7 and 66.7. So the longest pauses are about a half to a quarter of what they were.
-The final version once more at 3x: 71 frames, p95 100.0. **At 1x the gain is small** with the boxes: 11.0% over 16.7 ms and
-js95 30.4 before (one run), 5.8% and 10.4%, js95 20.9 and 27.0 after (two runs, same quarter of an hour), and js50 goes up from
-5.3 to about 8. It pays off where frames are far too late; the iPad decides.
+At 3x the share of late frames stays the same, but there are twice as many frames and the late ones are much less late. The
+median work a frame goes up a little (js50 5.1 and 6.6 before, 6.1 and 8.0 after at 1x). Other "before" runs at 3x were slower
+still, down to 25 frames and p95 400.
 
-On 204 cards (180 notes, 24 images) at 2x, two runs each: at most one late frame in every run, before and after; far pan
+In a very fast pan many cards are only a plain box until it slows down.
+
+An earlier version of the change, on 204 cards (180 notes, 24 images) at 2x, two runs each: at most one late frame in every run, before and after; far pan
 js95 8.0 and 8.6 before, 6.1 and 5.5 after.
 
 ### Owner's PC

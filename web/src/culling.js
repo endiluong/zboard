@@ -31,14 +31,15 @@ export function cullKeyAt(view, size, count, all = count) {
 // is late. So they come in over a few frames, the nearest to the middle of the window first. In a very fast pan
 // more come in than that, and many are only a plain box in their colour (Board.jsx, waiting) until it slows down: the
 // board moving smoothly matters more there. Only for a pan: see useSteppedCards.js.
-const FEWEST = 8;
+export const FEWEST = 8;
 const MOST = 24;
 // near: the ids of the cards in the window; had: a set of the ids drawn before; placeOf(id): the box of a card.
-// Answers the ids to draw now: `near` itself when that is all of them.
-export function stepIn(near, had, area, placeOf) {
+// may: how many new ones may come in now, at most MOST. Answers the ids to draw now: `near` itself when that is all.
+export function stepIn(near, had, area, placeOf, may = MOST) {
   const fresh = near.filter((id) => !had.has(id));
   // None drawn yet: another part of the board, so there is no movement to keep smooth.
-  if (fresh.length <= FEWEST || fresh.length === near.length) return near;
+  if (fresh.length <= Math.min(may, FEWEST) || fresh.length === near.length) return near;
+  if (may < MOST) return near.filter((id) => had.has(id));
   const cx = area.x + area.w / 2;
   const cy = area.y + area.h / 2;
   const far = new Map();
@@ -47,6 +48,6 @@ export function stepIn(near, had, area, placeOf) {
     far.set(id, Math.max(Math.abs(x + w / 2 - cx) / area.w, Math.abs(y + h / 2 - cy) / area.h));
   }
   fresh.sort((a, b) => far.get(a) - far.get(b));
-  const later = new Set(fresh.slice(Math.min(MOST, Math.max(FEWEST, Math.ceil(fresh.length / 4)))));
+  const later = new Set(fresh.slice(Math.min(MOST, Math.max(FEWEST, Math.ceil(fresh.length / 2)))));
   return near.filter((id) => !later.has(id));
 }
