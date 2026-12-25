@@ -44,6 +44,9 @@ function serviceWorker() {
 
 export default defineConfig({
   plugins: [react(), serviceWorker(), pdfAssets()],
+  // The online demo build (demo/build.mjs) sets this to true. Here it is false, so the demo-only code is
+  // dropped from the normal app bundle. (Rollup still writes the bench chunk as a file nothing loads.)
+  define: { __ZB_DEMO__: 'false' },
   server: {
     port: 5173,
     host: true,

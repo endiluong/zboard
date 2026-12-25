@@ -585,11 +585,16 @@ Logs: `journalctl -u zboard-deploy`. Undo with `scripts/docker-server/setup.sh -
 
 ```bash
 cd server && npm install && APP_PASSWORD=dev npm start      # API on :3000
-cd web && npm install && npm run dev                          # Vite on :5173, proxies /api and /files
+npm install && npm run dev -w web                             # Vite on :5173, proxies /api and /files
 ```
+
+`web/` is an npm workspace: install at the root, one `package-lock.json`. `server/` and `e2e/` are installed on
+their own. The board engine (pan, zoom, drag, resize, touch) has its own repo, `endiluong/zboard-engine`; ZBoard
+installs its packages from `web/vendor/`, see [web/vendor/README.md](web/vendor/README.md).
 
 Checks:
 
+- `npm run check`: unit tests of the web app's saving and of what it draws when zoomed out.
 - `node server/test/access.mjs`: passwords, roles, ownership and history, on its own servers from this checkout.
 - `cd server && npm test`: that, then API checks with curl on a throwaway data dir (port 3999).
 - `e2e/`: headless browser checks with an installed Edge (`npm install` in `e2e/`, run from Windows),

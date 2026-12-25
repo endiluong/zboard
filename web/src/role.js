@@ -13,3 +13,8 @@ export const owns = (row) => isMaster() || (me.role === 'assistant' && !!row && 
 export const mayArrange = (row) => owns(row) || (me.role === 'assistant' && me.arrange && !!row);
 const ARRANGE = ['id', 'x', 'y', 'z', 'sort', 'column_id', 'board_id', 'data'];
 export const mayPatch = (row, p) => owns(row) || (mayArrange(row) && Object.keys(p).every((k) => ARRANGE.includes(k)) && Object.keys(p.data || {}).every((k) => k === 'labels'));
+
+// What to say when a password may not do something. The server refuses it as well.
+export const VIEW_ONLY = 'This password can only look';
+export const NOT_YOURS = 'This password can only change what it made';
+export const MASTER_ONLY = 'Only the master password can delete';

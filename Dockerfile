@@ -2,11 +2,13 @@
 
 # 1. Build the web app.
 FROM node:22-slim AS web
-WORKDIR /app/web
-COPY web/package.json web/package-lock.json ./
-RUN npm ci --no-audit --no-fund
-COPY web/ ./
-RUN npm run build
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY web/package.json web/
+COPY web/vendor/ web/vendor/
+RUN npm ci --workspace web --no-audit --no-fund
+COPY web/ web/
+RUN npm run build --workspace web
 
 # 2. Server packages (sharp ships prebuilt binaries; the toolchain covers platforms without them).
 FROM node:22-slim AS deps

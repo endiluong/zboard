@@ -6,16 +6,16 @@ name: Demo on GitHub Pages
 on:
   push:
     branches: [main]
-    paths: ['web/**', 'server/src/db.js', '.github/workflows/pages.yml']
+    paths: &paths ['web/**', 'package.json', 'package-lock.json', 'server/src/db.js', '.github/workflows/pages.yml']
+  pull_request: # build only, nothing is published
+    paths: *paths
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -27,9 +27,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: web/package-lock.json
       - run: npm ci
-        working-directory: web
       - name: Check the in-browser server
         run: node demo/test.mjs
         working-directory: web
@@ -37,12 +35,17 @@ jobs:
         run: node demo/build.mjs /${{ github.event.repository.name }}/
         working-directory: web
       - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request'
         with:
           path: web/dist-demo
 
   deploy:
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

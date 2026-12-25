@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning --env-file-if-exists=../.env src/index.js",
-    "test": "node test/access.mjs && bash test/step1.sh"
+    "test": "node test/access.mjs && node test/dot-path.mjs && bash test/step1.sh"
   },
   "dependencies": {
     "archiver": "^8.0.0",

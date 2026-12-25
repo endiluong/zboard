@@ -30,7 +30,12 @@ build() {
   echo "Installing server packages…" &&
     (cd server && npm ci --no-audit --no-fund --loglevel=error) &&
     echo "Installing and building the web app…" &&
-    (cd web && npm ci --no-audit --no-fund --loglevel=error && npm run build --silent >/dev/null)
+    if [ -f package.json ]; then
+      npm ci --workspace web --no-audit --no-fund --loglevel=error &&
+        npm run build --workspace web --silent >/dev/null
+    else # a rollback to a version from before the npm workspaces
+      (cd web && npm ci --no-audit --no-fund --loglevel=error && npm run build --silent >/dev/null)
+    fi
 }
 
 if ! build; then

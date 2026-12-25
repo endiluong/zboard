@@ -1,0 +1,15 @@
+{
+  "name": "zboard",
+  "private": true,
+  "type": "module",
+  "description": "npm workspace: the web app. server/ and e2e/ are installed on their own.",
+  "workspaces": [
+    "web"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "check": "node web/test/sync.mjs && node web/test/culling.mjs"
+  }
+}

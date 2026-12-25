@@ -13,7 +13,7 @@ The helpers live in the checkout under test. Set this once, from inside that che
 
 ## Launch
 
-- Install: `(cd server && npm ci) && (cd web && npm ci) && (cd e2e && npm install --no-save --no-package-lock)` from the checkout under test (once per checkout or worktree; e2e has no lockfile, so never let npm write one)
+- Install: `(cd server && npm ci) && npm ci && (cd e2e && npm install --no-save --no-package-lock)` from the checkout under test (once per checkout or worktree; e2e has no lockfile, so never let npm write one; the `npm ci` at the root installs web/, an npm workspace)
 - Build: `(cd web && npm run build)`. Express serves only the build that exists at start-up.
 - Start: `$H/zv-app.sh start "$RUN_DIR"` from inside the checkout under test. It picks the first free port from 3300 up, uses `$RUN_DIR/app-data` as an empty data dir, password `testpw`, auto-backup off, and writes `PORT`, `PID`, `URL`, `ROOT` to `$RUN_DIR/app.env`.
 - Ready when: `curl -s -o /dev/null -w '%{http_code}' $URL/api/me` returns 401 (the helper waits for it)
@@ -83,7 +83,7 @@ When `CI=true` (GitHub Actions, `.github/workflows/zeview.yml`):
 | feature | file | linked checks |
 | --- | --- | --- |
 | Search (Ctrl+K, tags) | [features/search.md](features/search.md) | `e2e/step26.mjs`, `e2e/step34-search-failed.mjs`; `e2e/step4.mjs` (Windows only) |
-| Boards and cards on the canvas | [features/boards-and-cards.md](features/boards-and-cards.md) | `e2e/step2.mjs`, `e2e/step17.mjs`, `e2e/step19.mjs`, `e2e/step35-click-to-front.mjs`, `e2e/step46-move-to-board.mjs` |
+| Boards and cards on the canvas | [features/boards-and-cards.md](features/boards-and-cards.md) | `e2e/step2.mjs`, `e2e/step17.mjs`, `e2e/step19.mjs`, `e2e/step35-stacking.mjs`, `e2e/step46-move-to-board.mjs` |
 | Saved items | [features/saved-items.md](features/saved-items.md) | `e2e/step16.mjs`, `e2e/step23.mjs` |
 | Backup and restore | [features/backup.md](features/backup.md) | `e2e/step20.mjs`, `e2e/step21.mjs` |
 | CLI | [features/cli.md](features/cli.md) | `e2e/step8.sh` (hard-wired to `~/zboard`) |

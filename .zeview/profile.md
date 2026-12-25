@@ -1,8 +1,8 @@
 ---
 schema: 1
-zeview_version: 0.1.0
+zeview_version: 0.1.2
 storage: committed
-updated: 2026-12-13
+updated: 2026-12-24
 ---
 
 # ZBoard Zeview profile
@@ -13,7 +13,7 @@ What Zeview needs to know about this project. `/zeview:setup` wrote it on 2026-1
 
 - Repo: endiluong/zboard (public: `gh api repos/endiluong/zboard --jq .private` = false on 2026-12-13; it was private until about 2026-12-12), default branch `main`, squash and merge commits both allowed
 - Kind: full-stack (self-hosted web app + browser extension + CLI)
-- Stack: Node 22.13+ (`server/package.json:6`, `start.sh:6`) with Express 5, node:sqlite, sharp, multer (`server/package.json:11-18`); React 18 + Vite 8 web app (`web/package.json`); npm with lockfiles per package (`server/package-lock.json`, `web/package-lock.json`); no root workspace
+- Stack: Node 22.13+ (`server/package.json:6`, `start.sh:6`) with Express 5, node:sqlite, sharp, multer (`server/package.json:11-18`); React 18 + Vite 8 web app (`web/package.json`); npm: `web/` is a workspace with its lockfile at the root (`package-lock.json`), `server/` has its own, `e2e/` has none
 - User-facing surfaces: web UI at `/` served by Express from `web/dist` (`README.md:499`); REST API under `/api` (`server/src/index.js`); CLI `zboard` (`cli/package.json` bin); Chrome/Edge extension `extension/` (`extension/manifest.json`); online demo on GitHub Pages (`.github/workflows/pages.yml`)
 - Existing agent context: `CLAUDE.md` (WSL-only rules, zb-start / zb-test-server helpers); `.claude/worktrees/` used for agent worktrees
 
@@ -36,9 +36,10 @@ What Zeview needs to know about this project. `/zeview:setup` wrote it on 2026-1
 | --- | --- | --- |
 | web-build | `cd web && npm run build` | yes (Express serves only an existing build, `README.md:499`) |
 | server-api | `cd server && npm test` (curl checks on :3999, `server/test/step1.sh`) | yes |
+| web-unit | `npm run check` at the root (saving, and what is drawn when zoomed out; also run by CI, `.github/workflows/web.yml`) | yes |
 | demo-server | `cd web && node demo/test.mjs` (also run by CI, `.github/workflows/pages.yml:34`) | yes |
 
-No linter, formatter or type checker configured (no eslint/biome/prettier/tsconfig found). E2E scripts (`e2e/step2.mjs` ... `step35-click-to-front.mjs`, `e2e/step8.sh` for the CLI) are linked per feature in `features/`.
+`web/` and `server/` have no linter, formatter or type checker. The board engine (`@zboard/*`, packed files in `web/vendor/`) has its own repo and checks, `endiluong/zboard-engine`: review only the version that comes in. E2E scripts (`e2e/step2.mjs` ... `step35-stacking.mjs`, `e2e/step8.sh` for the CLI) are linked per feature in `features/`.
 
 ## Environments
 
@@ -94,6 +95,7 @@ The user merges every PR. Earned autonomy arrives in v3; until then this section
 | --- | --- | --- |
 | 1 Discover | done | 2026-12-10 |
 | 2 Confirm | done | 2026-12-10 |
+| Principles | done: PRODUCT, DESIGN, SECURITY (`docs/`) | 2026-12-24 |
 | 3 Propose | done | 2026-12-10 |
 | 4 Environments: local | done | 2026-12-10 |
 | 4 Environments: deploy targets | later (v2) | |

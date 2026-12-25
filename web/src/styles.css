@@ -329,7 +329,7 @@ input {
   width: 0;
   height: 0;
   transform-origin: 0 0;
-  will-change: transform; /* see Board.jsx: kept as a GPU layer so panning does not repaint */
+  will-change: transform; /* see sharp.ts in @zboard/dom: kept as a GPU layer so panning does not repaint */
 }
 .empty-hint {
   position: absolute;
@@ -418,12 +418,21 @@ input {
     scale: 1.05;
   }
 }
-.card.c-yellow { background: var(--c-yellow); }
-.card.c-green { background: var(--c-green); }
-.card.c-blue { background: var(--c-blue); }
-.card.c-pink { background: var(--c-pink); }
-.card.c-purple { background: var(--c-purple); }
-.card.c-grey { background: var(--c-grey); }
+:is(.card, .card-wait).c-yellow { background: var(--c-yellow); }
+:is(.card, .card-wait).c-green { background: var(--c-green); }
+:is(.card, .card-wait).c-blue { background: var(--c-blue); }
+:is(.card, .card-wait).c-pink { background: var(--c-pink); }
+:is(.card, .card-wait).c-purple { background: var(--c-purple); }
+:is(.card, .card-wait).c-grey { background: var(--c-grey); }
+/* Stands in for a card that is about to be drawn (Board.jsx, waiting): under every card, never pressed. */
+.card-wait {
+  position: absolute;
+  z-index: -2000000; /* also under cards sent to the back */
+  background: var(--panel);
+  border-radius: var(--radius);
+  pointer-events: none;
+}
+.card-wait.faint { opacity: 0.45; }
 
 /* The selected card's outline and handles sit above every card, so a card under another stays under it.
    This is a card's only selected look on the board: the accent edge where the card's border is, and a
@@ -2606,10 +2615,7 @@ kbd {
   cursor: pointer;
 }
 /* Iframes swallow mouse moves; keep drags and pans working when the pointer crosses a video. */
-.canvas.gesturing iframe,
-.canvas.panning iframe,
-.canvas.gesturing video,
-.canvas.panning video {
+.canvas:is(.gesturing, .moving, .panning) :is(iframe, video) {
   pointer-events: none;
 }
 
@@ -3317,8 +3323,16 @@ kbd {
   position: absolute;
   pointer-events: none;
 }
-.world.snap > .card:not(.live) {
+.world.snap > .card[data-painted]:not(.live) {
   opacity: 0;
+}
+/* The picture has no text (nobody can read it at this size), so cards that aren't in it yet show none either. */
+.world.snap .card:not(.live, .live .card) > :is(.note-body, .todo-body) {
+  visibility: hidden;
+}
+/* What is in them would still be drawn, see-through, on every step of a pan. */
+.world.snap .card[data-painted]:not(.live, .live .card, .card-column) > * {
+  visibility: hidden;
 }
 
 /* ---------- "Move to board" window (MoveTo.jsx), on top of .overlay and .search-panel ---------- */

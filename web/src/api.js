@@ -10,8 +10,36 @@ export const setUnauthorizedHandler = (fn) => {
   onUnauthorized = fn;
 };
 
-export async function api(method, url, body, type) {
-  const opts = { method, headers: { 'X-Client-Id': clientId }, credentials: 'same-origin' };
+// Before the page goes away it calls fn, so that what still waits can be sent. beforeunload is the one that counts:
+// at pagehide the page is already being taken down, and now and then a request made there never leaves. But iPhones
+// don't have it, and it also comes before a download, when the page stays.
+let leaving = false;
+export function onLeave(fn) {
+  const go = (e) => {
+    leaving = true;
+    if (e.type === 'beforeunload') setTimeout(() => (leaving = false), 3000);
+    fn();
+  };
+  window.addEventListener('beforeunload', go);
+  window.addEventListener('pagehide', go);
+  window.addEventListener('pageshow', () => (leaving = false));
+}
+
+// What the browser finishes although the page goes away. It takes 64 KB of it at a time, all requests together.
+const KEEP_MAX = 60_000;
+let keeping = 0;
+function keep(opts) {
+  const size = new TextEncoder().encode(opts.body).length;
+  if (keeping + size > KEEP_MAX) return () => {};
+  opts.keepalive = true;
+  keeping += size;
+  return () => (keeping -= size);
+}
+
+const UNREACHABLE = "Can't reach the ZBoard server";
+export async function api(method, url, body, type, signal) {
+  const opts = { method, signal, headers: { 'X-Client-Id': clientId }, credentials: 'same-origin' };
+  let kept;
   if (body instanceof FormData) opts.body = body;
   else if (body instanceof ArrayBuffer) {
     opts.headers['Content-Type'] = type || 'application/octet-stream';
@@ -19,17 +47,23 @@ export async function api(method, url, body, type) {
   } else if (body !== undefined) {
     opts.headers['Content-Type'] = 'application/json';
     opts.body = JSON.stringify(body);
+    // The page is going away (sync.js, flush), or may be soon: a phone ends a hidden page without a word.
+    if (leaving || document.visibilityState === 'hidden') kept = keep(opts);
   }
   let res;
   try {
     res = await fetch(url, opts);
   } catch {
-    throw new Error("Can't reach the ZBoard server");
+    throw new Error(UNREACHABLE);
+  } finally {
+    kept?.();
   }
   let data = null;
   try {
     data = await res.json();
-  } catch {}
+  } catch {
+    if (signal?.aborted) throw new Error(UNREACHABLE);
+  }
   if (res.status === 401 && url !== '/api/login') onUnauthorized();
   if (!res.ok) {
     const err = new Error(data?.error || `${res.status} ${res.statusText}`);
@@ -38,6 +72,9 @@ export async function api(method, url, body, type) {
   }
   return data;
 }
+
+/** For a change to a board, and what it needs first. Without an answer in 30 seconds it fails: the user hears of it, and the changes that wait for it (sync.js) go on. */
+export const save = (method, url, body) => api(method, url, body, undefined, AbortSignal.timeout(30_000));
 
 export async function uploadFiles(files) {
   // The online demo's server is a service worker, and Safari can't read a file sent to one inside
@@ -97,7 +134,7 @@ export function uploadFile(file, onProgress = () => {}) {
       err.status = xhr.status;
       reject(err);
     };
-    xhr.onerror = () => reject(new Error("Can't reach the ZBoard server"));
+    xhr.onerror = () => reject(new Error(UNREACHABLE));
     xhr.onabort = () => {
       const err = new Error('Upload cancelled');
       err.cancelled = true;

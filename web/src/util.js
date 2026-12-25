@@ -9,8 +9,6 @@ export function uid() {
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 export const byId = (list) => Object.fromEntries((list || []).map((x) => [x.id, x]));
 
-export const DEFAULT_W = { note: 240, todo: 240, image: 240, link: 260, board: 140, column: 280, drawing: 240, color: 200, file: 220 };
-
 export const COLORS = [
   { id: null, label: 'None' },
   { id: 'yellow', label: 'Yellow' },
@@ -28,11 +26,12 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   }
 });
 
-export const sanitize = (html) =>
-  DOMPurify.sanitize(html || '', {
-    ALLOWED_TAGS: ['b', 'strong', 'i', 'em', 'u', 's', 'strike', 'del', 'h1', 'h2', 'h3', 'p', 'div', 'br', 'ul', 'ol', 'li', 'a', 'span', 'blockquote', 'code', 'pre'],
-    ALLOWED_ATTR: ['href', 'target', 'rel'],
-  });
+const ALLOWED_TAGS = ['b', 'strong', 'i', 'em', 'u', 's', 'strike', 'del', 'h1', 'h2', 'h3', 'p', 'div', 'br', 'ul', 'ol', 'li', 'a', 'span', 'blockquote', 'code', 'pre'];
+// Only text and allowed tags with nothing in them, as most notes are: there is nothing to take out. The full
+// cleaning makes a whole document each time, and moving over a big board shows hundreds of notes a second.
+const NOT_PLAIN = new RegExp(`<(?!/?(?:${ALLOWED_TAGS.join('|')})>)`);
+
+export const sanitize = (html) => (NOT_PLAIN.test(html || '') ? DOMPurify.sanitize(html, { ALLOWED_TAGS, ALLOWED_ATTR: ['href', 'target', 'rel'] }) : html || '');
 
 export function htmlText(html) {
   const d = document.createElement('div');
@@ -67,3 +66,25 @@ export const isImageFile = (f) => f.type?.startsWith('image/') || /\.(heic|heif|
 
 // The file a card shows: a picture or file card's own, or the picture a board card uses as its cover.
 export const cardFileId = (c) => c.data?.fileId || (c.type === 'board' && c.child?.cover?.kind === 'image' ? c.child.cover.fileId : undefined);
+
+// YouTube links: watch, youtu.be, shorts, live and embed URLs. Returns { id, start } or null.
+export function youtubeId(url) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  const host = u.hostname.replace(/^(www|m|music)\./, '');
+  let id = null;
+  if (host === 'youtu.be') id = u.pathname.slice(1).split('/')[0];
+  else if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+    if (u.pathname === '/watch') id = u.searchParams.get('v');
+    else id = u.pathname.match(/^\/(?:shorts|live|embed)\/([^/?#]+)/)?.[1] ?? null;
+  }
+  if (!id || !/^[\w-]{6,20}$/.test(id)) return null;
+  const t = u.searchParams.get('t') || u.searchParams.get('start') || '';
+  const m = t.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/);
+  const start = m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : 0;
+  return { id, start };
+}
