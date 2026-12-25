@@ -1,6 +1,6 @@
 // Service worker for the online demo: answers the app's /api and /files requests with the
 // in-browser backend (backend.js). The database and the pictures live in this browser's IndexedDB,
-// so every visitor starts with an empty board of their own and nothing is sent anywhere.
+// so every visitor starts with a board of their own (moodboard.js) and nothing is sent anywhere.
 import sqlite3InitModule from '@sqlite.org/sqlite-wasm';
 import { createBackend } from './backend.js';
 
@@ -95,7 +95,7 @@ self.addEventListener('fetch', (e) => {
   e.respondWith(ready().then((b) => b.handle(e.request)));
 });
 
-// "Start over" in the menu: forget everything and begin with an empty Home board again.
+// "Start over" in the menu: forget everything and begin with the made-up moodboard again.
 self.addEventListener('message', (e) => {
   if (e.data?.type !== 'reset') return;
   e.waitUntil(

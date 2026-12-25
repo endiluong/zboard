@@ -78,6 +78,8 @@ function loadView(id) {
   return null;
 }
 
+const FIRST_ZOOM = 0.55; // the online demo's first view is never further out
+
 export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved, onClipCount }) {
   // A board fetched ahead or seen before draws at once; load() below refreshes it from the server.
   const [cached] = useState(() => {
@@ -414,6 +416,22 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const busy = [...engine.getState().dragging.keys(), ...engine.getState().resizing];
     measure(busy.length ? new Set(busy) : null);
   }, [cards, measure, engine]);
+
+  // The online demo opens on a made-up moodboard: the first time, all of it is on the screen. On a phone
+  // it would be too small to read, so there it starts at its left side.
+  const fitFirst = useRef(DEMO && boardId === 'root' && !focus && !loadView(boardId));
+  useLayoutEffect(() => {
+    if (!fitFirst.current || !loaded) return;
+    fitFirst.current = false;
+    if (!Object.keys(cards).length) return;
+    engine.setRects(rects.current, { replace: true });
+    engine.fit();
+    const { y, s } = engine.getTransient().view;
+    if (s >= FIRST_ZOOM) return;
+    const middle = canvasRef.current.clientHeight / 2;
+    const left = Math.min(...Object.values(cards).map((c) => c.x));
+    engine.setView({ x: 16 - left * FIRST_ZOOM, y: middle - ((middle - y) / s) * FIRST_ZOOM, s: FIRST_ZOOM });
+  }, [engine, cards, loaded]);
 
   // The scale the view last came to rest at. Heavy work, like the image-size swap, goes by this one.
   const [settledS, setSettledS] = useState(view.s);

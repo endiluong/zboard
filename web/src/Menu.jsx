@@ -628,7 +628,7 @@ function MasterMenu({ boardId, boardTitle, onClose, onHistory, onLogout }) {
               <a className="button" href={REPO_URL} target="_blank" rel="noreferrer">
                 Get ZBoard on GitHub
               </a>
-              <button onClick={() => confirm('Delete everything in this demo and start with an empty board?') && resetDemo()}>Start over</button>
+              <button onClick={() => confirm('Delete everything in this demo and go back to the example board?') && resetDemo()}>Start over</button>
             </div>
           </section>
         ) : (

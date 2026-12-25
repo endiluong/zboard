@@ -4,6 +4,7 @@
 // are kept in its own storage (see sw.js). Server-only features (Google Drive, backups, the browser
 // extension, link previews from other sites) answer "not in the demo".
 import { createStore, HttpError, newId } from '../../server/src/db.js';
+import { putMoodboard } from './moodboard.js';
 import { useSqlite, exportBytes } from './sqlite.js';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -12,7 +13,8 @@ const IMAGE_EXT = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.w
 // storage: { loadDb(), saveDb(bytes), putFile(key, blob), getFile(key) }
 // images: optional { describe(blob) -> { width, height, alpha, color, thumb } } (browser only)
 export async function createBackend({ sqlite3, storage, images }) {
-  useSqlite(sqlite3, await storage.loadDb());
+  const saved = await storage.loadDb();
+  useSqlite(sqlite3, saved);
   const store = createStore('demo');
   const save = () => storage.saveDb(exportBytes());
 
@@ -33,6 +35,16 @@ export async function createBackend({ sqlite3, storage, images }) {
     }
     store.insertFile(row);
     return row;
+  }
+
+  // Only a new visitor: whatever somebody has here already, an emptied board too, stays as it is.
+  if (!saved) {
+    try {
+      await putMoodboard(store, storeUpload);
+      await save();
+    } catch (e) {
+      console.error(e); // the demo still works, on an empty board
+    }
   }
 
   const routes = [
