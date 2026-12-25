@@ -1,0 +1,157 @@
+{
+ "desktop fling 120px": {
+  "most": 24,
+  "boxes": 376,
+  "per": [
+   24,
+   24,
+   24,
+   24,
+   24,
+   24,
+   24,
+   24,
+   24,
+   24
+  ]
+ },
+ "desktop fling 400px": {
+  "most": 24,
+  "boxes": 676,
+  "per": [
+   24,
+   24,
+   24,
+   24,
+   24,
+   24,
+   24,
+   24,
+   8,
+   0
+  ]
+ },
+ "desktop fling 700px": {
+  "most": 672,
+  "boxes": 676,
+  "per": [
+   24,
+   0,
+   672,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
+ "desktop frozen 0.22": {
+  "cards": 415,
+  "boxes": 353,
+  "t": "translate(-1000px, -410px) scale(0.22)"
+ },
+ "desktop after 0.22": {
+  "cards": 768,
+  "boxes": 0,
+  "t": "translate(-1000px, -410px) scale(0.22)"
+ },
+ "desktop frozen 0.17": {
+  "cards": 648,
+  "boxes": 591,
+  "t": "translate(-1000px, -410px) scale(0.17)"
+ },
+ "desktop after 0.17": {
+  "cards": 1239,
+  "boxes": 0,
+  "t": "translate(-1000px, -410px) scale(0.17)"
+ },
+ "desktop focus": {
+  "cards": 210,
+  "boxes": 0,
+  "t": "translate(-1136px, -204.225px) scale(0.45)",
+  "selected": 1
+ },
+ "desktop errors": [],
+ "phone fling 120px": {
+  "most": 24,
+  "boxes": 205,
+  "per": [
+   24,
+   24,
+   24,
+   24,
+   24,
+   24,
+   24,
+   24,
+   24,
+   24
+  ]
+ },
+ "phone fling 400px": {
+  "most": 288,
+  "boxes": 312,
+  "per": [
+   24,
+   24,
+   24,
+   288,
+   24,
+   0,
+   288,
+   12,
+   0,
+   0
+  ]
+ },
+ "phone fling 700px": {
+  "most": 288,
+  "boxes": 240,
+  "per": [
+   24,
+   288,
+   24,
+   288,
+   12,
+   0,
+   0,
+   0,
+   0,
+   0
+  ]
+ },
+ "phone frozen 0.22": {
+  "cards": 19,
+  "boxes": 268,
+  "t": "translate(-1000px, -410px) scale(0.22)"
+ },
+ "phone after 0.22": {
+  "cards": 287,
+  "boxes": 0,
+  "t": "translate(-1000px, -410px) scale(0.22)"
+ },
+ "phone frozen 0.17": {
+  "cards": 23,
+  "boxes": 486,
+  "t": "translate(-1000px, -410px) scale(0.17)"
+ },
+ "phone after 0.17": {
+  "cards": 509,
+  "boxes": 0,
+  "t": "translate(-1000px, -410px) scale(0.17)"
+ },
+ "phone one finger": {
+  "cards": 336,
+  "boxes": 0,
+  "t": "translate(-600px, -320px) scale(0.22)"
+ },
+ "phone focus": {
+  "cards": 96,
+  "boxes": 0,
+  "t": "translate(-1623px, -271.75px) scale(0.45)",
+  "selected": 1
+ },
+ "phone errors": []
+}
