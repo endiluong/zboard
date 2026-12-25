@@ -1,0 +1,4 @@
+desktop {"counts":{"boxes":333,"cards":24},"after":{"boxes":0,"cards":357,"sw":1280}}
+phone {"counts":{"boxes":180,"cards":24},"after":{"boxes":0,"cards":204,"sw":390}}
+desktop card name on return before server answered: Shelf desktop
+phone card name on return before server answered: Shelf phone
