@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import { packageSource } from './packages.mjs';
 import { pdfAssets } from './pdf-assets.mjs';
 
 const api = 'http://localhost:' + (process.env.PORT || 3000);
@@ -44,7 +43,7 @@ function serviceWorker() {
 }
 
 export default defineConfig({
-  plugins: [react(), packageSource(), serviceWorker(), pdfAssets()],
+  plugins: [react(), serviceWorker(), pdfAssets()],
   // The online demo build (demo/build.mjs) sets this to true. Here it is false, so the demo-only code is
   // dropped from the normal app bundle. (Rollup still writes the bench chunk as a file nothing loads.)
   define: { __ZB_DEMO__: 'false' },

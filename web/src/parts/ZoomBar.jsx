@@ -1,4 +1,4 @@
-import { useBoard, useBoardApi } from '@scope/board-react';
+import { useBoard, useBoardApi } from '@zboard/react';
 import { Icon } from '../icons.jsx';
 
 export default function ZoomBar({ onFit }) {

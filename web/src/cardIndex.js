@@ -1,6 +1,6 @@
 // Finds the cards near a place without going through the whole board: for drawing only what is near the
 // screen. It holds a box for every card that isn't in a column.
-import { boundsOf, createSpatialIndex } from '@scope/board-core';
+import { boundsOf, createSpatialIndex } from '@zboard/core';
 import { cardTypes, widthOf } from './Cards.jsx';
 import { cardFileId } from './util.js';
 

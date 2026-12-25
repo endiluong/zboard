@@ -661,7 +661,9 @@ says so.
     select, resize, drag), with a CI job that builds it and `e2e/step57-examples.mjs`. ~800. Done as one
     example in both React and Vue (`packages/example`), which is also the code the READMEs show.
     Risk none for zboard. 2-3 PRs.
-14. **Repo split.** After the owner decides license, names and when. Outside this repo.
+14. **Repo split.** Done 25 Dec 2026: `endiluong/zboard-engine` (private), MIT, `@zboard/core`, `dom`, `react` and
+    `vue`. ZBoard installs the packed files in `web/vendor/`. Not on npm yet. Paths below `packages/` in this plan are
+    now in that repo.
 
 Steps 1-3 can start before anything else is decided: they only add tests, a bench and a small speed-up
 to today's code.
@@ -741,10 +743,9 @@ After the fast path and the spatial index, if the step 2 targets are still misse
 
 **Decide later** (not needed before step 14)
 
-3. **License.** The repo has none. Recommendation when the time comes: MIT for the packages.
-4. **Package names.** `@SCOPE/board-*` stays a placeholder, and every package stays
-   `"private": true`. Recommendation: `@zboard/core`, `-dom`, `-react`, `-vue` (section 12). Check
-   again that the scope is free before the split.
+3. **License.** Decided: MIT for the packages, in their own repo. This repo still has none.
+4. **Package names.** Decided: `@zboard/core`, `dom`, `react`, `vue` (section 12). Every package stays
+   `"private": true` until the owner wants them on npm. Check again that the scope is free then.
 5. **PR mode:** one PR per step off `main`, merged in order, or all on one branch. Recommendation:
    one PR per step off `main`.
 

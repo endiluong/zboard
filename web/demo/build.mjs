@@ -8,7 +8,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import react from '@vitejs/plugin-react';
-import { packageSource } from '../packages.mjs';
 import { pdfAssets } from '../pdf-assets.mjs';
 
 const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -30,7 +29,7 @@ const browserServer = {
 const workerMeta = { name: 'zboard-demo-meta', resolveImportMeta: (prop) => (prop === 'url' ? 'self.location.href' : null) };
 
 // Every build here goes through this, as they don't load vite.config.js.
-export const demoBuild = ({ plugins = [], ...config }) => build({ root: web, configFile: false, ...config, plugins: [packageSource(), ...plugins] });
+const demoBuild = (config) => build({ root: web, configFile: false, ...config });
 
 export async function buildDemo({ quiet = false } = {}) {
   fs.rmSync(out, { recursive: true, force: true });
