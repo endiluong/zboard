@@ -181,7 +181,7 @@ async function seed() {
   const t0 = performance.now();
   const pics = await picturePool(IMAGES);
   status('making the board');
-  const made = await api('POST', '/api/boards/root/cards', { type: 'board', title: `Bench ${N} notes, ${IMAGES} images`, x: 40 + Math.random() * 400, y: 40 + Math.random() * 300 });
+  const made = await api('POST', '/api/boards/root/cards', { type: 'board', title: `Bench ${N} notes, ${IMAGES} images`, x: 40 + Math.random() * 400, y: 680 + Math.random() * 300 }); // below the demo's moodboard
   const boardId = made.card.data.boardId;
   lsSet(key, { boardId, cardId: made.card.id });
   // Pictures spread evenly among the notes, in a square-ish grid.

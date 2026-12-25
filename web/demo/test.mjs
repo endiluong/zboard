@@ -1,5 +1,5 @@
 // Checks the demo's in-browser server (backend.js on the real db.js) in Node, without a browser:
-// a new visitor gets an empty Home board; cards, boards, arrows, search, delete/undo and uploads
+// a new visitor gets the made-up moodboard, once; cards, boards, arrows, search, delete/undo and uploads
 // work; and everything is still there after a "restart" from the saved bytes.
 // Usage (from web/): node demo/test.mjs
 import fs from 'node:fs';
@@ -43,7 +43,20 @@ let b = await createBackend({ sqlite3, storage });
 let r = await call(b, 'GET', '/api/me');
 check(r.status === 200 && r.body.ok, 'signed in without a password');
 r = await call(b, 'GET', '/api/boards/root');
-check(r.body.board?.title === 'Home' && r.body.cards.length === 0, 'a new visitor starts with an empty Home board', JSON.stringify(r.body));
+const starters = r.body.cards;
+const pictures = starters.filter((c) => c.type === 'image');
+const shown = await Promise.all(pictures.map((c) => call(b, 'GET', `/files/${c.data.fileId}`)));
+check(r.body.board?.title === 'Home' && starters.length === 13 && r.body.arrows.length === 1, 'a new visitor starts with the moodboard on Home', JSON.stringify(r.body));
+check(pictures.length === 5 && shown.every((f) => f.status === 200 && f.body.type === 'image/png' && f.body.size > 1000), 'with its pictures');
+r = await call(b, 'GET', '/api/history');
+check(r.body.history.length === 0, 'and a history with nothing in it', JSON.stringify(r.body));
+b = await createBackend({ sqlite3, storage });
+r = await call(b, 'GET', '/api/boards/root');
+check(r.body.cards.length === 13 && r.body.cards[0].id === starters[0].id, 'a visitor who only looked finds the same one next time');
+await call(b, 'POST', '/api/cards/delete', { ids: starters.map((c) => c.id) });
+b = await createBackend({ sqlite3, storage });
+r = await call(b, 'GET', '/api/boards/root');
+check(r.body.cards.length === 0, 'an emptied board stays empty', JSON.stringify(r.body));
 
 r = await call(b, 'POST', '/api/boards/root/cards', { cards: [{ type: 'note', x: 40, y: 40, data: { html: '<p>Gold #nmm recipe</p>' } }, { type: 'board', title: 'Ideas', x: 400, y: 40 }] });
 check(r.status === 201 && r.body.cards.length === 2, 'cards are created', JSON.stringify(r.body));

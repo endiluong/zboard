@@ -1,6 +1,6 @@
 // The online demo (web/dist-demo, built by web/demo/build.mjs), served the way GitHub Pages serves
-// it (under /zboard/): it opens without a password on an empty Home board with the demo banner;
-// notes, pictures and boards work and survive a reload; search works; Start over empties it again.
+// it (under /zboard/): it opens without a password on the made-up moodboard with the demo banner;
+// notes, pictures and boards work and survive a reload; search works; Start over brings the moodboard back.
 // Needs no ZBoard server. Usage: node e2e/step27-demo.mjs   (DEMO_DIR to point at another build)
 import fs from 'node:fs';
 import http from 'node:http';
@@ -34,7 +34,28 @@ await page.waitForSelector('.canvas', { timeout: 20000 });
 await sleep(800);
 check((await page.locator('input[type=password]').count()) === 0, 'opens without a password');
 check(/Demo/.test(await page.locator('.demo-banner').innerText()), 'shows the demo banner');
-check((await page.locator('.card').count()) === 0, 'a new visitor gets an empty Home board');
+const moodboard = async (p) => {
+  await p.waitForSelector('.card-image img[data-img="loaded"]', { timeout: 15000 });
+  await sleep(500);
+  return p.evaluate(() => {
+    const area = document.querySelector('.canvas').getBoundingClientRect();
+    const boxes = [...document.querySelectorAll('.card')].map((c) => c.getBoundingClientRect());
+    const inside = boxes.filter((b) => b.left >= area.left && b.top >= area.top && b.right <= area.right && b.bottom <= area.bottom);
+    const pictures = [...document.querySelectorAll('.card-image img')].filter((i) => i.naturalWidth > 0);
+    return { cards: boxes.length, inside: inside.length, pictures: pictures.length };
+  });
+};
+const all = (m) => m.cards === 13 && m.inside === 13 && m.pictures === 5;
+let mood = await moodboard(page);
+check(all(mood), 'a new visitor gets the moodboard, all of it on the screen', JSON.stringify(mood));
+if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/step27-moodboard.png` });
+await page.keyboard.press('Control+a');
+await page.keyboard.press('Delete');
+await sleep(800);
+await page.reload();
+await page.waitForSelector('.canvas', { timeout: 20000 });
+await sleep(800);
+check((await page.locator('.card').count()) === 0, 'it can be deleted, and stays deleted after a reload');
 
 // A note, typed in.
 await page.locator('.toolbar .tool', { hasText: 'Note' }).click(); // added in the middle, ready to type
@@ -109,14 +130,15 @@ await page.locator('.menu-panel button', { hasText: 'Start over' }).click();
 await page.waitForLoadState('load');
 await page.waitForSelector('.canvas', { timeout: 20000 });
 await sleep(1000);
-check((await page.locator('.card').count()) === 0, 'Start over empties it again');
+mood = await moodboard(page);
+check(all(mood), 'Start over brings the moodboard back, all of it on the screen', JSON.stringify(mood));
 
-// Another visitor (another browser profile) starts empty too.
+// Another visitor (another browser profile) gets the moodboard too, and nothing else.
 const other = await (await browser.newContext()).newPage();
 await other.goto(URL0);
 await other.waitForSelector('.canvas', { timeout: 20000 });
-await sleep(500);
-check((await other.locator('.card').count()) === 0, "another visitor doesn't see anyone else's boards");
+mood = await moodboard(other);
+check(mood.cards === 13 && (await other.locator('.card-board').count()) === 0, "another visitor doesn't see anyone else's boards");
 
 check(!errors.length, 'no page errors', errors.join(' | '));
 await browser.close();

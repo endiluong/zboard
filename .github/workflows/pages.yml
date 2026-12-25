@@ -1,6 +1,6 @@
 # Publishes the online demo (web/dist-demo, built by web/demo/build.mjs) to GitHub Pages:
 # https://endiluong.github.io/zboard/ . The demo runs the server's data layer in the visitor's
-# browser, so every visitor starts with an empty board of their own and nothing is stored here.
+# browser, so every visitor starts with a board of their own (web/demo/moodboard.js) and nothing is stored here.
 name: Demo on GitHub Pages
 
 on:

@@ -124,7 +124,7 @@ node e2e/bench.mjs serve                                 # serves it at http://l
   (its block says "seeded"); don't count that one, so a size takes 4 runs the first time. Paste all
   three: the number kept here is the median of each.
 - Tap **Copy results** and paste it below (or send it in chat).
-- To clear the bench data: ☰ → Start over. It empties the demo in that browser and leaves bench mode
+- To clear the bench data: ☰ → Start over. It puts the demo in that browser back to its example board and leaves bench mode
   (it drops `?bench=1` from the address), so it doesn't seed a new bench board straight away.
 
 ### Headless Chromium (agents, CI)
