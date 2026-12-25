@@ -5,7 +5,8 @@ import { BoardProvider, Canvas, FIRST_SIZE, Host, Slot, useBoard, useBoardEvent 
 import { api, openEvents, save, uploadFile, uploadFiles, uploadLimit } from './api.js';
 import { PIECE, cancelUpload, getJobs, onFinished, repickUpload, resumeUploads, retryUpload, startUpload, subscribe } from './uploads.js';
 import { bootDone } from './boot.js';
-import { CardView, SelectionFrame, cardTypes, hidePdfLabels, shownWidth, widthOf, youtubeId } from './Cards.jsx';
+import { CardView, SelectionFrame, cardTypes, hidePdfLabels, shownWidth, widthOf } from './Cards.jsx';
+import { isHex } from './cardSizes.js';
 import ImageViewer from './ImageViewer.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import MoveTo from './MoveTo.jsx';
@@ -25,12 +26,13 @@ import FarSnapshot from './FarSnapshot.jsx';
 import { dropTargetAt, hitAt, useBoardInput } from './boardInput.js';
 import { createCardIndex } from './cardIndex.js';
 import { CULL_AFTER, cullKeyAt } from './culling.js';
+import { useSteppedCards } from './useSteppedCards.js';
 import DrawLayer from './Draw.jsx';
 import { inkBounds, mapStrokes } from './ink.js';
 import SavedPanel, { CLIP_DRAG_TYPE } from './SavedPanel.jsx';
 import { madeBoards, openBoard, saveFailed, sync } from './saves.js';
 import { patched } from './sync.js';
-import { cachedBoard, fetchBoard, prefetchBoard, remember } from './boardCache.js';
+import { cachedBoard, fetchBoard, prefetchBoard, remember, saveBoardName, setOpenInfo } from './boardCache.js';
 import { Icon } from './icons.jsx';
 import { fileUrl, isPdf, makePdfPreview } from './pdf.js';
 import { isVideo, makeVideoPreview } from './video.js';
@@ -49,7 +51,7 @@ const PREVIEW_FROM_MEMORY = 20 * 1024 * 1024;
 // highlighter only when a .md or .txt file is.
 const PdfReader = lazy(() => import('./PdfReader.jsx'));
 const TextReader = lazy(() => import('./TextReader.jsx'));
-import { byId, cardFileId, clamp, htmlText, isImageFile, isUrl, sortBetween, textToHtml, uid } from './util.js';
+import { byId, cardFileId, clamp, htmlText, isImageFile, isUrl, sortBetween, textToHtml, uid, youtubeId } from './util.js';
 
 const EMPTY = new Set();
 const GRID = 24; // the dotted background's gap, in world px
@@ -157,6 +159,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   // now, so coming back never flashes an older copy.
   const info = useRef(cached && { board: cached.board, breadcrumbs: cached.breadcrumbs });
   useLayoutEffect(() => {
+    setOpenInfo(info);
     if (info.current) onInfo(info.current);
     return () => {
       if (info.current) remember(boardId, { ...info.current, cards: Object.values(S.current.cards), arrows: Object.values(S.current.arrows), files: S.current.files });
@@ -353,33 +356,30 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const measure = useCallback((only) => {
     const world = worldRef.current;
     if (!world) return;
-    const m = new Map(rects.current);
+    let m = rects.current; // copied at the first change: it holds every card of the board
     const els = only ? [...only].map((x) => (typeof x === 'string' ? cardNode(x) : x)).filter((el) => el?.isConnected) : world.querySelectorAll('[data-card-id]');
-    let changed = false;
+    const change = () => (m === rects.current ? (m = new Map(m)) : m);
     for (const el of els) {
       const id = el.dataset.cardId;
       const old = m.get(id);
       const box = boxIn(world, el);
       cardIndex.measured(id);
       if (old && old.x === box.x && old.y === box.y && old.w === box.w && old.h === box.h) continue;
-      m.set(id, box);
-      changed = true;
+      change().set(id, box);
     }
     if (!only) {
       const drawn = new Set([...els].map((el) => el.dataset.cardId));
       for (const [id, r] of m) {
         const c = S.current.cards[id];
         if (!c) {
-          m.delete(id);
-          changed = true;
+          change().delete(id);
         } else if (!drawn.has(id) && !c.column_id && (r.x !== Math.round(c.x) || r.y !== Math.round(c.y))) {
-          m.set(id, { ...r, x: Math.round(c.x), y: Math.round(c.y) }); // moved while off screen (undo, another tab)
-          changed = true;
+          change().set(id, { ...r, x: Math.round(c.x), y: Math.round(c.y) }); // moved while off screen (undo, another tab)
         }
       }
     }
     // Re-render only when something moved, so measuring can never feed itself.
-    if (!changed) return;
+    if (m === rects.current) return;
     rects.current = m;
     setRectsVersion((v) => v + 1);
   }, []);
@@ -1012,7 +1012,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
               for (const c of Object.values(p)) if (c.child?.id === childId) n[c.id] = patched(c, { child: { title } });
               return n;
             });
-            return save('PATCH', `/api/boards/${childId}`, { title });
+            return saveBoardName(childId, title);
           });
         } catch (e) {
           saveFailed(e);
@@ -1653,7 +1653,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   };
 
   // ---------- rendering ----------
-  const { topCards, kidsOf } = useMemo(() => {
+  const { topCards, kidsOf, allCount } = useMemo(() => {
     const all = Object.values(cards);
     const kidsOf = new Map();
     const topCards = [];
@@ -1665,10 +1665,10 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     }
     for (const list of kidsOf.values()) list.sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
     topCards.sort(bornOrder);
-    return { topCards, kidsOf };
+    return { topCards, kidsOf, allCount: all.length };
   }, [cards]);
 
-  const cullKey = cullKeyAt(view, canvasSize, topCards.length);
+  const cullKey = cullKeyAt(view, canvasSize, topCards.length, allCount);
   const clipCard = clip?.cardId;
   const clipColumn = cards[clipCard]?.column_id;
   // Its card deleted, or another board opened: stopped, so it doesn't start by itself if the card returns.
@@ -1680,32 +1680,50 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const [tile, i0, j0, i1, j1] = cullKey.split(':').map(Number);
     return { x: i0 * tile, y: j0 * tile, w: (i1 - i0) * tile, h: (j1 - j0) * tile };
   }, [cullKey]);
+  const lastNear = useRef(null);
   const near = useMemo(() => {
     if (!area) return null;
     cardIndex.update(topCards, rects.current, kidsOf, files);
     // Its place from the card, only its size as measured: a card that just moved here must show.
-    return cardIndex.near(area).filter((id) => intersects(cardIndex.placeOf(cards[id]), area));
+    const ids = cardIndex.near(area).filter((id) => intersects(cardIndex.placeOf(cards[id]), area));
+    // The same cards as before: the same list, so nothing is drawn again.
+    const was = lastNear.current;
+    return (lastNear.current = was?.length === ids.length && ids.every((id, i) => id === was[i]) ? was : ids);
   }, [topCards, kidsOf, files, area]);
+  const nearNow = useSteppedCards(near, topCards, { scale: view.s, pinching: engine.getState().gesture === 'pinch' }, area, (id) => cardIndex.placeOf(cards[id]));
   // An arrow is drawn between two measured cards. For one that comes near the screen, a card at its end that was
   // never drawn is drawn wherever it is, until it is measured. Both ends can be off the screen.
   const arrowEnds = useMemo(() => {
     if (!near) return '';
+    const nearby = new Set(near); // these come in their turn, and their arrows with them
     const topOf = (id) => (cards[cards[id].column_id] ? cards[id].column_id : id);
     const ends = new Set();
     for (const { from_card: a, to_card: b } of Object.values(arrows)) {
       if (!cards[a] || !cards[b] || (rects.current.has(a) && rects.current.has(b))) continue;
       const [ta, tb] = [topOf(a), topOf(b)];
-      if (intersects(boundsOf([cardIndex.boxOf(ta), cardIndex.boxOf(tb)]), area)) ends.add(ta).add(tb);
+      if (intersects(boundsOf([cardIndex.boxOf(ta), cardIndex.boxOf(tb)]), area)) for (const id of [ta, tb]) if (!nearby.has(id)) ends.add(id);
     }
     return [...ends].join();
   }, [near, area, arrows, cards, rectsVersion]);
   const shown = useMemo(() => {
-    if (!near) return topCards;
+    if (!nearNow) return topCards;
     // Drawn wherever they are. A playing video goes on off screen.
     const always = [...sel, editing, ...dragIds, clipCard, clipColumn].filter((id) => cards[id] && !(cards[id].column_id && cards[cards[id].column_id]));
     const ends = arrowEnds.split(',').filter((id) => cards[id]);
-    return [...new Set([...near, ...ends, ...always])].map((id) => cards[id]).sort(bornOrder); // as topCards
-  }, [topCards, near, arrowEnds, sel, editing, dragIds, clipCard, clipColumn]);
+    return [...new Set([...nearNow, ...ends, ...always])].map((id) => cards[id]).sort(bornOrder); // as topCards
+  }, [topCards, nearNow, arrowEnds, sel, editing, dragIds, clipCard, clipColumn]);
+  // A plain box in its colour for each card that waits its turn, so a fast pan never shows an empty board.
+  const waiting = useMemo(() => {
+    if (nearNow === near) return null;
+    const here = new Set(shown.map((c) => c.id));
+    return near.filter((id) => !here.has(id)).map((id) => {
+      const c = cards[id];
+      const file = files[cardFileId(c)];
+      const { tone, faint } = cardTypes.get(c.type);
+      const named = c.color && !isHex(c.color) ? ` c-${c.color}` : '';
+      return <div key={id} className={`card-wait${named}${faint(c, file) ? ' faint' : ''}`} style={{ ...cardIndex.shapeOf(c), background: tone(c, file) || (isHex(c.color) ? c.color : undefined) }} />;
+    });
+  }, [nearNow, shown]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Far out, images load the 256 px mini instead of the 800 px thumbnail.
   // Swapping every image between thumbnail and mini mid-zoom reloads hundreds at once (measured:
@@ -1895,7 +1913,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   // A pan step must render when other cards come near the screen, or while something outside the world layer
   // follows the view: the format bar, the cover picker, the drawing layer.
   const followsView = !!(editingNote || coverCard || drawing);
-  needsRender.current = (v) => followsView || cullKeyAt(v, canvasSize, topCards.length) !== cullKey;
+  needsRender.current = (v) => followsView || cullKeyAt(v, canvasSize, topCards.length, allCount) !== cullKey;
 
   // What the toolbar and the menu can do.
   const app = {
@@ -2042,6 +2060,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
             layers={
               <>
                 <FarSnapshot active={snap} scale={settledS} worldRef={worldRef} rects={rects} cards={cards} files={files} skip={liveIds} version={rectsVersion} drawn={shownKey} onDrawn={setSnapReady} />
+                {waiting}
                 {arrowLayer}
                 {cardLayer}
                 {selFrames}

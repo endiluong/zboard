@@ -418,12 +418,21 @@ input {
     scale: 1.05;
   }
 }
-.card.c-yellow { background: var(--c-yellow); }
-.card.c-green { background: var(--c-green); }
-.card.c-blue { background: var(--c-blue); }
-.card.c-pink { background: var(--c-pink); }
-.card.c-purple { background: var(--c-purple); }
-.card.c-grey { background: var(--c-grey); }
+:is(.card, .card-wait).c-yellow { background: var(--c-yellow); }
+:is(.card, .card-wait).c-green { background: var(--c-green); }
+:is(.card, .card-wait).c-blue { background: var(--c-blue); }
+:is(.card, .card-wait).c-pink { background: var(--c-pink); }
+:is(.card, .card-wait).c-purple { background: var(--c-purple); }
+:is(.card, .card-wait).c-grey { background: var(--c-grey); }
+/* Stands in for a card that is about to be drawn (Board.jsx, waiting): under every card, never pressed. */
+.card-wait {
+  position: absolute;
+  z-index: -2000000; /* also under cards sent to the back */
+  background: var(--panel);
+  border-radius: var(--radius);
+  pointer-events: none;
+}
+.card-wait.faint { opacity: 0.45; }
 
 /* The selected card's outline and handles sit above every card, so a card under another stays under it.
    This is a card's only selected look on the board: the accent edge where the card's border is, and a

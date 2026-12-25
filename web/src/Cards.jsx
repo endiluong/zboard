@@ -1,6 +1,7 @@
 import { Fragment, Suspense, lazy, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { defineElementTypes } from '@scope/board-react';
-import { cardFileId, hostOf, htmlText, isWebLink, sanitize, uid } from './util.js';
+import { cardFileId, hostOf, htmlText, isWebLink, sanitize, uid, youtubeId } from './util.js';
+import { isCutout, isHex, sizesOf } from './cardSizes.js';
 import { canAdd, owns } from './role.js';
 import { Icon } from './icons.jsx';
 import { CoverTile } from './Cover.jsx';
@@ -20,9 +21,6 @@ const LABEL_PAD = 24; // the space left and right of a card's label chips (style
 const CardPdf = lazy(() => import('./PdfReader.jsx').then((m) => ({ default: m.CardPdf })));
 
 const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-
-// Card colour: the old named pastels ('yellow', …) are classes; a picked colour is a hex value.
-const isHex = (c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
 
 // lowRes is 'thumb' | 'mini' | 'micro' (older code passed true/false).
 const sizeName = (v) => (v === true ? 'mini' : v === false || !v ? 'thumb' : v);
@@ -589,28 +587,6 @@ function LinkBody({ card, editing, actions, lowRes }) {
   );
 }
 
-// YouTube links: watch, youtu.be, shorts, live and embed URLs. Returns { id, start } or null.
-export function youtubeId(url) {
-  let u;
-  try {
-    u = new URL(url);
-  } catch {
-    return null;
-  }
-  const host = u.hostname.replace(/^(www|m|music)\./, '');
-  let id = null;
-  if (host === 'youtu.be') id = u.pathname.slice(1).split('/')[0];
-  else if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
-    if (u.pathname === '/watch') id = u.searchParams.get('v');
-    else id = u.pathname.match(/^\/(?:shorts|live|embed)\/([^/?#]+)/)?.[1] ?? null;
-  }
-  if (!id || !/^[\w-]{6,20}$/.test(id)) return null;
-  const t = u.searchParams.get('t') || u.searchParams.get('start') || '';
-  const m = t.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/);
-  const start = m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : 0;
-  return { id, start };
-}
-
 // Plays inside the card. Drag the card by its title strip while the video is showing.
 function VideoBody({ card, video, lowRes }) {
   const d = card.data;
@@ -841,23 +817,7 @@ function UnknownBody() {
   );
 }
 
-// How tall a card is that isn't drawn: a guess from what is in it (cardIndex.js). Better too tall than too short.
-const HEAD = 80; // about what a card has around its text
-const linesOf = (text, w) => Math.ceil(String(text || '').length / Math.max(1, (w - 28) / 9));
-function noteHeight({ data: d }, w) {
-  let h = HEAD;
-  // Each paragraph, list item or break ends its line; a line break in the text can too.
-  for (const part of String(d?.html || '').split(/<\/(?:p|div|li|h\d|pre|blockquote)>|<br[^>]*>|\n/i)) h += 34 * Math.max(1, linesOf(part.replace(/<[^>]*>/g, ''), w));
-  return h;
-}
-const todoHeight = ({ data: d }, w) => (d?.items || []).reduce((h, i) => h + 8 + 24 * Math.max(1, linesOf(i.text, w) * 1.3), HEAD);
-function pictureHeight({ data: d }, w, file) {
-  const tall = file?.width && file?.height ? (d?.rotate % 180 ? file.width / file.height : file.height / file.width) : 1.5;
-  return HEAD + w * tall * (d?.crop ? d.crop.h / d.crop.w : 1) + 24 * linesOf(d?.caption, w);
-}
-
 // The kinds of cards: what the engine needs (Body, width) and, where a kind isn't like most cards,
-//   height(card, w, file)  the guess above
 //   open(card, app)        what opening it does; `app` is Board.jsx's side of it
 //   opens(card)            false: a double click edits it, though it has an `open`
 //   text(card)             what copying it puts on the system clipboard
@@ -866,24 +826,22 @@ function pictureHeight({ data: d }, w, file) {
 //   bare                   drawn without a card's background and colour strip
 //   outline                its own look when selected (styles.css, .sel-<outline>)
 // A new kind also needs the server (CARD_TYPES in server/src/db.js), land.js (how tall it lands on another
-// board), FarSnapshot.jsx (its picture far out), tools.js, boardMenu.js and parts/Toolbar.jsx.
+// board), cardSizes.js (how big it is before it is drawn), FarSnapshot.jsx (its picture far out), tools.js, boardMenu.js and parts/Toolbar.jsx.
 const plainText = ({ data: d }) => d?.caption || d?.title || '';
-const COMMON = { height: () => HEAD, text: plainText, chips: true, chipsMax: 360, chipsPad: () => LABEL_PAD };
+const COMMON = { text: plainText, chips: true, chipsMax: 360, chipsPad: () => LABEL_PAD };
 const TYPES = {
-  note: { Body: NoteBody, width: 240, height: noteHeight, text: (c) => htmlText(c.data?.html) },
+  note: { Body: NoteBody, width: 240, text: (c) => htmlText(c.data?.html) },
   todo: {
     Body: TodoBody,
     width: 240,
-    height: todoHeight,
     text: ({ data: d }) => [d?.title, ...(d?.items || []).map((i) => `${i.done ? '[x]' : '[ ]'} ${i.text}`)].filter(Boolean).join('\n'),
   },
   // A picture or file card never grows for its chips: its picture would grow with it and cover its neighbours.
-  image: { Body: ImageBody, width: 240, height: pictureHeight, open: (c, app) => c.data.fileId && app.showPicture(c.data.fileId), chips: false, chipsMax: 0 },
-  file: { Body: FileBody, width: 220, height: pictureHeight, open: (c, app) => c.data.fileId && app.openFile(c), chips: false, chipsMax: 0 },
+  image: { Body: ImageBody, width: 240, open: (c, app) => c.data.fileId && app.showPicture(c.data.fileId), chips: false, chipsMax: 0 },
+  file: { Body: FileBody, width: 220, open: (c, app) => c.data.fileId && app.openFile(c), chips: false, chipsMax: 0 },
   link: {
     Body: LinkBody,
     width: 260,
-    height: (c, w) => HEAD + w + 80, // its picture, title and text
     open: (c) => isWebLink(c.data.url) && window.open(c.data.url, '_blank', 'noopener'),
     opens: (c) => !!c.data.url,
     text: (c) => c.data?.url || '',
@@ -899,11 +857,11 @@ const TYPES = {
     bare: true,
     outline: 'board',
   },
-  drawing: { Body: DrawingBody, width: 240, height: ({ data: d }, w) => (w * (d?.vh || 1)) / (d?.vw || 1), open: (c, app) => app.openDrawing(c), chipsPad: () => 0, outline: 'drawing' },
+  drawing: { Body: DrawingBody, width: 240, open: (c, app) => app.openDrawing(c), chipsPad: () => 0, outline: 'drawing' },
   color: { Body: ColorBody, width: 200 },
-  column: { Body: ColumnBody, width: 280, chips: false, chipsMax: 0 }, // guessed without the cards in it
+  column: { Body: ColumnBody, width: 280, chips: false, chipsMax: 0 },
 };
-export const cardTypes = defineElementTypes(Object.fromEntries(Object.entries(TYPES).map(([name, type]) => [name, { ...COMMON, ...type }])), { ...COMMON, Body: UnknownBody, width: 240 });
+export const cardTypes = defineElementTypes(Object.fromEntries(Object.entries(TYPES).map(([name, type]) => [name, { ...COMMON, ...type, ...sizesOf(name) }])), { ...COMMON, ...sizesOf(), Body: UnknownBody, width: 240 });
 export const widthOf = (card) => card.w || cardTypes.get(card.type).width;
 
 export const CardView = memo(function CardView(props) {
@@ -946,9 +904,6 @@ function labelFitOf(card, w) {
 }
 // How wide a card of width w shows on the board.
 export const shownWidth = (card, w) => labelFitOf(card, w)?.w ?? w;
-
-// A see-through PNG: drawn without a card frame.
-const isCutout = (card, file) => card.type === 'image' && file?.alpha === 1;
 
 // The selected card's outline and handles, in a layer above every card: a card that sits under a
 // neighbour stays there when selected, and its handles can still be seen and grabbed. This is the only

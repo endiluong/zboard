@@ -316,6 +316,28 @@ Before is `1a67bde` (after step 11's Canvas), after is `3ab12e0` (all of steps 1
 Far pan's single runs overlap (15.6 to 18.9 after, 15.2 to 16.7 before), so 1 ms more there can't be ruled out.
 Other tests ran on the PC during part of it.
 
+### Moving far out, second round, headless Chromium
+
+24 and 25 Dec 2026, the cloud agents' machine, whose speed varies between runs. **Before** is `main-rework` at 97e6c35.
+**After**: at most 24 new cards a frame, a plain box for each card that waits (`web/src/culling.js`,
+`web/src/useSteppedCards.js`), notes with only plain tags skip the full cleaning, and boards up to 600 cards keep the wide
+window. The far pan on 10,000 notes (no pictures); 1x in turns (before, after, before, after), 3x (Chromium slows the processor
+down) in the same hour:
+
+| processor | frames in 3 s before | after | > 16.7 ms before | after | p95 before | after | js95 before | after |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1x | 164, 164 | 182, 180 | 11.0%, 9.8% | 0.0%, 1.1% | 33.3, 33.3 | 16.8, 16.8 | 31.8, 31.4 | 12.2, 19.2 |
+| 3x | 52 | 112 | 48.1% | 47.3% | 216.6 | 50.0 | 207.8 | 48.7 |
+
+At 3x the share of late frames stays the same, but there are twice as many frames and the late ones are much less late. The
+median work a frame goes up a little (js50 5.1 and 6.6 before, 6.1 and 8.0 after at 1x). Other "before" runs at 3x were slower
+still, down to 25 frames and p95 400.
+
+In a very fast pan many cards are only a plain box until it slows down.
+
+An earlier version of the change, on 204 cards (180 notes, 24 images) at 2x, two runs each: at most one late frame in every run, before and after; far pan
+js95 8.0 and 8.6 before, 6.1 and 5.5 after.
+
 ### Owner's PC
 
 ```
@@ -343,6 +365,17 @@ resize       151   17.0   17.0   17.0   17.0   0.0%    4.0    6.0    17.0
 Safari counts whole milliseconds, and its idle frames already read 2 ms, so the 2 ms target can't be
 checked exactly there. **Zoom is the one test that misses the frame target.** Nearly all of its slow
 frames are main-thread work.
+
+Taken by the owner 2026-12-24, the same iPad and board. One run each: the old engine, and the new engine before the second
+round above (its first run, which also made the board).
+
+| test | > 16.7 ms old | new | p95 old | new | js95 old | new |
+| --- | --- | --- | --- | --- | --- | --- |
+| zoom | 30.3% | 2.2% | 43 | 17 | 41 | 9 |
+| far pan | 100% | 47.5% | 349 | 49 | 265 | 28 |
+| far zoom | 32.0% | 3.3% | 50 | 17 | 48 | 10 |
+
+The other tests: 0.0 to 1.3% in both.
 
 ### iPhone 13 Pro
 

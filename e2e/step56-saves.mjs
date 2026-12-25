@@ -311,6 +311,46 @@ await page.goto(`${BASE}/#/b/root`);
 await boxes.first().waitFor();
 await sleep(400);
 
+// Going back shows the kept copy of the board above first: it has the new name too.
+await open(minis, 'Painted minis');
+await sleep(500);
+await page.locator('.crumb.current').dblclick();
+await page.fill('.crumb-input', 'Shelf');
+await page.keyboard.press('Enter');
+await until(async () => (await home()).some((c) => c.child?.title === 'Shelf'));
+await sleep(200);
+hold = (m, p) => m === 'GET' && p === '/api/boards/root' && { after: 2000 };
+await open('root');
+await boxes.first().waitFor();
+const kept = await page.locator('.card-board .board-title').allInnerTexts();
+check(kept.includes('Shelf') && !kept.includes('Painted minis'), 'a board renamed and left: its card never shows the old name', kept.join());
+await sleep(2200);
+hold = (m, p) => m === 'GET' && p === `/api/boards/${minis}` && { after: 1500 };
+await page.evaluate((b) => (location.hash = `#/b/${b}`), minis);
+const crumbsSeen = new Set();
+for (let i = 0; i < 20; i++, await sleep(100)) crumbsSeen.add(await page.locator('.crumb.current').innerText().catch(() => ''));
+check(crumbsSeen.has('Shelf') && !crumbsSeen.has('Painted minis'), 'and opened again, its own name is the new one from the start', [...crumbsSeen].join());
+hold = () => ({});
+await open('root');
+await boxes.first().waitFor();
+await sleep(300);
+
+// The same for a name given on the card.
+await page.locator('.card-board .board-title', { hasText: 'Shelf' }).dblclick();
+await page.locator('.board-title-input').fill('Cupboard');
+await page.keyboard.press('Enter');
+await until(async () => (await home()).some((c) => c.child?.title === 'Cupboard'));
+await sleep(200);
+hold = (m, p) => m === 'GET' && p === `/api/boards/${minis}` && { after: 1500 };
+await page.evaluate((b) => (location.hash = `#/b/${b}`), minis);
+crumbsSeen.clear();
+for (let i = 0; i < 20; i++, await sleep(100)) crumbsSeen.add(await page.locator('.crumb.current').innerText().catch(() => ''));
+check(crumbsSeen.has('Cupboard') && !crumbsSeen.has('Shelf'), 'also a name given on its card', [...crumbsSeen].join());
+hold = () => ({});
+await open('root');
+await boxes.first().waitFor();
+await sleep(300);
+
 // ---------- the page is reloaded with a save still waiting for its turn ----------
 // Slowed down by the browser itself: a request held back above would end with the page.
 await page.unrouteAll({ behavior: 'wait' });
@@ -327,7 +367,7 @@ await boxes.first().waitFor();
 await boxes.nth(0).click(); // 00
 await sleep(150);
 await boxes.nth(1).click(); // 01
-await open(minis, 'Painted minis');
+await open(minis, 'Cupboard');
 await page.reload();
 check(await until(async () => (await cardOf(todo.id)).data.items.map((i) => +i.done).join('') === '01'), 'also when another board was opened in between');
 
