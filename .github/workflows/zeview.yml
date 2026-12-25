@@ -6,7 +6,7 @@
 #
 # When it runs:
 #   - on a PR from this repo labelled `zeview`: when the label is added, and on every push after that
-#   - by hand: Actions tab → "Zeview review" → Run workflow → PR number
+#   - by hand: Actions tab → "Zeview review" → Run workflow → PR number (a branch of this repo, never a fork)
 #
 # Needs these repository secrets (Settings → Secrets and variables → Actions):
 #   CLAUDE_CODE_OAUTH_TOKEN  from `claude setup-token` (uses your Claude plan), or ANTHROPIC_API_KEY instead
@@ -26,10 +26,6 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: zeview-review-${{ github.event.pull_request.number || inputs.pr }}
-  cancel-in-progress: true
-
 jobs:
   review:
     if: >-
@@ -40,6 +36,10 @@ jobs:
        (github.event.action != 'labeled' || github.event.label.name == 'zeview'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # On the job, not the workflow: another label starts a run that is skipped, which must not cancel a review.
+    concurrency:
+      group: zeview-review-${{ github.event.pull_request.number || inputs.pr }}
+      cancel-in-progress: true
     permissions:
       contents: write        # push screenshots to the zeview-evidence branch
       pull-requests: write   # write the evidence pack into the PR body
@@ -47,10 +47,10 @@ jobs:
     env:
       CI: 'true'
       PR: ${{ github.event.pull_request.number || inputs.pr }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - name: Check secrets and PR state
         env:
+          GH_TOKEN: ${{ github.token }}
           HAS_CLAUDE: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' || secrets.ANTHROPIC_API_KEY != '' }}
           HAS_ZEVIEW: ${{ secrets.ZEVIEW_READ_TOKEN != '' }}
         run: |
@@ -59,8 +59,10 @@ jobs:
           [ "$HAS_ZEVIEW" = true ] || { echo "::error::Add the ZEVIEW_READ_TOKEN repository secret (read access to endiluong/zeview)."; ok=0; }
           [ "$ok" = 1 ]
           case "$PR" in ''|*[!0-9]*) echo "::error::PR must be a number"; exit 1 ;; esac
+          read -r state from < <(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.state + " " + (.head.repo.full_name // "deleted")')
+          # The rest runs the pull request's own code next to the Claude secret, so never someone else's, also not by hand.
+          [ "$from" = "$GITHUB_REPOSITORY" ] || { echo "::error::PR #$PR comes from $from. Zeview reviews only branches of $GITHUB_REPOSITORY."; exit 1; }
           # A label added just before a merge still starts a run; a review can't gate a closed PR.
-          state=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .state)
           if [ "$state" = open ]; then echo "PR_OPEN=true" >> "$GITHUB_ENV"; else echo "::notice::PR #$PR is $state; Zeview reviews open PRs only. Skipping."; fi
 
       - uses: actions/checkout@v4
@@ -95,6 +97,7 @@ jobs:
         working-directory: zboard
         shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           OAUTH: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           ZEVIEW_WORK: ${{ runner.temp }}/zeview-work
@@ -120,6 +123,8 @@ jobs:
       # commit has a posted review with no criticals.
       - name: Require a clean review
         if: env.PR_OPEN == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python3 zeview-plugin/scripts/zeview-gate.py "$PR"
 
       - uses: actions/upload-artifact@v4
