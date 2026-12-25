@@ -432,6 +432,7 @@ input {
   border-radius: var(--radius);
   pointer-events: none;
 }
+.card-wait.faint { opacity: 0.45; }
 .card-wait.c-yellow { background: var(--c-yellow); }
 .card-wait.c-green { background: var(--c-green); }
 .card-wait.c-blue { background: var(--c-blue); }

@@ -859,7 +859,8 @@ function pictureHeight({ data: d }, w, file) {
 // The kinds of cards: what the engine needs (Body, width) and, where a kind isn't like most cards,
 //   height(card, w, file)  the guess above
 //   likely(card, guess, file)  how tall it probably is, for the plain box that stands in while it waits to be drawn
-//                          (`guess` is the height above); 0 for one that isn't a box
+//                          (`guess` is the height above)
+//   faint(card, file)      true: it is see-through or no full box itself, so that box is only a hint
 //   tone(card, file)       that box's colour, where it isn't the card's own background
 //   open(card, app)        what opening it does; `app` is Board.jsx's side of it
 //   opens(card)            false: a double click edits it, though it has an `open`
@@ -871,7 +872,7 @@ function pictureHeight({ data: d }, w, file) {
 // A new kind also needs the server (CARD_TYPES in server/src/db.js), land.js (how tall it lands on another
 // board), FarSnapshot.jsx (its picture far out), tools.js, boardMenu.js and parts/Toolbar.jsx.
 const plainText = ({ data: d }) => d?.caption || d?.title || '';
-const COMMON = { height: () => HEAD, text: plainText, chips: true, chipsMax: 360, chipsPad: () => LABEL_PAD, likely: (c, guess) => guess, tone: () => undefined };
+const COMMON = { height: () => HEAD, text: plainText, chips: true, chipsMax: 360, chipsPad: () => LABEL_PAD, likely: (c, guess) => guess, tone: () => undefined, faint: () => false };
 const TYPES = {
   note: { Body: NoteBody, width: 240, height: noteHeight, likely: (c, guess) => 44 + (guess - HEAD) * 0.55, text: (c) => htmlText(c.data?.html) },
   todo: {
@@ -886,8 +887,9 @@ const TYPES = {
     Body: ImageBody,
     width: 240,
     height: pictureHeight,
-    likely: (c, guess, file) => (isCutout(c, file) ? 0 : guess - HEAD),
+    likely: (c, guess) => guess - HEAD,
     tone: (c, file) => (c.color ? undefined : file?.color),
+    faint: (c, file) => isCutout(c, file) && !c.color,
     open: (c, app) => c.data.fileId && app.showPicture(c.data.fileId),
     chips: false,
     chipsMax: 0,
@@ -910,13 +912,14 @@ const TYPES = {
     text: (c) => c.child?.title || '',
     chipsMax: 320,
     chipsPad: (c) => (c.child?.cover?.kind === 'image' ? LABEL_PAD : 0),
-    likely: () => 0,
+    likely: (c) => (c.column_id ? 50 : c.child?.cover?.kind === 'image' ? 180 : 110), // a row in a column
+    faint: (c) => c.child?.cover?.kind !== 'image',
     bare: true,
     outline: 'board',
   },
-  drawing: { Body: DrawingBody, width: 240, height: ({ data: d }, w) => (w * (d?.vh || 1)) / (d?.vw || 1), likely: () => 0, open: (c, app) => app.openDrawing(c), chipsPad: () => 0, outline: 'drawing' },
+  drawing: { Body: DrawingBody, width: 240, height: ({ data: d }, w) => (w * (d?.vh || 1)) / (d?.vw || 1), faint: () => true, open: (c, app) => app.openDrawing(c), chipsPad: () => 0, outline: 'drawing' },
   color: { Body: ColorBody, width: 200, likely: () => 167, tone: ({ data: d }) => (isHex(d.hex) ? d.hex : '#ecbc1c') },
-  column: { Body: ColumnBody, width: 280, chips: false, chipsMax: 0 }, // guessed without the cards in it
+  column: { Body: ColumnBody, width: 280, faint: (c) => !c.color, chips: false, chipsMax: 0 }, // guessed without the cards in it
 };
 export const cardTypes = defineElementTypes(Object.fromEntries(Object.entries(TYPES).map(([name, type]) => [name, { ...COMMON, ...type }])), { ...COMMON, Body: UnknownBody, width: 240 });
 export const widthOf = (card) => card.w || cardTypes.get(card.type).width;

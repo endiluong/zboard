@@ -110,9 +110,11 @@ const kinds = (await api('POST', '/api/boards/root/cards', { cards: [
   { type: 'link', data: { url: 'https://example.com/a', title: 'A page' } },
   { type: 'color', data: { hex: '#c0392b' } },
   { type: 'column', data: { title: 'Ten' } },
+  { type: 'column', data: { title: 'Boards' } },
   { type: 'drawing', data: { vw: 100, vh: 100, strokes: [] } },
+  { type: 'board', data: {} },
 ].flatMap((c, i) => Array.from({ length: 12 }, (_, row) => ({ ...c, w: 240, x: -300000 + i * 300, y: row * 200 }))) })).cards;
-for (const c of kinds.filter((k) => k.type === 'column')) await api('POST', '/api/boards/root/cards', { cards: Array.from({ length: 10 }, (_, i) => ({ type: 'note', column_id: c.id, sort: i, data: { html: 'Short' } })) });
+for (const c of kinds.filter((k) => k.type === 'column')) await api('POST', '/api/boards/root/cards', { cards: Array.from({ length: c.data.title === 'Ten' ? 10 : 4 }, (_, i) => ({ type: c.data.title === 'Ten' ? 'note' : 'board', column_id: c.id, sort: i, data: c.data.title === 'Ten' ? { html: 'Short' } : {} })) });
 // Cards on the screen from the start, so that what follows is a pan.
 await api('POST', '/api/boards/root/cards', { cards: Array.from({ length: 40 }, (_, i) => ({ type: 'note', x: -304000 + (i % 10) * 300, y: Math.floor(i / 10) * 500, w: 240, data: { html: 'Start' } })) });
 await at(306500 * 0.3, 0, 0.3);
@@ -128,9 +130,9 @@ const boxesOf = await page.evaluate(async (ids) => {
   return { boxes, cards: ids.map((id) => document.querySelector(`[data-card-id="${id}"]`)).map((el) => el && { h: el.offsetHeight, bg: getComputedStyle(el.querySelector('.color-swatch') || el).backgroundColor }) };
 }, kinds.map((c) => c.id));
 const pairs = kinds.map((c, i) => ({ type: c.type, box: boxesOf.boxes[`${c.x},${c.y}`], card: boxesOf.cards[i] }));
-const wrong = pairs.filter(({ type, box, card }) => (type === 'drawing' ? box : box && (!card || box.h < card.h * 0.6 || box.h > card.h * 1.6 || (type !== 'column' && box.bg !== card.bg))));
+const wrong = pairs.filter(({ type, box, card }) => box && (!card || box.h < card.h * 0.6 || box.h > card.h * 1.6 || (!['column', 'drawing', 'board'].includes(type) && box.bg !== card.bg)));
 const kindsSeen = new Set(pairs.filter((p) => p.box).map((p) => p.type));
-check(kindsSeen.size === 5 && !wrong.length, 'the box of each kind of card is about as big as the card, in its colour', JSON.stringify({ seen: [...kindsSeen], wrong }));
+check(kindsSeen.size === 7 && !wrong.length, 'the box of each kind of card is about as big as the card, in its colour', JSON.stringify({ seen: [...kindsSeen], wrong }));
 
 // Zooming out in one step: everything on the screen is there at once, not a few cards at a time. The page is looked
 // at in every frame, from the one that shows the new zoom.

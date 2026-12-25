@@ -1716,10 +1716,10 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const here = new Set(shown.map((c) => c.id));
     return near.filter((id) => !here.has(id)).map((id) => {
       const c = cards[id];
-      const shape = cardIndex.shapeOf(c);
-      if (!shape) return null;
+      const file = files[cardFileId(c)];
+      const { tone, faint } = cardTypes.get(c.type);
       const named = c.color && !isHex(c.color) ? ` c-${c.color}` : '';
-      return <div key={id} className={`card-wait${named}`} style={{ ...shape, background: cardTypes.get(c.type).tone(c, files[cardFileId(c)]) || (isHex(c.color) ? c.color : undefined) }} />;
+      return <div key={id} className={`card-wait${named}${faint(c, file) ? ' faint' : ''}`} style={{ ...cardIndex.shapeOf(c), background: tone(c, file) || (isHex(c.color) ? c.color : undefined) }} />;
     });
   }, [nearNow, shown]); // eslint-disable-line react-hooks/exhaustive-deps
 

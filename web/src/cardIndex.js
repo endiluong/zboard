@@ -107,10 +107,6 @@ export function createCardIndex() {
     // Its place from the card, only its size from here: a card that just moved.
     placeOf: (c) => ({ x: c.x, y: c.y, w: held.get(c.id).w, h: held.get(c.id).h }),
     // For the plain box that stands in for it before it is drawn: its height as last measured, or the most likely one.
-    // Nothing for a card that isn't a box.
-    shapeOf(c) {
-      const height = likely(c);
-      return height > 0 ? { left: c.x, top: c.y, width: widthOf(c), height: held.get(c.id).last ?? height } : null;
-    },
+    shapeOf: (c) => ({ left: c.x, top: c.y, width: widthOf(c), height: held.get(c.id).last ?? likely(c) }),
   };
 }
