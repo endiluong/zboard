@@ -4,8 +4,8 @@
 FROM node:22-slim AS web
 WORKDIR /app
 COPY package.json package-lock.json ./
-COPY packages/ packages/
 COPY web/package.json web/
+COPY web/vendor/ web/vendor/
 RUN npm ci --workspace web --no-audit --no-fund
 COPY web/ web/
 RUN npm run build --workspace web

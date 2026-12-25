@@ -1,4 +1,4 @@
-// Engine step 3: panning moves the board without a React render per step (packages/board-core/src/viewport/control.ts, drawn by board-dom's drawView).
+// Engine step 3: panning moves the board without a React render per step (viewport/control.ts in @zboard/core, drawn by drawView in @zboard/dom).
 // Checks what that could leave behind: the dots, the bars that float over the board, cards coming into
 // view, the saved view, renders and zooms in the middle of a pan, and the layer redraw after a zoom.
 // The fast path itself: React commits are counted through a stub devtools hook, and a short pan (wheel,

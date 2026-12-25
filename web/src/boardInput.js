@@ -1,7 +1,7 @@
-// The engine reads mouse, pen and touch (packages/board-core), and this file connects that to Board.jsx: what
+// The engine reads mouse, pen and touch (@zboard/core), and this file connects that to Board.jsx: what
 // is under the pointer, what takes a drop, and what the app does about it.
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { followPointers, pointerInput } from '@scope/board-dom';
+import { followPointers, pointerInput } from '@zboard/dom';
 import { sortBetween } from './util.js';
 
 // Controls that take their own presses.

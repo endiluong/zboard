@@ -13,7 +13,7 @@ What Zeview needs to know about this project. `/zeview:setup` wrote it on 2026-1
 
 - Repo: endiluong/zboard (public: `gh api repos/endiluong/zboard --jq .private` = false on 2026-12-13; it was private until about 2026-12-12), default branch `main`, squash and merge commits both allowed
 - Kind: full-stack (self-hosted web app + browser extension + CLI)
-- Stack: Node 22.13+ (`server/package.json:6`, `start.sh:6`) with Express 5, node:sqlite, sharp, multer (`server/package.json:11-18`); React 18 + Vite 8 web app (`web/package.json`); npm: `web/` and `packages/*` are workspaces with one lockfile at the root (`package-lock.json`), `server/` has its own, `e2e/` has none
+- Stack: Node 22.13+ (`server/package.json:6`, `start.sh:6`) with Express 5, node:sqlite, sharp, multer (`server/package.json:11-18`); React 18 + Vite 8 web app (`web/package.json`); npm: `web/` is a workspace with its lockfile at the root (`package-lock.json`), `server/` has its own, `e2e/` has none
 - User-facing surfaces: web UI at `/` served by Express from `web/dist` (`README.md:499`); REST API under `/api` (`server/src/index.js`); CLI `zboard` (`cli/package.json` bin); Chrome/Edge extension `extension/` (`extension/manifest.json`); online demo on GitHub Pages (`.github/workflows/pages.yml`)
 - Existing agent context: `CLAUDE.md` (WSL-only rules, zb-start / zb-test-server helpers); `.claude/worktrees/` used for agent worktrees
 
@@ -36,11 +36,10 @@ What Zeview needs to know about this project. `/zeview:setup` wrote it on 2026-1
 | --- | --- | --- |
 | web-build | `cd web && npm run build` | yes (Express serves only an existing build, `README.md:499`) |
 | server-api | `cd server && npm test` (curl checks on :3999, `server/test/step1.sh`) | yes |
-| packages | `npm run check` at the root (import rules, types, unit tests; also run by CI, `.github/workflows/packages.yml`) | yes |
-| packages-npm | `npm run test:pack` at the root, when `packages/` changed (installs what npm would get in an empty project and compiles the READMEs' code; needs the npm registry; also run by CI) | yes |
+| web-unit | `npm run check` at the root (saving, and what is drawn when zoomed out; also run by CI, `.github/workflows/web.yml`) | yes |
 | demo-server | `cd web && node demo/test.mjs` (also run by CI, `.github/workflows/pages.yml:34`) | yes |
 
-`web/` and `server/` have no linter, formatter or type checker; `packages/` has types and import rules (`npm run check`). E2E scripts (`e2e/step2.mjs` ... `step35-stacking.mjs`, `e2e/step8.sh` for the CLI) are linked per feature in `features/`.
+`web/` and `server/` have no linter, formatter or type checker. The board engine (`@zboard/*`, packed files in `web/vendor/`) has its own repo and checks, `endiluong/zboard-engine`: review only the version that comes in. E2E scripts (`e2e/step2.mjs` ... `step35-stacking.mjs`, `e2e/step8.sh` for the CLI) are linked per feature in `features/`.
 
 ## Environments
 

@@ -6,7 +6,7 @@ name: Demo on GitHub Pages
 on:
   push:
     branches: [main]
-    paths: &paths ['web/**', 'packages/**', 'package.json', 'package-lock.json', 'server/src/db.js', '.github/workflows/pages.yml']
+    paths: &paths ['web/**', 'package.json', 'package-lock.json', 'server/src/db.js', '.github/workflows/pages.yml']
   pull_request: # build only, nothing is published
     paths: *paths
   workflow_dispatch:
