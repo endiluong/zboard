@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, save, setUnauthorizedHandler } from './api.js';
+import { api, setUnauthorizedHandler } from './api.js';
 import { DEMO, REPO_URL } from './demo.js';
 import Board from './Board.jsx';
-import { renamed } from './boardCache.js';
+import { saveBoardName } from './boardCache.js';
 import { bootDone } from './boot.js';
 import History from './History.jsx';
 import Keys, { NotFound } from './Keys.jsx';
@@ -139,8 +139,7 @@ export default function App() {
     const old = crumbs.find((b) => b.id === id)?.title;
     if (!title || title === old) return;
     setInfo((inf) => ({ board: inf.board?.id === id ? { ...inf.board, title } : inf.board, breadcrumbs: inf.breadcrumbs.map((b) => (b.id === id ? { ...b, title } : b)) }));
-    const saved = sync.save({ ids: [id], patches: [{ id, title }] }, () => save('PATCH', `/api/boards/${id}`, { title }));
-    await saved.then(() => renamed(id, title)).catch((e) => {
+    await sync.save({ ids: [id], patches: [{ id, title }] }, () => saveBoardName(id, title)).catch((e) => {
       setInfo((inf) => ({ ...inf, breadcrumbs: inf.breadcrumbs.map((b) => (b.id === id ? { ...b, title: old } : b)) }));
       saveFailed(e);
     });

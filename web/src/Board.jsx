@@ -31,7 +31,7 @@ import { inkBounds, mapStrokes } from './ink.js';
 import SavedPanel, { CLIP_DRAG_TYPE } from './SavedPanel.jsx';
 import { madeBoards, openBoard, saveFailed, sync } from './saves.js';
 import { patched } from './sync.js';
-import { cachedBoard, fetchBoard, prefetchBoard, remember, setOpenInfo } from './boardCache.js';
+import { cachedBoard, fetchBoard, prefetchBoard, remember, saveBoardName, setOpenInfo } from './boardCache.js';
 import { Icon } from './icons.jsx';
 import { fileUrl, isPdf, makePdfPreview } from './pdf.js';
 import { isVideo, makeVideoPreview } from './video.js';
@@ -1011,7 +1011,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
               for (const c of Object.values(p)) if (c.child?.id === childId) n[c.id] = patched(c, { child: { title } });
               return n;
             });
-            return save('PATCH', `/api/boards/${childId}`, { title });
+            return saveBoardName(childId, title);
           });
         } catch (e) {
           saveFailed(e);
@@ -1690,18 +1690,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     return (lastNear.current = was?.length === ids.length && ids.every((id, i) => id === was[i]) ? was : ids);
   }, [topCards, kidsOf, files, area]);
   const nearNow = useSteppedCards(near, topCards, view.s, area, (id) => cardIndex.placeOf(cards[id]));
-  // A plain box in its colour for each card that waits its turn, so a fast pan never shows an empty board.
-  const waiting = useMemo(() => {
-    if (nearNow === near) return null;
-    const here = new Set(nearNow);
-    return near.filter((id) => !here.has(id)).map((id) => {
-      const c = cards[id];
-      const shape = cardIndex.shapeOf(c);
-      if (!shape) return null;
-      const named = c.color && !isHex(c.color) ? ` c-${c.color}` : '';
-      return <div key={id} className={`card-wait${named}`} style={{ ...shape, background: cardTypes.get(c.type).tone(c, files[cardFileId(c)]) || (isHex(c.color) ? c.color : undefined) }} />;
-    });
-  }, [nearNow]); // eslint-disable-line react-hooks/exhaustive-deps
   // An arrow is drawn between two measured cards. For one that comes near the screen, a card at its end that was
   // never drawn is drawn wherever it is, until it is measured. Both ends can be off the screen.
   const arrowEnds = useMemo(() => {
@@ -1722,6 +1710,18 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const ends = arrowEnds.split(',').filter((id) => cards[id]);
     return [...new Set([...nearNow, ...ends, ...always])].map((id) => cards[id]).sort(bornOrder); // as topCards
   }, [topCards, nearNow, arrowEnds, sel, editing, dragIds, clipCard, clipColumn]);
+  // A plain box in its colour for each card that waits its turn, so a fast pan never shows an empty board.
+  const waiting = useMemo(() => {
+    if (nearNow === near) return null;
+    const here = new Set(shown.map((c) => c.id));
+    return near.filter((id) => !here.has(id)).map((id) => {
+      const c = cards[id];
+      const shape = cardIndex.shapeOf(c);
+      if (!shape) return null;
+      const named = c.color && !isHex(c.color) ? ` c-${c.color}` : '';
+      return <div key={id} className={`card-wait${named}`} style={{ ...shape, background: cardTypes.get(c.type).tone(c, files[cardFileId(c)]) || (isHex(c.color) ? c.color : undefined) }} />;
+    });
+  }, [nearNow, shown]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Far out, images load the 256 px mini instead of the 800 px thumbnail.
   // Swapping every image between thumbnail and mini mid-zoom reloads hundreds at once (measured:

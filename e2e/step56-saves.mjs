@@ -335,6 +335,22 @@ await open('root');
 await boxes.first().waitFor();
 await sleep(300);
 
+// The same for a name given on the card.
+await page.locator('.card-board .board-title', { hasText: 'Shelf' }).dblclick();
+await page.locator('.board-title-input').fill('Cupboard');
+await page.keyboard.press('Enter');
+await until(async () => (await home()).some((c) => c.child?.title === 'Cupboard'));
+await sleep(200);
+hold = (m, p) => m === 'GET' && p === `/api/boards/${minis}` && { after: 1500 };
+await page.evaluate((b) => (location.hash = `#/b/${b}`), minis);
+crumbsSeen.clear();
+for (let i = 0; i < 20; i++, await sleep(100)) crumbsSeen.add(await page.locator('.crumb.current').innerText().catch(() => ''));
+check(crumbsSeen.has('Cupboard') && !crumbsSeen.has('Shelf'), 'also a name given on its card', [...crumbsSeen].join());
+hold = () => ({});
+await open('root');
+await boxes.first().waitFor();
+await sleep(300);
+
 // ---------- the page is reloaded with a save still waiting for its turn ----------
 // Slowed down by the browser itself: a request held back above would end with the page.
 await page.unrouteAll({ behavior: 'wait' });
@@ -351,7 +367,7 @@ await boxes.first().waitFor();
 await boxes.nth(0).click(); // 00
 await sleep(150);
 await boxes.nth(1).click(); // 01
-await open(minis, 'Shelf');
+await open(minis, 'Cupboard');
 await page.reload();
 check(await until(async () => (await cardOf(todo.id)).data.items.map((i) => +i.done).join('') === '01'), 'also when another board was opened in between');
 
