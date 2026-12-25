@@ -47,7 +47,8 @@ export function createCardIndex() {
   }
   function likely(c, w = widthOf(c)) {
     const file = fileOf?.[cardFileId(c)];
-    const h = cardTypes.get(c.type).likely(c, lookAt(c, null, fileOf, w).h, file);
+    const type = cardTypes.get(c.type);
+    const h = type.likely(c, lookAt(c, null, fileOf, w).h, file) + (type.chips && c.data?.labels?.length ? 36 : 0);
     return c.type === 'column' ? (inside?.get(c.id) || []).reduce((sum, k) => sum + 8 + likely(k, w - 20), h) : h;
   }
 

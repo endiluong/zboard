@@ -1689,7 +1689,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const was = lastNear.current;
     return (lastNear.current = was?.length === ids.length && ids.every((id, i) => id === was[i]) ? was : ids);
   }, [topCards, kidsOf, files, area]);
-  const nearNow = useSteppedCards(near, topCards, view.s, area, (id) => cardIndex.placeOf(cards[id]));
+  const nearNow = useSteppedCards(near, topCards, { scale: view.s, pinching: engine.getState().gesture === 'pinch' }, area, (id) => cardIndex.placeOf(cards[id]));
   // An arrow is drawn between two measured cards. For one that comes near the screen, a card at its end that was
   // never drawn is drawn wherever it is, until it is measured. Both ends can be off the screen.
   const arrowEnds = useMemo(() => {

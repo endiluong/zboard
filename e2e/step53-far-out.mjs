@@ -100,6 +100,47 @@ await sleep(600);
 const boxesLeft = await page.locator('.card-wait').count();
 check(rush.boxes > 20 && rush.empty === 0 && boxesLeft === 0 && (await look()).missing === 0, 'in a very fast pan every card on the screen is there or shows as a box, and no box stays', JSON.stringify({ ...rush, boxesLeft }));
 
+// Two fingers, as on a tablet: their distance is never quite the same, and still it is a pan.
+await at(-300, -200, 0.22);
+const touch = await page.context().newCDPSession(page);
+const fingers = (i) => [{ id: 0, x: 900 - i * 22, y: 500 - i * 8 }, { id: 1, x: 1000 - i * 22 + (i % 2) * 2, y: 500 - i * 8 }];
+await page.evaluate(() => {
+  const had = new Set([...document.querySelectorAll('.world > .card')].map((el) => el.dataset.cardId));
+  window.two = { most: 0, came: 0, on: true };
+  const count = () => {
+    const fresh = [...document.querySelectorAll('.world > .card')].filter((el) => !had.has(el.dataset.cardId));
+    for (const el of fresh) had.add(el.dataset.cardId);
+    window.two.most = Math.max(window.two.most, fresh.length);
+    window.two.came += fresh.length;
+    if (window.two.on) requestAnimationFrame(count);
+  };
+  requestAnimationFrame(count);
+});
+await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: fingers(0) });
+for (let i = 1; i <= 30; i++) {
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: fingers(i) });
+  await sleep(20);
+}
+await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+await sleep(600);
+const two = await page.evaluate(() => ((window.two.on = false), window.two));
+check(two.came > 100 && two.most <= 50 && (await look()).missing === 0, 'a pan with two fingers brings cards in a few at a time too', JSON.stringify(two));
+
+// Two fingers that come together zoom out: every card is there while they move, or a box for it, and no box stays.
+await at(-300, -200, 0.45);
+const closer = (i) => [{ id: 0, x: 400 + i * 9, y: 400 }, { id: 1, x: 800 - i * 9, y: 400 }];
+await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: closer(0) });
+let bare = 0;
+for (let i = 1; i <= 20; i++) {
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: closer(i) });
+  await sleep(40);
+  bare = Math.max(bare, (await look()).missing - (await page.locator('.card-wait').count()));
+}
+await sleep(150);
+const held = { ...(await look()), boxes: await page.locator('.card-wait').count() }; // the fingers are still down
+await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+check(bare <= 0 && held.near > 300 && held.missing === 0 && held.boxes === 0, 'zooming out with two fingers fills the screen', JSON.stringify({ bare, ...held }));
+
 // The box of every kind of card is about as big as the card and has its colour. The page stops halfway to look.
 const words = 'A few words that go on for a while. ';
 const kinds = (await api('POST', '/api/boards/root/cards', { cards: [

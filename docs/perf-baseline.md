@@ -336,6 +336,9 @@ were few frames and each late one was very late. With 1,000 pictures as well, at
 The numbers are from 043d9d3. After it a zoom draws all cards at once again, and the plain boxes came. Later runs at 3x,
 on a machine whose speed varies between runs: **before** 31 and 72 frames, p95 350.0 and 149.9; **after, with the boxes**
 60, 63, 92 and 88 frames, p95 100.0, 83.4, 66.7 and 66.7. So the longest pauses are about a half to a quarter of what they were.
+The final version once more at 3x: 71 frames, p95 100.0. **At 1x the gain is small** with the boxes: 11.0% over 16.7 ms and
+js95 30.4 before (one run), 5.8% and 10.4%, js95 20.9 and 27.0 after (two runs, same quarter of an hour), and js50 goes up from
+5.3 to about 8. It pays off where frames are far too late; the iPad decides.
 
 On 204 cards (180 notes, 24 images) at 2x, two runs each: at most one late frame in every run, before and after; far pan
 js95 8.0 and 8.6 before, 6.1 and 5.5 after.
