@@ -1,6 +1,6 @@
 // Checks which cards a big board draws (src/culling.js) without a browser.
 //   node web/test/culling.mjs
-import { cullKeyAt, stepIn } from '../src/culling.js';
+import { cullKeyAt, jumped, stepIn } from '../src/culling.js';
 
 let fails = 0;
 const check = (name, ok, got) => {
@@ -23,7 +23,8 @@ const area = { x: 0, y: 0, w: 4000, h: 1000 };
 const placeOf = (id) => ({ x: Math.floor(id / 10) * 100, y: (id % 10) * 100, w: 90, h: 90 });
 const near = Array.from({ length: 400 }, (_, i) => i);
 const had = (n) => new Set(near.slice(0, n));
-check('nothing drawn yet: all at once', stepIn(near, new Set([999]), area, placeOf) === near);
+check('a jump is a window with none of the cards of the last one', jumped([3, 4], [1, 2]) && !jumped([2, 3], [1, 2]));
+check('no more than 24 at once, also when none in the window are drawn', stepIn(near, new Set([999]), area, placeOf).length === 24);
 check('a few new ones: all at once', stepIn(near, had(395), area, placeOf) === near);
 check('none new: the same list', stepIn(near, had(400), area, placeOf) === near);
 check('between two turns nothing comes in, unless it is a few', stepIn(near, had(300), area, placeOf, 8).length === 300 && stepIn(near, had(395), area, placeOf, 8) === near && stepIn(near, had(395), area, placeOf, 0).length === 395);

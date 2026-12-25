@@ -33,12 +33,16 @@ export function cullKeyAt(view, size, count, all = count) {
 // board moving smoothly matters more there. Only for a pan: see useSteppedCards.js.
 export const FEWEST = 8;
 const MOST = 24;
+/** Another part of the board: no card of the last window is in this one, so there is no movement to keep smooth. */
+export function jumped(near, before) {
+  const was = new Set(before);
+  return !near.some((id) => was.has(id));
+}
 // near: the ids of the cards in the window; had: a set of the ids drawn before; placeOf(id): the box of a card.
 // may: how many new ones may come in now, at most MOST. Answers the ids to draw now: `near` itself when that is all.
 export function stepIn(near, had, area, placeOf, may = MOST) {
   const fresh = near.filter((id) => !had.has(id));
-  // None drawn yet: another part of the board, so there is no movement to keep smooth.
-  if (fresh.length <= Math.min(may, FEWEST) || fresh.length === near.length) return near;
+  if (fresh.length <= Math.min(may, FEWEST)) return near;
   if (may < MOST) return near.filter((id) => had.has(id));
   const cx = area.x + area.w / 2;
   const cy = area.y + area.h / 2;

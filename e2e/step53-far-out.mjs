@@ -85,6 +85,25 @@ for (const arrows of [0, 600]) {
   for (const t of tied) await api('DELETE', `/api/arrows/${(t.arrow || t).id}`);
 }
 
+// Very hard swipes: all the cards that were drawn leave the window, and still the ones that wait keep their turn.
+for (const [dx, dy] of [[500, 0], [700, 0], [600, 200]]) {
+  await at(-300, -200, 0.22);
+  const swipe = await page.evaluate(async ([dx, dy]) => {
+    let had = new Set([...document.querySelectorAll('.world > .card')].map((el) => el.dataset.cardId));
+    let max = 0;
+    for (let i = 0; i < 5; i++) {
+      document.querySelector('.canvas').dispatchEvent(new WheelEvent('wheel', { deltaX: dx, deltaY: dy, bubbles: true, cancelable: true }));
+      await new Promise(requestAnimationFrame);
+      const now = new Set([...document.querySelectorAll('.world > .card')].map((el) => el.dataset.cardId));
+      max = Math.max(max, [...now].filter((id) => !had.has(id)).length);
+      had = now;
+    }
+    return max;
+  }, [dx, dy]);
+  await sleep(800);
+  check(swipe <= 24 && (await look()).missing === 0, `a hard swipe (${dx}, ${dy} px a frame) never draws them all in one frame`, String(swipe));
+}
+
 // A very fast one brings in more than there is time for: a card that isn't there yet shows as a plain box.
 await at(-300, -200, 0.22);
 const rush = await page.evaluate(async (all) => {
