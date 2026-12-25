@@ -5,7 +5,8 @@ import { BoardProvider, Canvas, FIRST_SIZE, Host, Slot, useBoard, useBoardEvent 
 import { api, openEvents, save, uploadFile, uploadFiles, uploadLimit } from './api.js';
 import { PIECE, cancelUpload, getJobs, onFinished, repickUpload, resumeUploads, retryUpload, startUpload, subscribe } from './uploads.js';
 import { bootDone } from './boot.js';
-import { CardView, SelectionFrame, cardTypes, hidePdfLabels, isHex, shownWidth, widthOf, youtubeId } from './Cards.jsx';
+import { CardView, SelectionFrame, cardTypes, hidePdfLabels, shownWidth, widthOf } from './Cards.jsx';
+import { isHex } from './cardSizes.js';
 import ImageViewer from './ImageViewer.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import MoveTo from './MoveTo.jsx';
@@ -50,7 +51,7 @@ const PREVIEW_FROM_MEMORY = 20 * 1024 * 1024;
 // highlighter only when a .md or .txt file is.
 const PdfReader = lazy(() => import('./PdfReader.jsx'));
 const TextReader = lazy(() => import('./TextReader.jsx'));
-import { byId, cardFileId, clamp, htmlText, isImageFile, isUrl, sortBetween, textToHtml, uid } from './util.js';
+import { byId, cardFileId, clamp, htmlText, isImageFile, isUrl, sortBetween, textToHtml, uid, youtubeId } from './util.js';
 
 const EMPTY = new Set();
 const GRID = 24; // the dotted background's gap, in world px
@@ -1694,12 +1695,13 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   // never drawn is drawn wherever it is, until it is measured. Both ends can be off the screen.
   const arrowEnds = useMemo(() => {
     if (!near) return '';
+    const nearby = new Set(near); // these come in their turn, and their arrows with them
     const topOf = (id) => (cards[cards[id].column_id] ? cards[id].column_id : id);
     const ends = new Set();
     for (const { from_card: a, to_card: b } of Object.values(arrows)) {
       if (!cards[a] || !cards[b] || (rects.current.has(a) && rects.current.has(b))) continue;
       const [ta, tb] = [topOf(a), topOf(b)];
-      if (intersects(boundsOf([cardIndex.boxOf(ta), cardIndex.boxOf(tb)]), area)) ends.add(ta).add(tb);
+      if (intersects(boundsOf([cardIndex.boxOf(ta), cardIndex.boxOf(tb)]), area)) for (const id of [ta, tb]) if (!nearby.has(id)) ends.add(id);
     }
     return [...ends].join();
   }, [near, area, arrows, cards, rectsVersion]);

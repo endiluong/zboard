@@ -15,7 +15,8 @@ export function useSteppedCards(near, cards, { scale, pinching }, area, placeOf)
   // What was on the page last, the zoom when all of it was last drawn at once, and the turn it was drawn in.
   const last = useRef({});
   const [turn, setTurn] = useState({ all: false });
-  const zoomed = !(Math.abs(Math.log(scale / last.current.scale)) < SAME_ZOOM);
+  const fingers = pinching || last.current.pinching; // also in the render that sees them leave
+  const zoomed = fingers ? !(Math.abs(Math.log(scale / last.current.scale)) < SAME_ZOOM) : scale !== last.current.scale;
   const all = zoomed && (!pinching || (turn.all && turn !== last.current.turn));
   const now = useMemo(() => {
     const was = last.current;
@@ -23,7 +24,7 @@ export function useSteppedCards(near, cards, { scale, pinching }, area, placeOf)
     return panned ? stepIn(near, new Set(was.now), area, placeOf) : near;
   }, [near, cards, all, turn]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
-    last.current = { now, cards, turn, scale: all ? scale : last.current.scale };
+    last.current = { now, cards, turn, pinching, scale: all || !pinching ? scale : last.current.scale };
   });
   const undecided = zoomed && !all;
   useEffect(() => {

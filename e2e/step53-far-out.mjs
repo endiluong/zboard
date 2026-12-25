@@ -1,7 +1,7 @@
 // A big board far out: only cards near the screen are drawn, nothing on the screen is missing while it moves,
 // and below 20% a card that isn't in the picture of the board yet shows itself.
 // Needs a server on ZB_URL started from an empty data dir. SHOT_DIR (optional) gets screenshots.
-import { api, check, done, launch, login, sleep } from './lib.mjs';
+import { api, check, cutoutPng, done, launch, login, sleep, solidPng, upload } from './lib.mjs';
 
 const COLS = 60;
 const cards = Array.from({ length: 3000 }, (_, i) => ({ type: 'note', x: (i % COLS) * 280, y: Math.floor(i / COLS) * 200, w: 240, data: { html: `<b>${i}</b> note`.repeat(1 + (i % 3)) } }));
@@ -58,25 +58,31 @@ for (const s of [0.45, 0.22]) {
   check(moved.missing === 0 && moved.drawn < moved.near * 3, 'also right after moving', JSON.stringify(moved));
 }
 
-// A fast pan: the cards come in a few at a time, never a whole strip in one frame, and all are there right after.
-await at(-300, -200, 0.22);
-const most = await page.evaluate(async () => {
-  const had = new Set([...document.querySelectorAll('.world > .card')].map((el) => el.dataset.cardId));
-  let max = 0;
-  let came = 0;
-  for (let i = 0; i < 30; i++) {
-    document.querySelector('.canvas').dispatchEvent(new WheelEvent('wheel', { deltaX: 60, deltaY: 40, bubbles: true, cancelable: true }));
-    await new Promise(requestAnimationFrame);
-    const fresh = [...document.querySelectorAll('.world > .card')].filter((el) => !had.has(el.dataset.cardId));
-    max = Math.max(max, fresh.length);
-    came += fresh.length;
-    for (const el of fresh) had.add(el.dataset.cardId);
-  }
-  return { max, came };
-});
-await sleep(400);
-const fast = await look();
-check(most.max <= 50 && most.came > 200 && fast.missing === 0, 'a fast pan brings cards in a few at a time, and all are there right after', JSON.stringify({ ...most, ...fast }));
+// A fast pan: the cards come in a few at a time, never a whole strip in one frame, and all are there right after. The same on a
+// board with many arrows: an arrow doesn't bring its cards in before their turn.
+for (const arrows of [0, 600]) {
+  const tied = [];
+  for (let k = 0; k < arrows; k++) tied.push(await api('POST', '/api/boards/root/arrows', { from_card: made[k * 2].id, to_card: made[k * 2 + 1].id }));
+  await at(-300, -200, 0.22);
+  const most = await page.evaluate(async () => {
+    const had = new Set([...document.querySelectorAll('.world > .card')].map((el) => el.dataset.cardId));
+    let max = 0;
+    let came = 0;
+    for (let i = 0; i < 30; i++) {
+      document.querySelector('.canvas').dispatchEvent(new WheelEvent('wheel', { deltaX: 60, deltaY: 40, bubbles: true, cancelable: true }));
+      await new Promise(requestAnimationFrame);
+      const fresh = [...document.querySelectorAll('.world > .card')].filter((el) => !had.has(el.dataset.cardId));
+      max = Math.max(max, fresh.length);
+      came += fresh.length;
+      for (const el of fresh) had.add(el.dataset.cardId);
+    }
+    return { max, came };
+  });
+  await sleep(400);
+  const fast = await look();
+  check(most.max <= 50 && most.came > 200 && fast.missing === 0, `a fast pan brings cards in a few at a time${arrows ? ', also with an arrow at each' : ''}, and all are there right after`, JSON.stringify({ ...most, ...fast }));
+  for (const t of tied) await api('DELETE', `/api/arrows/${(t.arrow || t).id}`);
+}
 
 // A very fast one brings in more than there is time for: a card that isn't there yet shows as a plain box.
 await at(-300, -200, 0.22);
@@ -99,6 +105,19 @@ const rush = await page.evaluate(async (all) => {
 await sleep(600);
 const boxesLeft = await page.locator('.card-wait').count();
 check(rush.boxes > 20 && rush.empty === 0 && boxesLeft === 0 && (await look()).missing === 0, 'in a very fast pan every card on the screen is there or shows as a box, and no box stays', JSON.stringify({ ...rush, boxesLeft }));
+
+// A zoom out in small steps, as from a trackpad: no boxes, every card is there.
+await at(-300, -200, 0.45);
+const small = await page.evaluate(async () => {
+  let boxes = 0;
+  for (let i = 0; i < 30; i++) {
+    document.querySelector('.canvas').dispatchEvent(new WheelEvent('wheel', { deltaY: 8, ctrlKey: true, clientX: 400, clientY: 400, bubbles: true, cancelable: true }));
+    await new Promise(requestAnimationFrame);
+    boxes = Math.max(boxes, document.querySelectorAll('.card-wait').length);
+  }
+  return boxes;
+});
+check(small === 0 && (await look()).missing === 0, 'zooming out in small steps draws every card at once', String(small));
 
 // Two fingers, as on a tablet: their distance is never quite the same, and still it is a pan.
 await at(-300, -200, 0.22);
@@ -142,6 +161,9 @@ await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: []
 check(bare <= 0 && held.near > 300 && held.missing === 0 && held.boxes === 0, 'zooming out with two fingers fills the screen', JSON.stringify({ bare, ...held }));
 
 // The box of every kind of card is about as big as the card and has its colour. The page stops halfway to look.
+const photo = (await upload('photo.png', 'image/png', solidPng(300, 200, [40, 120, 200]))).id;
+const cut = (await upload('cut.png', 'image/png', cutoutPng(200, 200, [60, 140, 60]))).id;
+const textFile = (await upload('notes.txt', 'text/plain', 'Some text')).id;
 const words = 'A few words that go on for a while. ';
 const kinds = (await api('POST', '/api/boards/root/cards', { cards: [
   { type: 'note', data: { html: words } },
@@ -154,6 +176,9 @@ const kinds = (await api('POST', '/api/boards/root/cards', { cards: [
   { type: 'column', data: { title: 'Boards' } },
   { type: 'drawing', data: { vw: 100, vh: 100, strokes: [] } },
   { type: 'board', data: {} },
+  { type: 'image', data: { fileId: photo } },
+  { type: 'image', data: { fileId: cut } },
+  { type: 'file', data: { fileId: textFile } },
 ].flatMap((c, i) => Array.from({ length: 12 }, (_, row) => ({ ...c, w: 240, x: -300000 + i * 300, y: row * 200 }))) })).cards;
 for (const c of kinds.filter((k) => k.type === 'column')) await api('POST', '/api/boards/root/cards', { cards: Array.from({ length: c.data.title === 'Ten' ? 10 : 4 }, (_, i) => ({ type: c.data.title === 'Ten' ? 'note' : 'board', column_id: c.id, sort: i, data: c.data.title === 'Ten' ? { html: 'Short' } : {} })) });
 // Cards on the screen from the start, so that what follows is a pan.
@@ -162,7 +187,7 @@ await at(306500 * 0.3, 0, 0.3);
 const boxesOf = await page.evaluate(async (ids) => {
   const real = window.requestAnimationFrame.bind(window);
   const boxes = {};
-  for (let i = 0; i < 19; i++) {
+  for (let i = 0; i < 20; i++) {
     document.querySelector('.canvas').dispatchEvent(new WheelEvent('wheel', { deltaX: 100, deltaY: 0, bubbles: true, cancelable: true }));
     await new Promise(real);
     for (const el of document.querySelectorAll('.card-wait')) boxes[`${parseFloat(el.style.left)},${parseFloat(el.style.top)}`] = { h: el.offsetHeight, bg: getComputedStyle(el).backgroundColor };
@@ -171,9 +196,9 @@ const boxesOf = await page.evaluate(async (ids) => {
   return { boxes, cards: ids.map((id) => document.querySelector(`[data-card-id="${id}"]`)).map((el) => el && { h: el.offsetHeight, bg: getComputedStyle(el.querySelector('.color-swatch') || el).backgroundColor }) };
 }, kinds.map((c) => c.id));
 const pairs = kinds.map((c, i) => ({ type: c.type, box: boxesOf.boxes[`${c.x},${c.y}`], card: boxesOf.cards[i] }));
-const wrong = pairs.filter(({ type, box, card }) => box && (!card || box.h < card.h * 0.6 || box.h > card.h * 1.6 || (!['column', 'drawing', 'board'].includes(type) && box.bg !== card.bg)));
+const wrong = pairs.filter(({ type, box, card }) => box && (!card || box.h < card.h * 0.6 || box.h > card.h * 1.6 || (!['column', 'drawing', 'board', 'image'].includes(type) && box.bg !== card.bg)));
 const kindsSeen = new Set(pairs.filter((p) => p.box).map((p) => p.type));
-check(kindsSeen.size === 7 && !wrong.length, 'the box of each kind of card is about as big as the card, in its colour', JSON.stringify({ seen: [...kindsSeen], wrong }));
+check(kindsSeen.size === 9 && !wrong.length, 'the box of each kind of card is about as big as the card, in its colour', JSON.stringify({ seen: [...kindsSeen], wrong }));
 
 // Zooming out in one step: everything on the screen is there at once, not a few cards at a time. The page is looked
 // at in every frame, from the one that shows the new zoom.

@@ -1,11 +1,11 @@
 // Where cards land on a board that isn't open: in free space below everything on it, as they were
 // arranged before. Nobody drew that board here, so how tall its cards are is worked out from their
 // data and rounded up: a gap that is a bit too big is fine, a covered card is not.
-import { widthOf, youtubeId } from './Cards.jsx';
+import { widthOf } from './Cards.jsx';
 import { labelTag } from './Labels.jsx';
 import { isPdf } from './pdf.js';
 import { isVideo } from './video.js';
-import { escapeHtml, sanitize } from './util.js';
+import { escapeHtml, sanitize, youtubeId } from './util.js';
 
 const START = 40; // top-left corner of the first cards on an empty board
 const BELOW = 60; // space between the lowest card and what lands under it
