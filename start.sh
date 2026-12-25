@@ -50,7 +50,7 @@ echo
 echo "ZBoard on http://localhost:$port"
 [ -n "$ip" ] && echo "On your network: http://$ip:$port"
 if grep -qi microsoft /proc/version 2>/dev/null; then
-  echo "(WSL: phones reach it through Windows' own address; see README → Phone and other devices.)"
+  echo "(WSL: phones reach it through Windows' own address; see docs/guide.md → Phone and other devices.)"
 fi
 echo
 

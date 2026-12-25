@@ -377,6 +377,16 @@ round above (its first run, which also made the board).
 
 The other tests: 0.0 to 1.3% in both.
 
+Frames in each test's 3 seconds, and what the README's chart shows (frames / 3, rounded):
+
+| test | frames old | new | updates a second old | new |
+| --- | --- | --- | --- | --- |
+| zoom | 132 | 181 | 44 | 60 |
+| far pan | 22 | 122 | 7 | 41 |
+| far zoom | 122 | 181 | 41 | 60 |
+
+Most cards drawn at once, from the same two runs' Checks line: 3,865 old, 549 new.
+
 ### iPhone 13 Pro
 
 Taken by the owner 2026-12-23, the same build and board: Safari 27.2, screen 390×844 @3x, window 390×699,

@@ -81,20 +81,22 @@ zoom and a camera button that puts a photo straight on the board.
 ## From 7 to 41 updates a second
 
 We put 11,000 cards on one board and opened it on an iPad. Zoomed out and moving, it crawled at 7 updates a second.
-The board was drawing up to 3,865 cards to show a few hundred.
 
-So we borrowed two tricks from games: **draw only what is near the screen**, and **turn the board into one flat picture
-when you are far away**. The same test now draws at most 549 cards.
+ZBoard already drew only the cards near the screen, but "near" meant 600 pixels or more past every edge. Zoomed out,
+hundreds of tiny cards fit in that margin, so it drew up to 3,865 cards to show a few hundred. Now the margin is much
+thinner when you zoom out, and the same test draws at most 549.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/speed-dark.svg">
-  <img src="docs/screenshots/speed-light.svg" alt="Screen updates per second with 11,000 cards on an iPad. Zoom out and back: 44 before, 60 after. Zoom while far out: 41 before, 60 after. Move while far out: 7 before, 41 after." width="100%">
+  <img src="docs/screenshots/speed-light.svg" alt="Screen updates per second with 11,000 cards on an iPad. Zoom out and back: 44 before, 60 after. Zoom while far out: 41 before, 60 after. Move while far out: 7 before, 41 after." width="640">
 </picture>
 
-Moving while far out isn't at 60 yet. [Run the same test on your own device](https://endiluong.github.io/zboard/?bench=1)
-(the first run builds the 11,000 cards, which can take a few minutes), or read
-[how we measure](docs/perf-baseline.md). The engine underneath is on npm as
-[zboard-core](https://www.npmjs.com/package/zboard-core).
+Moving while far out isn't at 60 yet. The full numbers are in [how we measure](docs/perf-baseline.md#ipad), and you can
+[run the same test on your own device](https://endiluong.github.io/zboard/?bench=1). It fills your browser's demo with
+the 11,000 cards, which can take a few minutes. They stay there until you choose **Start over** in the demo's menu, which
+empties the whole demo.
+
+The engine underneath is on npm as [zboard-core](https://www.npmjs.com/package/zboard-core).
 
 ## Yours, and it stays that way
 
