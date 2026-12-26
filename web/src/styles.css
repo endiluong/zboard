@@ -329,7 +329,7 @@ input {
   width: 0;
   height: 0;
   transform-origin: 0 0;
-  will-change: transform; /* see sharp.ts in @zboard/dom: kept as a GPU layer so panning does not repaint */
+  will-change: transform; /* see sharp.ts in zboard-core-dom: kept as a GPU layer so panning does not repaint */
 }
 .empty-hint {
   position: absolute;

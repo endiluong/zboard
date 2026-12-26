@@ -1,6 +1,6 @@
 // Arrange > Pack tight: cards of different sizes fitted together by their real drawn sizes; cards that
 // overlap move as one; the "Add a caption" row of a selected picture doesn't count; only the selection moves; one undo puts it back. Then 300 cards, most never on screen.
-// The packing itself is tested without a browser in zboard-engine: packages/core/test/pack.test.ts.
+// The packing itself is tested without a browser in zboard-core: packages/core/test/pack.test.ts.
 // Needs a server on ZB_URL started from an empty data dir. SHOT_DIR (optional) gets screenshots.
 import { api, BASE, check, done, launch, login, sleep, solidPng } from './lib.mjs';
 

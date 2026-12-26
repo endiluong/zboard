@@ -39,7 +39,7 @@ What Zeview needs to know about this project. `/zeview:setup` wrote it on 2026-1
 | web-unit | `npm run check` at the root (saving, and what is drawn when zoomed out; also run by CI, `.github/workflows/web.yml`) | yes |
 | demo-server | `cd web && node demo/test.mjs` (also run by CI, `.github/workflows/pages.yml:34`) | yes |
 
-`web/` and `server/` have no linter, formatter or type checker. The board engine (`@zboard/*`, packed files in `web/vendor/`) has its own repo and checks, `endiluong/zboard-engine`: review only the version that comes in. E2E scripts (`e2e/step2.mjs` ... `step35-stacking.mjs`, `e2e/step8.sh` for the CLI) are linked per feature in `features/`.
+`web/` and `server/` have no linter, formatter or type checker. The board engine (`zboard-core`, `zboard-core-dom` and `zboard-core-react` on npm) has its own repo and checks, `endiluong/zboard-core`: review only the version that comes in. E2E scripts (`e2e/step2.mjs` ... `step35-stacking.mjs`, `e2e/step8.sh` for the CLI) are linked per feature in `features/`.
 
 ## Environments
 
