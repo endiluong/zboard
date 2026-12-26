@@ -1,4 +1,4 @@
-# The web app's unit tests and its build, with the board engine from web/vendor/.
+# The web app's unit tests and its build.
 name: Web app
 
 on:

@@ -7,7 +7,7 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 (cd server && npm ci --no-audit --no-fund)
-# At the root: web/ is an npm workspace. The board engine comes from web/vendor/.
+# At the root: web/ is an npm workspace.
 npm ci --no-audit --no-fund
 # e2e has no lockfile: never let npm write one.
 (cd e2e && npm install --no-save --no-package-lock --no-audit --no-fund)

@@ -423,8 +423,12 @@ npm install && npm run dev -w web                             # Vite on :5173, p
 ```
 
 `web/` is an npm workspace: install at the root, one `package-lock.json`. `server/` and `e2e/` are installed on
-their own. The board engine (pan, zoom, drag, resize, touch) has its own repo, `endiluong/zboard-engine`; ZBoard
-installs its packages from `web/vendor/`, see [web/vendor/README.md](../web/vendor/README.md).
+their own. The board engine (pan, zoom, drag, resize, touch) has its own repo,
+[zboard-core](https://github.com/endiluong/zboard-core), and comes from npm. To take a new version, name all three:
+
+```bash
+npm install -w web --save-exact zboard-core@latest zboard-core-dom@latest zboard-core-react@latest
+```
 
 Checks:
 

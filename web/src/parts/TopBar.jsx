@@ -1,6 +1,6 @@
 // The bar at the top. What stands where is in layout.js.
 import { useEffect, useState } from 'react';
-import { Host, Slot } from '@zboard/react';
+import { Host, Slot } from 'zboard-core-react';
 import { Icon } from '../icons.jsx';
 import { topLayout } from '../layout.js';
 import { isMaster } from '../role.js';

@@ -1,5 +1,5 @@
 import { Fragment, Suspense, lazy, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { defineElementTypes } from '@zboard/react';
+import { defineElementTypes } from 'zboard-core-react';
 import { cardFileId, hostOf, htmlText, isWebLink, sanitize, uid, youtubeId } from './util.js';
 import { isCutout, isHex, sizesOf } from './cardSizes.js';
 import { canAdd, owns } from './role.js';

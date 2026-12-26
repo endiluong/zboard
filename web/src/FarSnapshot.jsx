@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { strokePath } from './ink.js';
-import { stackOrder } from '@zboard/core';
+import { stackOrder } from 'zboard-core';
 import { cardFileId } from './util.js';
 
 // Far out (cards only a few dozen pixels wide) Chrome repaints every image on every pan frame,

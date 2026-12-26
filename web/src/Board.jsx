@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { bornOrder, boundsOf, createBoard, edgePoint, intersects, packTight, stackOrder } from '@zboard/core';
-import { boxIn, drawResize } from '@zboard/dom';
-import { BoardProvider, Canvas, FIRST_SIZE, Host, Slot, useBoard, useBoardEvent } from '@zboard/react';
+import { bornOrder, boundsOf, createBoard, edgePoint, intersects, packTight, stackOrder } from 'zboard-core';
+import { boxIn, drawResize } from 'zboard-core-dom';
+import { BoardProvider, Canvas, FIRST_SIZE, Host, Slot, useBoard, useBoardEvent } from 'zboard-core-react';
 import { api, openEvents, save, uploadFile, uploadFiles, uploadLimit } from './api.js';
 import { PIECE, cancelUpload, getJobs, onFinished, repickUpload, resumeUploads, retryUpload, startUpload, subscribe } from './uploads.js';
 import { bootDone } from './boot.js';
