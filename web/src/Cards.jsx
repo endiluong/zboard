@@ -67,8 +67,11 @@ export function SafeImg({ src, ...rest }) {
 }
 
 function placeCaretAtEnd(el) {
+  let last = el;
+  while (last.lastChild) last = last.lastChild;
   const range = document.createRange();
-  range.selectNodeContents(el);
+  // In the last line's own text, as a click there does: the format bar keeps such a cursor in its place.
+  range.selectNodeContents(last.nodeType === Node.TEXT_NODE ? last : el);
   range.collapse(false);
   const s = window.getSelection();
   s.removeAllRanges();
