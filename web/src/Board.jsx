@@ -489,6 +489,10 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         setEditing(full[0].id);
       }
       const ids = full.map((c) => c.id);
+      // The undo step is there from the start, not when the server has answered: Ctrl+Z right after must take back
+      // this, not the change before it. Its own save waits for this one (sync.js). A save that fails takes it off.
+      const forget = record && isMaster() ? pushUndo(() => deleteCards(ids, { record: false })) : null;
+      if (forget && edit) makings.current.set(ids[0], forget);
       try {
         const { cards: made } = await sync.save({ ids, made: new Map(drawn.map((c) => [c.id, c])) }, async () => {
           const answer = await save('POST', `/api/boards/${encodeURIComponent(boardId)}/cards`, { cards: full });
@@ -496,12 +500,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           return answer;
         });
         applyCards(made);
-        if (record && isMaster()) {
-          const forget = pushUndo(() => deleteCards(ids, { record: false }));
-          if (edit) makings.current.set(ids[0], forget);
-        }
         return made;
       } catch (e) {
+        forget?.();
         setCards((p) => {
           const n = { ...p };
           for (const id of ids) delete n[id];
@@ -531,17 +532,22 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       });
       setArrows((p) => Object.fromEntries(Object.entries(p).filter(([, a]) => !gone.has(a.from_card) && !gone.has(a.to_card))));
       setSel((s) => (s.size ? new Set([...s].filter((id) => !gone.has(id))) : s));
+      const saved = sync.save({ ids: gone, gone }, () => save('POST', '/api/cards/delete', { ids }));
+      const forget =
+        record &&
+        pushUndo(async () => {
+          const answer = await saved.catch(() => null); // undone before the server has answered
+          if (!answer) return; // it said no: they are still there
+          const { snapshot } = answer;
+          const r = await sync.save({ ids: gone, made: new Map() }, () => save('POST', '/api/restore', { snapshot }));
+          applyCards(r.cards);
+          applyArrows(r.arrows);
+        });
       try {
-        const { snapshot } = await sync.save({ ids: gone, gone }, () => save('POST', '/api/cards/delete', { ids }));
-        if (record) {
-          pushUndo(async () => {
-            const r = await sync.save({ ids: gone, made: new Map() }, () => save('POST', '/api/restore', { snapshot }));
-            applyCards(r.cards);
-            applyArrows(r.arrows);
-          });
-        }
+        await saved;
         return true;
       } catch (e) {
+        if (forget) forget();
         saveFailed(e);
       }
     },
@@ -588,11 +594,12 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       if (!canAdd()) return notify(VIEW_ONLY);
       const arrow = { id, board_id: boardId, from_card: from, to_card: to, label, color, data, owner_id: whoAmI().key_id };
       setArrows((p) => ({ ...p, [id]: arrow }));
+      const forget = record && isMaster() ? pushUndo(() => deleteArrowRef.current(id, { record: false })) : null;
       try {
         const r = await sync.save({ ids: [id, from, to], made: new Map([[id, arrow]]) }, () => save('POST', `/api/boards/${encodeURIComponent(boardId)}/arrows`, { id, from_card: from, to_card: to, label, color, data }));
         applyArrows([r.arrow]);
-        if (record && isMaster()) pushUndo(() => deleteArrowRef.current(id, { record: false }));
       } catch (e) {
+        forget?.();
         applyArrows([], [id]);
         saveFailed(e);
       }
@@ -606,10 +613,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       const a = S.current.arrows[id];
       applyArrows([], [id]);
       setSelArrow(null);
+      const forget = record && a ? pushUndo(() => createArrow(a.from_card, a.to_card, { record: false, id: a.id, label: a.label, color: a.color, data: a.data })) : null;
       try {
         await sync.save({ ids: [id], gone: [id] }, () => save('DELETE', `/api/arrows/${id}`));
-        if (record && a) pushUndo(() => createArrow(a.from_card, a.to_card, { record: false, id: a.id, label: a.label, color: a.color, data: a.data }));
       } catch (e) {
+        forget?.();
         saveFailed(e);
       }
     },
