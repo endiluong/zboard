@@ -5,7 +5,7 @@ import { isCutout, isHex, sizesOf } from './cardSizes.js';
 import { canAdd, owns } from './role.js';
 import { Icon } from './icons.jsx';
 import { CoverTile } from './Cover.jsx';
-import { strokePath } from './ink.js';
+import { inkView, strokePath } from './ink.js';
 import { LabelChips, fitLabels, labelRows } from './Labels.jsx';
 import { rotatedImgStyle } from './ImageEditor.jsx';
 import { inkFor } from './Cover.jsx';
@@ -256,6 +256,7 @@ function ImageBody({ card, editing, selected, inColumn, file, actions, lowRes, l
       style={edited ? rotatedImgStyle(rot, rw, rh) : undefined}
     />
   );
+  const ink = d.ink?.strokes?.length > 0 && inkView(d, file);
   return (
     <>
       <div className="img-wrap" style={{ aspectRatio: ratio, backgroundColor: !file?.alpha && file?.color ? file.color : undefined }}>
@@ -267,11 +268,13 @@ function ImageBody({ card, editing, selected, inColumn, file, actions, lowRes, l
           img
         )}
         <LabelChips labels={d.labels} fit={labelFit} />
-        {d.ink?.strokes?.length > 0 && (
-          <svg className="img-ink" viewBox={`0 0 ${d.ink.vw || 1000} ${d.ink.vh || 1000}`} preserveAspectRatio="none">
-            {d.ink.strokes.map((st, i) => (
-              <path key={i} d={strokePath(st)} fill={st.c} />
-            ))}
+        {ink && (
+          <svg className="img-ink" viewBox={`0 0 ${ink.w} ${ink.h}`} preserveAspectRatio="none">
+            <g transform={`matrix(${ink.m.join(' ')})`}>
+              {d.ink.strokes.map((st, i) => (
+                <path key={i} d={strokePath(st)} fill={st.c} />
+              ))}
+            </g>
           </svg>
         )}
       </div>
@@ -840,7 +843,7 @@ const TYPES = {
     text: ({ data: d }) => [d?.title, ...(d?.items || []).map((i) => `${i.done ? '[x]' : '[ ]'} ${i.text}`)].filter(Boolean).join('\n'),
   },
   // A picture or file card never grows for its chips: its picture would grow with it and cover its neighbours.
-  image: { Body: ImageBody, width: 240, open: (c, app) => c.data.fileId && app.showPicture(c.data.fileId), chips: false, chipsMax: 0 },
+  image: { Body: ImageBody, width: 240, open: (c, app) => c.data.fileId && app.showPicture({ cardId: c.id, fileId: c.data.fileId }), chips: false, chipsMax: 0 },
   file: { Body: FileBody, width: 220, open: (c, app) => c.data.fileId && app.openFile(c), chips: false, chipsMax: 0 },
   link: {
     Body: LinkBody,

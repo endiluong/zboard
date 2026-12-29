@@ -1069,7 +1069,7 @@ img[data-img='loading'] {
 }
 /* ImageViewer.jsx places the image at its natural size and scales it with a transform: fitted to
    the screen on open, zoomed and panned from there. */
-.lightbox img {
+.iv-pic {
   position: absolute;
   left: 0;
   top: 0;
@@ -1077,6 +1077,10 @@ img[data-img='loading'] {
   max-height: none;
   transform-origin: 0 0;
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+}
+.lightbox img {
+  max-width: none;
+  max-height: none;
   cursor: zoom-in;
   -webkit-user-drag: none;
 }
@@ -1099,7 +1103,8 @@ img[data-img='loading'] {
   color: #f5f5f4;
   z-index: 1;
 }
-.iv-bar button {
+.iv-bar button,
+.iv-bar .iv-btn {
   border: 0;
   background: none;
   color: inherit;
@@ -1114,7 +1119,8 @@ img[data-img='loading'] {
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
-.iv-bar button:hover:not(:disabled) {
+.iv-bar button:hover:not(:disabled),
+.iv-bar .iv-btn:hover {
   background: rgba(255, 255, 255, 0.14);
 }
 .iv-bar button:disabled {
@@ -1123,6 +1129,29 @@ img[data-img='loading'] {
 }
 .iv-bar .iv-pct {
   min-width: 52px;
+}
+.iv-popwrap {
+  position: relative;
+}
+.iv-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  display: grid;
+  padding: 4px;
+  background: rgba(30, 29, 27, 0.94);
+  border-radius: 10px;
+  white-space: nowrap;
+}
+.iv-pop a {
+  padding: 9px 14px;
+  border-radius: 7px;
+  color: inherit;
+  font-size: 13px;
+  text-decoration: none;
+}
+.iv-pop a:hover {
+  background: rgba(255, 255, 255, 0.14);
 }
 .iv-sep {
   width: 1px;
@@ -2910,6 +2939,12 @@ kbd {
 }
 .draw-dim {
   fill: rgba(244, 243, 239, 0.7);
+}
+.lightbox .draw-dim {
+  fill: none;
+}
+.lightbox .draw-bar {
+  bottom: max(20px, env(safe-area-inset-bottom));
 }
 .draw-frame {
   fill: none;

@@ -28,7 +28,7 @@ import { createCardIndex } from './cardIndex.js';
 import { CULL_AFTER, cullKeyAt } from './culling.js';
 import { useSteppedCards } from './useSteppedCards.js';
 import DrawLayer from './Draw.jsx';
-import { inkBounds, mapStrokes } from './ink.js';
+import { inkBounds, inkFromFrame, inkInFrame, mapStrokes, wholePictureInk } from './ink.js';
 import SavedPanel, { CLIP_DRAG_TYPE } from './SavedPanel.jsx';
 import { madeBoards, openBoard, saveFailed, sync } from './saves.js';
 import { patched } from './sync.js';
@@ -133,7 +133,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const [lift, setLift] = useState(null); // { id, v }: a card held on a touch screen (styles.css, [data-lift])
   const [tempArrow, setTempArrow] = useState(null);
   const [ghost, setGhost] = useState(null);
-  const [lightbox, setLightbox] = useState(null);
+  const [lightbox, setLightbox] = useState(null); // the picture open full screen: { cardId, fileId }
   const [reader, setReader] = useState(null); // the PDF or text file open full screen: { fileId, page, at }
   const [player, setPlayer] = useState(null); // the video playing full screen: { cardId, fileId, at, paused }
   const [clip, setClip] = useState(null); // what is open inside a card (one at a time): a video { cardId, at, paused } or a reader { cardId, read: true }
@@ -870,6 +870,17 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
 
   // ---------- card actions (passed to cards) ----------
   const stopEdit = useCallback((id) => setEditing((e) => (e === id ? null : e)), []);
+  // The drawing on an image card: strokes drawn over its picture where that filled `frame`. shown: the
+  // crop and turn the picture had there; size: the picture's, when the viewer measured it.
+  const saveInk = useCallback(
+    (id, strokes, frame, shown, size) => {
+      const c = S.current.cards[id];
+      if (!c) return;
+      const ink = inkFromFrame(strokes, shown || c.data, size || S.current.files[c.data.fileId], frame);
+      patchCards([{ id, data: { ink } }], () => patchCards([{ id, data: { ink: c.data.ink ?? null } }]));
+    },
+    [patchCards]
+  );
   // Strokes (board units) become a drawing card sitting exactly where they were drawn.
   const saveDrawing = useCallback(
     async (strokes) => {
@@ -879,9 +890,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       const old = d.cardId ? S.current.cards[d.cardId] : null;
       if (d.kind === 'ink') {
         if (!old) return;
-        const k = 1000 / d.frame.w;
-        const ink = strokes.length ? { strokes: mapStrokes(strokes, k, -d.frame.x * k, -d.frame.y * k), vw: 1000, vh: Math.round(d.frame.h * k) } : null;
-        patchCards([{ id: old.id, data: { ink } }], () => patchCards([{ id: old.id, data: { ink: old.data.ink ?? null } }]));
+        saveInk(old.id, strokes, d.frame);
         setSel(new Set([old.id]));
         return;
       }
@@ -904,7 +913,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         if (made) setSel(new Set([made.id]));
       }
     },
-    [patchCards, createCards, deleteCards]
+    [patchCards, createCards, deleteCards, saveInk]
   );
 
   // Add or remove a label on every selected card (one undo step).
@@ -1076,7 +1085,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     setDrawing({ cardId: c.id, strokes: mapStrokes(c.data.strokes || [], k, c.x, c.y) });
   }, []);
 
-  // Draw on an image: strokes are kept on the image card in 1000-unit-wide image space.
+  // Draw on an image: strokes are kept on the image card, in units of its whole picture (ink.js).
   const openInk = useCallback((c) => {
     if (!owns(c)) return;
     const cardEl = worldRef.current?.querySelector(`[data-card-id="${CSS.escape(c.id)}"]`);
@@ -1086,8 +1095,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     setSel(EMPTY);
     setEditing(null);
     const frame = { x: r.x + cardEl.clientLeft + wrap.offsetLeft, y: r.y + cardEl.clientTop + wrap.offsetTop, w: wrap.offsetWidth, h: wrap.offsetHeight };
-    const ink = c.data.ink;
-    setDrawing({ cardId: c.id, kind: 'ink', frame, strokes: ink ? mapStrokes(ink.strokes, frame.w / (ink.vw || 1000), frame.x, frame.y) : [] });
+    setDrawing({ cardId: c.id, kind: 'ink', frame, strokes: inkInFrame(c.data, S.current.files[c.data.fileId], frame) });
   }, []);
 
   // Anything that isn't read or played downloads. target=_blank: in the home-screen app on an iPhone the
@@ -1993,7 +2001,14 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         onClose={() => setImgEdit(null)}
         onSave={({ crop, rotate }) => {
           const c = cards[imgEdit];
-          patchCards([{ id: c.id, data: { crop, rotate } }], () => patchCards([{ id: c.id, data: { crop: c.data.crop ?? null, rotate: c.data.rotate ?? 0 } }]));
+          const back = { crop: c.data.crop ?? null, rotate: c.data.rotate ?? 0 };
+          const data = { crop, rotate };
+          // A drawing saved the older way is tied to the old crop: move it to the whole picture first.
+          if (c.data.ink && c.data.ink.on !== 'picture') {
+            back.ink = c.data.ink;
+            data.ink = wholePictureInk(c.data, files[c.data.fileId]);
+          }
+          patchCards([{ id: c.id, data }], () => patchCards([{ id: c.id, data: back }]));
           setImgEdit(null);
         }}
       />
@@ -2044,7 +2059,16 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         onClose={() => setPlayer(null)}
       />
     ),
-    picture: lightbox && <ImageViewer key={lightbox} src={`/files/${lightbox}`} onClose={() => setLightbox(null)} />,
+    picture: lightbox && (
+      <ImageViewer
+        key={lightbox.fileId}
+        fileId={lightbox.fileId}
+        name={files[lightbox.fileId]?.name}
+        card={cards[lightbox.cardId]?.data.fileId === lightbox.fileId ? cards[lightbox.cardId] : null}
+        onSaveInk={saveInk}
+        onClose={() => setLightbox(null)}
+      />
+    ),
     toast: toast && <Toast toast={toast} onClose={() => setToast(null)} />,
   };
 

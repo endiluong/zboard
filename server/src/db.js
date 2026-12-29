@@ -239,7 +239,7 @@ function cleanData(type, data) {
   if (type === 'image') {
     if ('ink' in data) {
       const strokes = obj(data.ink) ? cleanStrokes(data.ink.strokes) : [];
-      data.ink = strokes.length ? { strokes, vw: size1(data.ink.vw), vh: size1(data.ink.vh) } : null;
+      data.ink = strokes.length ? { ...(data.ink.on === 'picture' ? { on: 'picture' } : {}), strokes, vw: size1(data.ink.vw), vh: size1(data.ink.vh) } : null;
     }
     if ('crop' in data) data.crop = cleanCrop(data.crop);
     if ('rotate' in data) data.rotate = [0, 90, 180, 270].includes(Number(data.rotate)) ? Number(data.rotate) : 0;
