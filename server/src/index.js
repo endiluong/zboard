@@ -12,7 +12,8 @@ import { ZipArchive } from 'archiver';
 import { createStore, HttpError, isId, newId } from './db.js';
 import { allows, createAccess } from './access.js';
 import { isHash } from './password.js';
-import { drawingSvg, pictureInkSvg } from './ink.js';
+import { drawingSvg, pageInks, pictureInkSvg } from './ink.js';
+import { drawOnPdf } from './pdfInk.js';
 import { importMilanote } from './milanote.js';
 import { createCleanup } from './cleanup.js';
 import { createBackupPlan } from './plan.js';
@@ -531,6 +532,29 @@ app.get('/api/cards/:id/picture', async (req, res) => {
   const name = `${path.basename(f.name || 'image', path.extname(f.name || ''))} (with drawing).${png ? 'png' : 'jpg'}`;
   res.set({ 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`, 'Cache-Control': 'no-store' });
   res.type(png ? 'png' : 'jpg').send(out);
+});
+
+// Download with drawings: a PDF card's file with what was drawn on its pages. The whole file is held in memory
+// while it is made, so very big ones are refused.
+const MAX_DRAWN_PDF_MB = 200;
+app.get('/api/cards/:id/pdf', async (req, res) => {
+  const card = store.getCard(req.params.id);
+  const inks = card?.type === 'file' ? pageInks(card.data) : [];
+  if (!inks.length) throw new HttpError(404, 'No PDF with drawings there');
+  const f = fileOr404(card.data.fileId);
+  if (!isPdf(f)) throw new HttpError(404, 'No PDF with drawings there');
+  if (!fs.existsSync(originalPath(f))) throw new HttpError(404, 'File is missing on disk');
+  if (f.size > MAX_DRAWN_PDF_MB * 1024 * 1024) throw new HttpError(413, `PDFs over ${MAX_DRAWN_PDF_MB} MB can only be downloaded without their drawings`);
+  let out;
+  try {
+    out = await drawOnPdf(await fs.promises.readFile(originalPath(f)), inks);
+  } catch (e) {
+    console.error(`Drawings on ${f.id}:`, e.message);
+    throw new HttpError(422, "The drawings can't be added to this PDF (it may be locked or damaged). Download the original instead.");
+  }
+  const name = `${path.basename(f.name || 'Document', path.extname(f.name || ''))} (with drawings).pdf`;
+  res.set({ 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`, 'Cache-Control': 'no-store' });
+  res.type('pdf').send(out);
 });
 
 async function sendRender(res, query, image) {

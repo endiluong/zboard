@@ -1,5 +1,7 @@
 import { setInClipper } from './clipper.js';
 import { DEMO } from './demo.js';
+import { pageInks } from './ink.js';
+import { isPdf } from './pdf.js';
 import { canAdd, isMaster, owns } from './role.js';
 import { readable } from './text.js';
 import { TOOLS } from './tools.js';
@@ -33,6 +35,7 @@ export function menuItems({ ids, at }, { cards: cs, files, boards, ...app }) {
     single && (opens || own) && { label: readFile ? 'Read' : opens ? 'Open' : 'Edit', icon: opens ? 'open' : 'edit', shortcut: opens ? 'Dbl-click' : 'Enter', onClick: () => (opens ? app.openCard(single) : app.startEdit(single.id)) },
     readFile && { label: 'Read here', icon: 'book', onClick: () => app.readInCard(single.id) },
     readFile && { label: 'Download', icon: 'download', onClick: () => app.downloadFile(readFile) },
+    own && readFile && isPdf(readFile) && { label: pageInks(single.data).length ? 'Edit drawings on PDF' : 'Draw on PDF', icon: 'draw', onClick: () => app.drawOnPdf(single) },
     single && own && opens && single.type !== 'image' && single.type !== 'file' && { label: single.type === 'board' ? 'Rename' : 'Edit link', icon: 'edit', shortcut: 'Enter', onClick: () => app.startEdit(single.id) },
     own && single?.type === 'board' && { label: 'Change cover', icon: 'palette', onClick: () => app.toggleCover(single.id, true) },
     isMaster() && child && { label: child.clipper ? 'Hide from Clipper list' : 'Show in Clipper list', icon: 'inbox', onClick: () => setInClipper(child, !child.clipper).catch(app.notify) },

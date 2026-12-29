@@ -228,7 +228,9 @@ function cleanCrop(c) {
   const h = Math.min(1 - y, Math.max(0.02, f(c.h)));
   return x < 0.001 && y < 0.001 && w > 0.999 && h > 0.999 ? null : { x, y, w, h };
 }
-// Drawing cards hold strokes; images may carry strokes drawn over them (data.ink).
+// Drawing cards hold strokes; images may carry strokes drawn over them (data.ink), and PDFs on each page
+// (data.ink_p1, data.ink_p2, …; as in ink.js, which the demo's build can't load here).
+const PAGE_INK = /^ink_p[1-9]\d{0,5}$/;
 function cleanData(type, data) {
   const labels = 'labels' in data ? { labels: cleanLabels(data.labels) } : {};
   if ('strip' in data) data = { ...data, strip: HEX.test(data.strip) ? data.strip.toLowerCase() : null }; // top-strip colour
@@ -236,6 +238,14 @@ function cleanData(type, data) {
   // Colour cards: one swatch, its hex and a name.
   if (type === 'color') return { ...data, ...labels, hex: HEX.test(data.hex) ? data.hex.toLowerCase() : '#ecbc1c', name: typeof data.name === 'string' ? data.name.trim().slice(0, 60) : '' };
   data = { ...data, ...labels };
+  if (type === 'file') {
+    for (const k of Object.keys(data)) {
+      if (!PAGE_INK.test(k)) continue;
+      const strokes = obj(data[k]) ? cleanStrokes(data[k].strokes) : [];
+      if (strokes.length) data[k] = { strokes, vw: size1(data[k].vw), vh: size1(data[k].vh) };
+      else delete data[k];
+    }
+  }
   if (type === 'image') {
     if ('ink' in data) {
       const strokes = obj(data.ink) ? cleanStrokes(data.ink.strokes) : [];

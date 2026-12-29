@@ -5,7 +5,7 @@ import { isCutout, isHex, sizesOf } from './cardSizes.js';
 import { canAdd, owns } from './role.js';
 import { Icon } from './icons.jsx';
 import { CoverTile } from './Cover.jsx';
-import { inkView, strokePath } from './ink.js';
+import { inkView, pageInkKey, strokePath } from './ink.js';
 import { LabelChips, fitLabels, labelRows } from './Labels.jsx';
 import { rotatedImgStyle } from './ImageEditor.jsx';
 import { inkFor } from './Cover.jsx';
@@ -401,12 +401,12 @@ export const hidePdfLabels = () => labelsShown.clear();
 // A PDF, Markdown or text file open inside its card (one at a time, like a video: Board.jsx `clip`).
 // It takes the place of the card's picture, the same size, so the card doesn't jump. Drag the card by its
 // name strip; ✕ or Escape closes it.
-function CardReader({ file, pdf, box, scale, page, at }) {
+function CardReader({ file, data, pdf, box, scale, page, at }) {
   return (
     <div className={'card-reader' + (pdf ? ' is-pdf' : '')} style={box}>
       {pdf ? (
         <Suspense fallback={<div className="card-reader-msg" />}>
-          <CardPdf file={file} scale={scale} onPage={(n, of) => page.set(n, of)} />
+          <CardPdf file={file} data={data} scale={scale} onPage={(n, of) => page.set(n, of)} />
         </Suspense>
       ) : (
         <CardText file={file} at={at} />
@@ -491,6 +491,7 @@ function FileBody({ card, editing, selected, inColumn, colW, file, actions, lowR
       ) : reading ? (
         <CardReader
           file={file}
+          data={d}
           pdf={pdf}
           box={pageBox || (pdf ? { aspectRatio: '3 / 4' } : null)}
           scale={settledS}
@@ -501,6 +502,13 @@ function FileBody({ card, editing, selected, inColumn, colW, file, actions, lowR
         <div className={'img-wrap file-page' + (beside ? ' labels-beside' : '')} style={{ ...(pageBox || { aspectRatio: `${file.width} / ${Math.min(file.height, file.width * MAX_TALL.video)}` }), backgroundColor: file.color || '#ffffff' }}>
           {/* ?v: a redrawn preview gets a new address, so no cache shows the old one. */}
           <SafeImg src={`/files/${fileId}/${sizeName(lowRes)}?v=${file.width}x${file.height}`} alt={file.name || ''} draggable={false} loading="lazy" decoding="async" />
+          {pdf && d[pageInkKey(1)]?.strokes && (
+            <svg className="img-ink" viewBox={`0 0 ${d[pageInkKey(1)].vw} ${d[pageInkKey(1)].vh}`} preserveAspectRatio="xMidYMin slice">
+              {d[pageInkKey(1)].strokes.map((st, i) => (
+                <path key={i} d={strokePath(st)} fill={st.c} />
+              ))}
+            </svg>
+          )}
           {video && (
             <>
               <button className="file-play" onClick={() => actions.playInCard(card.id)} aria-label="Play video" data-tip="Play here">

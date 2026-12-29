@@ -134,7 +134,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const [tempArrow, setTempArrow] = useState(null);
   const [ghost, setGhost] = useState(null);
   const [lightbox, setLightbox] = useState(null); // the picture open full screen: { cardId, fileId }
-  const [reader, setReader] = useState(null); // the PDF or text file open full screen: { fileId, page, at }
+  const [reader, setReader] = useState(null); // the PDF or text file open full screen: { fileId, cardId, page, at, draw }
   const [player, setPlayer] = useState(null); // the video playing full screen: { cardId, fileId, at, paused }
   const [clip, setClip] = useState(null); // what is open inside a card (one at a time): a video { cardId, at, paused } or a reader { cardId, read: true }
   const [uploads, setUploads] = useState([]); // files on their way up, shown as placeholder cards
@@ -877,6 +877,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   );
 
   // ---------- card actions (passed to cards) ----------
+  const readCard = reader && cards[reader.cardId]?.data.fileId === reader.fileId ? cards[reader.cardId] : null; // the card the reader was opened from
   const stopEdit = useCallback((id) => setEditing((e) => (e === id ? null : e)), []);
   // The drawing on an image card: strokes drawn over its picture where that filled `frame`. shown: the
   // crop and turn the picture had there; size: the picture's, when the viewer measured it.
@@ -889,6 +890,12 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     },
     [patchCards]
   );
+  // The drawings on a PDF card's pages: the pages that changed, { ink_p3: ink or null }.
+  const savePageInk = (changed) => {
+    const c = readCard;
+    const back = Object.fromEntries(Object.keys(changed).map((k) => [k, c.data[k] ?? null]));
+    patchCards([{ id: c.id, data: changed }], () => patchCards([{ id: c.id, data: back }]));
+  };
   // Strokes (board units) become a drawing card sitting exactly where they were drawn.
   const saveDrawing = useCallback(
     async (strokes) => {
@@ -1069,7 +1076,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       // A PDF or text file read inside its card, and from there full screen at the same page or place.
       readInCard: (id) => setClip({ cardId: id, read: true }),
       readFull: (id, where) => {
-        setReader({ fileId: S.current.cards[id].data.fileId, ...where });
+        setReader({ fileId: S.current.cards[id].data.fileId, cardId: id, ...where });
         setClip(null);
       },
       closeClip: () => setClip(null),
@@ -1134,7 +1141,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         // A browser that can't run pdf.js gets the PDF in its own viewer, in a new window (over the app
         // with a Done button when ZBoard runs from the home screen). The reader is never mounted then,
         // so nothing flashes first.
-        if (readable(f)) return setReader({ fileId });
+        if (readable(f)) return setReader({ fileId, cardId: id });
         if (isPdf(f)) return void window.open(fileUrl(fileId), '_blank', 'noopener');
         if (isVideo(f)) return playFull(id);
         downloadFile(f || { id: fileId });
@@ -1953,7 +1960,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const app = {
     ...{ notify, undo, selectAll, fitAll, canMove, openCard, startEdit, openDrawing, openInk, openMoveTo, downloadFile, pickColourFrom, deleteCards, duplicate },
     ...{ setColor, setStrip, toggleLabel, arrangeGrid, arrangeByLabel, arrangeTight, evenImages, bringToFront, sendToBack, patchArrow, deleteArrow, copy, pasteAt },
-    ...{ editCard: actions.editCard, readInCard: actions.readInCard, editImage: setImgEdit, openTool: input.onToolDown },
+    ...{ editCard: actions.editCard, readInCard: actions.readInCard, editImage: setImgEdit, drawOnPdf: (c) => setReader({ fileId: c.data.fileId, cardId: c.id, draw: true }), openTool: input.onToolDown },
     addTool(kind, at) {
       const c = centerWorld();
       addTool(kind, at || { x: Math.round(c.x - cardTypes.get(kind).width / 2), y: Math.round(c.y - 60) });
@@ -2050,7 +2057,14 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     reader: reader && files[reader.fileId] && (
       <Suspense fallback={<div className={isPdf(files[reader.fileId]) ? 'pdf-reader pdf-loading' : 'text-reader text-loading'}>Opening…</div>}>
         {isPdf(files[reader.fileId]) ? (
-          <PdfReader file={files[reader.fileId]} startPage={reader.page} onClose={() => setReader(null)} />
+          <PdfReader
+            file={files[reader.fileId]}
+            startPage={reader.page}
+            card={readCard}
+            draw={reader.draw}
+            onSaveInk={readCard && owns(readCard) ? savePageInk : undefined}
+            onClose={() => setReader(null)}
+          />
         ) : (
           <TextReader file={files[reader.fileId]} at={reader.at} onClose={closeReader} />
         )}

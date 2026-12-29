@@ -5,7 +5,8 @@ import ColorPicker from '../ColorPicker.jsx';
 import { DEMO } from '../demo.js';
 import { Icon } from '../icons.jsx';
 import LabelPicker from '../Labels.jsx';
-import { fileUrl } from '../pdf.js';
+import { pageInks } from '../ink.js';
+import { fileUrl, isPdf } from '../pdf.js';
 import { canAdd, isMaster, mayArrange, owns } from '../role.js';
 import { readable } from '../text.js';
 import { TOOLS } from '../tools.js';
@@ -74,7 +75,10 @@ export default function Toolbar({ app, cards, files, sel, arrow, hidden, moving 
         out.push(act('Edit', 'crop', () => editImage(single.id), { aria: 'Edit image', tip: 'Crop and rotate' }), act('Caption', 'caption', () => editCard(single.id), { tip: 'Caption (searchable)' }));
       } else if (t === 'file') {
         const read = readable(files[single.data.fileId]);
-        out.push(act(read ? 'Read' : 'Download', read ? 'open' : 'download', () => openCard(single), { tip: read ? 'Read (double-click)' : 'Download' }), act('Caption', 'caption', () => editCard(single.id), { tip: 'Caption (searchable)' }));
+        const pdf = read && isPdf(files[single.data.fileId]);
+        out.push(act(read ? 'Read' : 'Download', read ? 'open' : 'download', () => openCard(single), { tip: read ? 'Read (double-click)' : 'Download' }));
+        if (pdf) out.push(act('Draw on', 'draw', () => app.drawOnPdf(single), { aria: 'Draw on PDF', tip: 'Draw on its pages' }));
+        out.push(act('Caption', 'caption', () => editCard(single.id), { tip: 'Caption (searchable)' }));
       } else if (t === 'drawing') out.push(act('Edit', 'draw', () => openDrawing(single), { aria: 'Edit drawing', tip: 'Edit drawing (double-click)' }));
       else out.push(act('Edit', 'edit', () => startEdit(single.id), { tip: 'Edit (Enter)' }));
     }
@@ -175,6 +179,7 @@ export default function Toolbar({ app, cards, files, sel, arrow, hidden, moving 
         const f = files[single.data.fileId];
         if (readable(f)) rows.push(row('Read', 'open', () => openCard(single)), row('Read here', 'book', () => readInCard(single.id)));
         rows.push(row('Download', 'download', null, { href: fileUrl(single.data.fileId), download: f?.name || 'file' }));
+        if (!DEMO && pageInks(single.data).length) rows.push(row('Download with drawings', 'download', null, { href: `/api/cards/${single.id}/pdf`, download: '' }));
       }
       rows.push(
         canAdd() && row('Duplicate', 'duplicate', () => duplicate(ids), { keys: 'Ctrl+D' }),
