@@ -85,6 +85,14 @@ await page.touchscreen.tap(320, 300);
 await sleep(500);
 check((await say.count()) === 0, 'a tap on empty board takes it back');
 await arrow.tap();
+await touch('touchStart', [[320, 300]]);
+await sleep(700);
+await touch('touchEnd', []);
+await page.locator('.ctx-menu').waitFor();
+check((await say.count()) === 0, 'so does a finger that rests there, for the menu');
+await page.keyboard.press('Escape');
+if (!(await arrow.count())) await pick(far);
+await arrow.tap();
 await page.locator('.tb-actions').getByRole('button', { name: 'Cancel' }).tap();
 check((await say.count()) === 0 && (await arrow.isVisible()), 'so does Cancel');
 await arrow.tap();
@@ -148,6 +156,19 @@ for (const [width, height] of [[844, 390], [740, 360]]) {
     await shot(`${width}-${name}`);
   }
 }
+
+// Lower still, as under a browser's address bar: a finger scrolls the bar to the last action, and none gets smaller.
+await page.setViewportSize({ width: 800, height: 300 });
+await sleep(500);
+const last = page.getByRole('button', { name: 'More actions' });
+if (!(await last.count())) await card(own).tap({ position: { x: 100, y: 12 } });
+await sleep(500);
+await touch('touchStart', [[38, 250]]);
+for (let i = 1; i <= 8; i++) await touch('touchMove', [[38, 250 - i * 20]]);
+await touch('touchEnd', []);
+await sleep(500);
+check((await inView('[aria-label="More actions"]')) && (await last.evaluate((b) => b.offsetHeight >= 40 && b.querySelector('svg').getBoundingClientRect().height >= 20)), '800x300: the bar scrolls to More, with buttons of 40 px');
+await shot('800-scrolled');
 
 const { page: mouse } = await login(browser);
 await mouse.goto(page.url());

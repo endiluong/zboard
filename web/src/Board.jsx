@@ -1594,7 +1594,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const input = useBoardInput(engine, {
     ...{ S, boardId, cards, sel, selArrow, rects, pointer, space, isMac: IS_MAC, idAt: cardIdAt, canvas: () => canvasRef.current, cardNode },
     ...{ setCards, setSel, setSelArrow, setBox, setHint, setDragIds, setTempArrow, setGhost, setEditing, liftCard },
-    ...{ load, patchCards, moveCards, createArrow, suckInto, shrinkDragged, stopTyping, openMenu: showMenu },
+    ...{ load, patchCards, moveCards, createArrow, suckInto, shrinkDragged, stopTyping, openMenu: (...at) => (setConnecting(null), showMenu(...at)) },
     raise: (z) => (zHigh.current = Math.max(zHigh.current, z)), // new cards go above what was dragged
     searchTag: (tag) => window.dispatchEvent(new CustomEvent('zb:search', { detail: { tag } })),
     create(kind, how, at, column) {

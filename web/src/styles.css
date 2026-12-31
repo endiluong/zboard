@@ -3478,7 +3478,7 @@ button.move-fold:hover {
   display: none;
 }
 /* A phone held sideways: the bar on the left is as short as the bottom one is narrow. The same actions are under More,
-   the others share the height, and what opens beside the bar stays on the screen. */
+   the others share the height, down to 40 px each: then the bar scrolls. What opens beside it stays on the screen. */
 @media (min-width: 701px) and (max-height: 560px) {
   .toolbar {
     grid-template-rows: minmax(0, 1fr);
@@ -3486,12 +3486,16 @@ button.move-fold:hover {
   }
   .tb-panel {
     height: 100%;
+    gap: 0;
+    overflow-y: auto;
+    scrollbar-width: none;
   }
   .tool {
     flex: 0 1 53px;
-    min-height: 0;
+    min-height: 40px;
     padding: 0;
     justify-content: center;
+    touch-action: pan-y;
   }
   .tool-extra,
   .tool-sep {
