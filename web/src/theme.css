@@ -1,0 +1,62 @@
+/* Every colour of the pages and the boards, light and dark (the script in index.html says which one is on). Light: ZBoard's own.
+   Dark is soft on purpose: light gray on dark gray, never white on black. Text keeps at least 4.5 to 1. */
+:root {
+  --bg: #f4f3ef; --dot: #d6d3cb; --panel: #fff; --column: rgba(255, 255, 255, 0.55); --line: #e2dfd7; --line-2: #c9c5ba;
+  --ink: #23221f; --ink-2: #6b6860; --arrow: #8a867c;
+  --accent: #2f6fde; --accent-soft: rgba(47, 111, 222, 0.14); --on-accent: #fff; --danger: #c93a32; --on-danger: #fff;
+  --yellow: #fff3b8; --mark: #ffe58a; --almost: #c98a1b;
+  --c-yellow: #fff3b8; --c-green: #d8f2d0; --c-blue: #d6e6ff; --c-pink: #ffd9e4; --c-purple: #e7dcff; --c-grey: #e6e4df;
+  --own: 100%; /* how much of a colour somebody chose themselves is left; the rest is the background's */
+  --tip: #23221f; --on-tip: #fff; --on-tip-accent: #8fb6ff;
+  --veil: rgba(244, 243, 239, 0.65); --scrim: rgba(30, 28, 24, 0.28); --spin: rgba(0, 0, 0, 0.1); --spin-2: rgba(0, 0, 0, 0.45);
+  --wait: #fdf3e1; --on-wait: #8a5a0b; --failed: #fdeceb; --on-failed: #b42d2d; --failed-line: #f3b4b2; --info: #eef3fd;
+  --reader: #3b3a37; --reader-bar: #23221f; --on-reader: #fff;
+  --code: #f6f8fa; --code-line: #e6e8eb; --code-word: #efede7; --stripe: #fbfaf8;
+  --hl-red: #cf222e; --hl-purple: #8250df; --hl-blue: #0550ae; --hl-navy: #0a3069; --hl-orange: #953800; --hl-gray: #6e7781; --hl-green: #116329; --hl-added: #dafbe1; --hl-gone: #ffebe9;
+  --shadow: 0 1px 2px rgba(30, 28, 24, 0.08), 0 2px 8px rgba(30, 28, 24, 0.06);
+  --shadow-lift: 0 6px 24px rgba(30, 28, 24, 0.18);
+  --radius: 6px;
+  color-scheme: light;
+}
+/* Also a plain card in a column that somebody gave a light colour (.light-bg, below). */
+:root[data-theme='dark'], [data-theme='dark'] .light-bg .card:not(.light-bg) {
+  --bg: #2b2b2d; --dot: #454548; --panel: #37373a; --column: rgba(62, 62, 65, 0.55); --line: #4a4a4e; --line-2: #67676c;
+  --ink: #d3d3d6; --ink-2: #a9a9ae; --arrow: #8c8c92;
+  --accent: #8fade0; --accent-soft: rgba(143, 173, 224, 0.2); --on-accent: #22262e; --danger: #e39089; --on-danger: #2d2020;
+  --yellow: #4b4634; --mark: #5d542f; --almost: #cfa45c;
+  --c-yellow: #4b4634; --c-green: #3a4a3b; --c-blue: #394558; --c-pink: #533f46; --c-purple: #463f58; --c-grey: #454548;
+  --own: 82%;
+  --tip: #505055; --on-tip: #e0e0e2; --on-tip-accent: #afc6ee;
+  --veil: rgba(43, 43, 45, 0.65); --scrim: rgba(20, 20, 22, 0.5); --spin: rgba(255, 255, 255, 0.12); --spin-2: rgba(255, 255, 255, 0.5);
+  --wait: #4a4233; --on-wait: #d8b577; --failed: #4a3737; --on-failed: #e8a7a1; --failed-line: #6b4a49; --info: #3a4352;
+  --reader: #2b2b2d; --reader-bar: #37373a; --on-reader: #d3d3d6;
+  --code: #303033; --code-line: #47474b; --code-word: #454549; --stripe: #3b3b3e;
+  --hl-red: #e09a95; --hl-purple: #bfa6e0; --hl-blue: #93b4e0; --hl-navy: #a9bfd8; --hl-orange: #d9aa80; --hl-gray: #9d9da3; --hl-green: #9cc49c; --hl-added: #37483a; --hl-gone: #4d3a3a;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.1);
+  --shadow-lift: 0 6px 24px rgba(0, 0, 0, 0.32);
+  color-scheme: dark;
+}
+/* A second gray that can still be read on a card's own soft colour. */
+[data-theme='dark'] :is(.c-yellow, .c-green, .c-blue, .c-pink, .c-purple, .c-grey) { --ink-2: #b9b9bd; }
+/* A card in a light colour of somebody's own is written on as in the light theme. */
+[data-theme='dark'] .light-bg {
+  --panel: #dcdcdc; --line: rgba(0, 0, 0, 0.18); --ink: #2b2b2d; --ink-2: #4c4c50; --accent: #24509c; --on-accent: #fff; --accent-soft: rgba(36, 80, 156, 0.2); --danger: #9c2b25;
+  --code-word: rgba(0, 0, 0, 0.08); --column: transparent;
+  color-scheme: light;
+}
+[data-theme='dark'] :is(.light-bg, .light-bg .card:not(.has-bg)) { color: var(--ink); }
+
+/* The switch (ThemeChoice in theme.jsx), in the Menu. */
+.choice { display: inline-flex; max-width: 100%; padding: 3px; gap: 2px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); }
+.choice.choice > button { min-height: 34px; padding: 4px 12px; border: 0; border-radius: var(--radius); background: none; font: inherit; white-space: nowrap; color: var(--ink-2); cursor: pointer; }
+.choice.choice > button[aria-pressed='true'] { background: var(--panel); color: var(--ink); box-shadow: var(--shadow); }
+/* The small switch with a sun and a moon (ThemeSwitch), in the top bar. The knob lies under the one that is on. */
+.theme-switch { position: relative; display: inline-flex; flex: none; align-items: center; width: 56px; height: 28px; min-height: 0; padding: 0; border: 1px solid var(--line-2); border-radius: 14px; background: var(--bg); color: var(--ink-2); cursor: pointer; }
+.theme-switch::before { content: ''; position: absolute; top: 2px; left: 2px; width: 22px; height: 22px; border-radius: 50%; background: var(--panel); box-shadow: var(--shadow); transition: transform 0.15s; }
+.theme-switch[aria-checked='true']::before { transform: translateX(28px); background: var(--line-2); }
+.theme-switch svg { position: relative; width: 14px; height: 14px; margin: 0 6px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.theme-switch[aria-checked='false'] svg:first-child, .theme-switch[aria-checked='true'] svg:last-child { color: var(--ink); }
+@media (prefers-reduced-motion: reduce) { .theme-switch::before { transition: none; } }
+/* Fields: a hint that can be read, and in the dark theme an edge that can be seen. */
+::placeholder { color: var(--ink-2); opacity: 1; }
+[data-theme='dark'] :is(.login-box, .menu-panel, .keys-page) :is(input, select, textarea) { border-color: var(--line-2); }

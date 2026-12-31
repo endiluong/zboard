@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { Icon } from './icons.jsx';
 import { INK_COLORS, INK_SIZES, inkBounds, mapStrokes, strokePath } from './ink.js';
+import { line } from './shade.js';
 
 // Last pen colour and size, remembered between drawings (per browser).
 const remembered = () => {
@@ -30,7 +31,7 @@ function hits(st, x, y, slack) {
 }
 
 // Drawn again only when the stroke itself changes, not on every pan of a page full of them.
-const Stroke = memo(({ st, shift }) => <path d={strokePath(st)} fill={st.c} transform={shift ? `translate(${shift.x} ${shift.y})` : undefined} />);
+const Stroke = memo(({ st, fill, shift }) => <path d={strokePath(st)} style={{ fill }} transform={shift ? `translate(${shift.x} ${shift.y})` : undefined} />);
 
 const ORIGIN = { x: 0, y: 0 };
 
@@ -39,6 +40,7 @@ const ORIGIN = { x: 0, y: 0 };
 // pages (the PDF reader): where each page is, [{ k, x, y, w, h }] in world units. A stroke then belongs to the
 // page it was begun on (st.k), its points count from that page's corner, and the page's edges cut it off.
 export default function DrawLayer({ view, canvasRef, initial, frame, pages, onSave, onCancel }) {
+  const pen = (c) => (frame || pages ? c : line(c)); // on a picture or a page, black stays black
   const mem = remembered();
   const [strokes, setStrokes] = useState(initial);
   const [live, setLive] = useState(null);
@@ -311,16 +313,16 @@ export default function DrawLayer({ view, canvasRef, initial, frame, pages, onSa
           {pages ? (
             pages.filter(onScreen).map((pg) => (
               <svg key={pg.k} x={pg.x} y={pg.y} width={pg.w} height={pg.h} overflow="hidden">
-                {strokes.map((st, i) => st.k === pg.k && <Stroke key={i} st={st} shift={sel.has(i) ? shift : null} />)}
-                {live?.k === pg.k && <path d={strokePath(live)} fill={live.c} />}
+                {strokes.map((st, i) => st.k === pg.k && <Stroke key={i} st={st} fill={pen(st.c)} shift={sel.has(i) ? shift : null} />)}
+                {live?.k === pg.k && <path d={strokePath(live)} style={{ fill: pen(live.c) }} />}
               </svg>
             ))
           ) : (
             <g clipPath={frame ? 'url(#draw-frame)' : undefined}>
               {strokes.map((st, i) => (
-                <Stroke key={i} st={st} shift={sel.has(i) ? shift : null} />
+                <Stroke key={i} st={st} fill={pen(st.c)} shift={sel.has(i) ? shift : null} />
               ))}
-              {live && <path d={strokePath(live)} fill={live.c} />}
+              {live && <path d={strokePath(live)} style={{ fill: pen(live.c) }} />}
             </g>
           )}
           {selBounds && (
@@ -351,7 +353,7 @@ export default function DrawLayer({ view, canvasRef, initial, frame, pages, onSa
         <span className="draw-sep" />
         <div className="draw-popwrap">
           <button onClick={() => setPop(pop === 'color' ? null : 'color')} data-tip="Colour" aria-label="Pen colour">
-            <span className="draw-color" style={{ background: color }} />
+            <span className="draw-color" style={{ background: pen(color) }} />
           </button>
           {pop === 'color' && (
             <div className="draw-pop draw-colors">
@@ -359,7 +361,7 @@ export default function DrawLayer({ view, canvasRef, initial, frame, pages, onSa
                 <button
                   key={c}
                   className={c === color ? 'on' : ''}
-                  style={{ background: c }}
+                  style={{ background: pen(c) }}
                   onClick={() => {
                     setColor(c);
                     setPop(null);
@@ -376,12 +378,12 @@ export default function DrawLayer({ view, canvasRef, initial, frame, pages, onSa
         </div>
         <div className="draw-popwrap">
           <button onClick={() => setPop(pop === 'size' ? null : 'size')} data-tip="Stroke size ([ and ])" aria-label="Stroke size">
-            <span className="draw-dot" style={{ width: Math.min(22, Math.max(3, size)), height: Math.min(22, Math.max(3, size)), background: color }} />
+            <span className="draw-dot" style={{ width: Math.min(22, Math.max(3, size)), height: Math.min(22, Math.max(3, size)), background: pen(color) }} />
           </button>
           {pop === 'size' && (
             <div className="draw-pop draw-size-pop">
               <div className="draw-size-preview">
-                <span className="draw-dot" style={{ width: Math.min(56, size * view.s), height: Math.min(56, size * view.s), background: color }} />
+                <span className="draw-dot" style={{ width: Math.min(56, size * view.s), height: Math.min(56, size * view.s), background: pen(color) }} />
               </div>
               <input
                 type="range"

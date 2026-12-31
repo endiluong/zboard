@@ -1,6 +1,6 @@
 // Action panel (left toolbar flips to the selected card's actions), labels, image crop/rotate,
 // the More menu (download, replace) and the phone bottom bar. Needs a server on ZB_URL, empty data dir.
-import { api, BASE, check, done, launch, login, noisePng, sleep, solidPng } from './lib.mjs';
+import { api, BASE, check, done, launch, login, noisePng, sleep, solidPng, sameColour } from './lib.mjs';
 
 async function upload(name, buf) {
   await api('GET', '/api/me');
@@ -54,7 +54,7 @@ await act('Colour').click();
 check((await page.locator('.action-pop .cp-tabs button').allTextContents()).join('|') === 'Background|Top strip', 'Color opens the picker with Background and Top strip');
 await page.locator('.action-pop [aria-label="Colour #ffd44f"]').click();
 await sleep(400);
-check((await fresh(n1)).color === '#ffd44f' && (await card(n1).evaluate((e) => getComputedStyle(e).backgroundColor)) === 'rgb(255, 212, 79)', 'Background colour fills the card');
+check((await fresh(n1)).color === '#ffd44f' && sameColour(await card(n1).evaluate((e) => getComputedStyle(e).backgroundColor), '#ffd44f'), 'Background colour fills the card');
 await page.locator('.action-pop .cp-tabs button', { hasText: 'Top strip' }).click();
 await page.locator('.action-pop [aria-label="Colour #5a86f7"]').click();
 await sleep(400);

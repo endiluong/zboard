@@ -1,27 +1,8 @@
 :root {
-  --bg: #f4f3ef;
-  --dot: #d6d3cb;
-  --panel: #ffffff;
-  --ink: #23221f;
-  --ink-2: #6b6860;
-  --line: #e2dfd7;
-  --accent: #2f6fde;
-  --accent-soft: rgba(47, 111, 222, 0.14);
-  --danger: #c93a32;
-  --shadow: 0 1px 2px rgba(30, 28, 24, 0.08), 0 2px 8px rgba(30, 28, 24, 0.06);
-  --shadow-lift: 0 6px 24px rgba(30, 28, 24, 0.18);
-  --radius: 6px;
-  --c-yellow: #fff3b8;
-  --c-green: #d8f2d0;
-  --c-blue: #d6e6ff;
-  --c-pink: #ffd9e4;
-  --c-purple: #e7dcff;
-  --c-grey: #e6e4df;
   --topbar-h: 48px;
   --toolbar-w: 76px;
   /* Space kept under the phone's bottom bar for the home indicator. */
   --safe-b: env(safe-area-inset-bottom);
-  color-scheme: light;
 }
 /* Installed to the home screen, the full 34 px iPhone inset left a tall empty strip under the bottom
    bar; the home indicator only needs about half of it (native tab bars sit this close too). */
@@ -100,7 +81,7 @@ input {
   border: 0;
   border-radius: 8px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-weight: 600;
 }
 .login-box button:disabled {
@@ -140,8 +121,8 @@ input {
   justify-content: space-between;
   gap: 12px;
   padding: 6px max(12px, env(safe-area-inset-left));
-  background: #23221f;
-  color: #e9e6df;
+  background: var(--tip);
+  color: var(--on-tip);
   font-size: 13px;
   z-index: 19;
 }
@@ -484,7 +465,7 @@ input {
   transform-origin: 0 0;
   border-radius: 50%;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   box-shadow: var(--shadow);
   align-items: center;
   justify-content: center;
@@ -874,7 +855,7 @@ img[data-img='loading'] {
 }
 
 .card-column {
-  background: rgba(255, 255, 255, 0.55);
+  background: var(--column);
   border: 1px solid var(--line);
   box-shadow: none;
 }
@@ -934,7 +915,7 @@ img[data-img='loading'] {
   pointer-events: none;
 }
 .arrow-line {
-  stroke: #8a867c;
+  stroke: var(--arrow);
   stroke-width: 2;
   fill: none;
 }
@@ -1013,7 +994,7 @@ img[data-img='loading'] {
   background: var(--panel);
 }
 .swatch.none {
-  background: linear-gradient(135deg, #fff 45%, var(--danger) 45%, var(--danger) 55%, #fff 55%);
+  background: linear-gradient(135deg, var(--panel) 45%, var(--danger) 45%, var(--danger) 55%, var(--panel) 55%);
 }
 .swatch.c-yellow { background: var(--c-yellow); }
 .swatch.c-green { background: var(--c-green); }
@@ -1165,8 +1146,8 @@ img[data-img='loading'] {
   left: 50%;
   bottom: 24px;
   transform: translateX(-50%);
-  background: var(--ink);
-  color: #fff;
+  background: var(--tip);
+  color: var(--on-tip);
   padding: 10px 16px;
   border-radius: 8px;
   box-shadow: var(--shadow-lift);
@@ -1179,7 +1160,7 @@ img[data-img='loading'] {
 .toast-action {
   border: 0;
   background: transparent;
-  color: #8fb6ff;
+  color: var(--on-tip-accent);
   font: inherit;
   font-weight: 650;
   padding: 2px 0;
@@ -1290,8 +1271,8 @@ img[data-img='loading'] {
     transform: translateX(-50%);
     padding: 5px 8px;
     border-radius: 6px;
-    background: var(--ink);
-    color: #fff;
+    background: var(--tip);
+    color: var(--on-tip);
     font: 500 12px/1.2 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
     white-space: nowrap;
     pointer-events: none;
@@ -1492,7 +1473,7 @@ kbd {
   position: fixed;
   inset: 0;
   z-index: 150;
-  background: rgba(30, 28, 24, 0.28);
+  background: var(--scrim);
   display: flex;
   justify-content: center;
   align-items: flex-start;
@@ -1619,7 +1600,7 @@ kbd {
   white-space: pre-line;
 }
 .sr-snippet mark {
-  background: #ffe58a;
+  background: var(--mark);
   color: inherit;
   border-radius: 2px;
 }
@@ -1881,7 +1862,7 @@ kbd {
 .confirm-buttons .danger-solid {
   background: var(--danger);
   border-color: var(--danger);
-  color: #fff;
+  color: var(--on-danger);
   font-weight: 600;
 }
 .confirm-buttons button:disabled {
@@ -2006,7 +1987,7 @@ kbd {
   padding: 0 4px;
   border-radius: 8px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-size: 10px;
   font-weight: 700;
   line-height: 16px;
@@ -2682,7 +2663,7 @@ kbd {
   padding-top: 0;
 }
 .img-source a {
-  color: #e2553f;
+  color: var(--danger);
   text-decoration: underline;
 }
 /* Cards as they look when not selected, while Pack tight measures them (Board.jsx). */
@@ -2741,7 +2722,7 @@ kbd {
   position: absolute;
   inset: 0;
   z-index: 45;
-  background: rgba(244, 243, 239, 0.62);
+  background: var(--veil);
 }
 .draw-svg {
   position: absolute;
@@ -2894,7 +2875,7 @@ kbd {
 .draw-bar .draw-save {
   border: 0;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 .draw-bar .draw-save:disabled {
   background: var(--line);
@@ -2938,7 +2919,7 @@ kbd {
   background: transparent;
 }
 .draw-dim {
-  fill: rgba(244, 243, 239, 0.7);
+  fill: var(--veil);
 }
 .lightbox .draw-dim {
   fill: none;
@@ -3312,7 +3293,7 @@ kbd {
 .img-edit-save {
   border: 0;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 /* phone: the bottom bar flips the same way */
@@ -3489,7 +3470,7 @@ button.move-fold:hover {
 .confirm-buttons .move-go {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-weight: 600;
 }
 .confirm-buttons .move-go:disabled {
@@ -3736,7 +3717,7 @@ button.move-fold:hover {
 }
 .file-tile.is-pdf {
   aspect-ratio: 3 / 4;
-  background: #fff linear-gradient(#f1efea 0 0) 18% 22% / 64% 6px no-repeat;
+  background: var(--panel) linear-gradient(var(--bg) 0 0) 18% 22% / 64% 6px no-repeat;
 }
 .file-ext {
   font-size: 22px;
@@ -3745,7 +3726,7 @@ button.move-fold:hover {
   color: var(--ink-2);
 }
 .file-tile.is-pdf .file-ext {
-  color: #d93a2f;
+  color: var(--danger);
 }
 .file-meta {
   display: flex;
@@ -3760,13 +3741,14 @@ button.move-fold:hover {
   padding: 3px 4px;
   border-radius: 4px;
   background: var(--ink-2);
-  color: #fff;
+  color: var(--panel);
   font-size: 9.5px;
   font-weight: 800;
   letter-spacing: 0.03em;
   text-align: center;
 }
 .file-badge.is-pdf {
+  color: #fff;
   background: #d93a2f;
 }
 .file-text {
@@ -3803,8 +3785,8 @@ button.move-fold:hover {
   z-index: 300;
   display: flex;
   flex-direction: column;
-  background: #3b3a37;
-  color: #fff;
+  background: var(--reader);
+  color: var(--on-reader);
 }
 .pdf-reader.pdf-loading {
   align-items: center;
@@ -3818,7 +3800,7 @@ button.move-fold:hover {
   align-items: center;
   gap: 6px;
   padding: calc(6px + env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left));
-  background: #23221f;
+  background: var(--reader-bar);
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 .pdf-btn,
@@ -3832,7 +3814,7 @@ button.move-fold:hover {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: #fff;
+  color: var(--on-reader);
   font: inherit;
   cursor: pointer;
 }
@@ -3865,7 +3847,7 @@ button.move-fold:hover {
   align-items: center;
   gap: 5px;
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.75);
+  color: var(--on-reader);
   font-variant-numeric: tabular-nums;
 }
 .pdf-goto {
@@ -3874,7 +3856,7 @@ button.move-fold:hover {
   border: 0;
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.12);
-  color: #fff;
+  color: var(--on-reader);
   text-align: center;
   font: inherit;
   font-size: 16px; /* 16 px: iOS doesn't zoom the page when it's focused */
@@ -3951,7 +3933,7 @@ button.move-fold:hover {
   margin: 0 auto 16px;
   border-radius: 50%;
   border: 3px solid rgba(255, 255, 255, 0.18);
-  border-top-color: #fff;
+  border-top-color: var(--on-reader);
   animation: pdf-spin 0.8s linear infinite;
 }
 .pdf-page-spin {
@@ -3977,15 +3959,15 @@ button.move-fold:hover {
   max-width: 320px;
   text-align: center;
   font-size: 15px;
-  color: rgba(255, 255, 255, 0.8);
+  color: var(--on-reader);
 }
 .pdf-slow {
   margin-top: 14px;
   font-size: 13.5px;
-  color: rgba(255, 255, 255, 0.65);
+  color: var(--on-reader);
 }
 .pdf-slow a {
-  color: #fff;
+  color: var(--on-reader);
   font-weight: 600;
 }
 @media (max-width: 600px) {
@@ -4019,11 +4001,11 @@ button.move-fold:hover {
   color: var(--ink-2);
 }
 .upl-tile.kind-pdf {
-  background: #fdf0ee;
-  color: #d93a2f;
+  background: var(--failed);
+  color: var(--danger);
 }
 .upl-tile.kind-image {
-  background: #eef3fd;
+  background: var(--info);
   color: var(--accent);
 }
 .upl-doc {
@@ -4093,7 +4075,7 @@ button.move-fold:hover {
   justify-content: center;
   border: 0;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.85);
+  background: var(--panel);
   color: var(--ink);
   box-shadow: var(--shadow);
   cursor: pointer;
@@ -4114,12 +4096,12 @@ button.move-fold:hover {
 /* Upload states (UploadCard.jsx): paused and waiting are amber; failed is red with a ✕ in the middle. */
 .card-uploading.st-paused .upl-tile,
 .card-uploading.st-waiting .upl-tile {
-  background: #fdf3e1;
-  color: #8a5a0b;
+  background: var(--wait);
+  color: var(--on-wait);
 }
 .card-uploading.st-paused .upl-bar i,
 .card-uploading.st-waiting .upl-bar i {
-  background: #c98a1a;
+  background: var(--almost);
 }
 .card-uploading.st-paused .upl-doc,
 .card-uploading.st-waiting .upl-doc {
@@ -4134,17 +4116,17 @@ button.move-fold:hover {
   }
 }
 .card-uploading.st-failed {
-  background: #fdeceb;
+  background: var(--failed);
   border-color: #e24b4a;
 }
 .card-uploading.st-failed .upl-tile {
   background: transparent;
 }
 .card-uploading.st-failed .upl-meta {
-  border-top: 1px solid #f3b4b2;
+  border-top: 1px solid var(--failed-line);
 }
 .card-uploading.st-failed .upl-name {
-  color: #7a1f1f;
+  color: var(--on-failed);
 }
 .upl-fail-x {
   width: 48px;
@@ -4160,17 +4142,17 @@ button.move-fold:hover {
   margin-top: 4px;
   font-size: 12px;
   line-height: 1.4;
-  color: #b42d2d;
+  color: var(--on-failed);
 }
 .card-uploading.tappable {
   cursor: pointer;
 }
 .card-uploading.tappable:hover {
-  border-color: #c93a32;
+  border-color: var(--danger);
 }
 .card-uploading.st-failed .upl-cancel {
-  background: #fff;
-  color: #b42d2d;
+  background: var(--panel);
+  color: var(--on-failed);
 }
 @media (prefers-reduced-motion: reduce) {
   .card-uploading.st-resuming .upl-doc svg {
@@ -4188,12 +4170,12 @@ button.move-fold:hover {
   min-width: 180px;
   min-height: 120px;
   padding: 16px;
-  color: var(--muted, #6b6a66);
+  color: var(--ink-2);
   text-align: center;
   font-size: 13px;
 }
 .pdf-msg a {
-  color: #fff;
+  color: var(--on-reader);
   font-weight: 600;
 }
 
@@ -4297,6 +4279,7 @@ button.move-fold:hover {
 }
 .file-badge.is-video,
 .file-tile.is-video .file-ext {
+  color: #fff;
   background: #2f6fdb;
 }
 .file-tile.is-video .file-ext {
@@ -4311,7 +4294,7 @@ button.move-fold:hover {
   display: block;
   aspect-ratio: 4 / 5;
   overflow: hidden;
-  background: #fff;
+  background: var(--panel);
   border-bottom: 1px solid var(--line);
 }
 /* Labels on a file's tile or page sit at the bottom, above "Read here", and never change its size: only
@@ -4371,6 +4354,7 @@ button.move-fold:hover {
   color: var(--ink-2);
 }
 .file-badge.is-text {
+  color: #fff;
   background: #5a6b7d;
 }
 /* "Read here", on a PDF's or text file's picture. */
@@ -4435,7 +4419,7 @@ button.move-fold:hover {
   overflow: hidden;
   border-radius: var(--radius) var(--radius) 0 0;
   border-bottom: 1px solid var(--line);
-  background: #fff;
+  background: var(--panel);
 }
 .card-reader-scroll {
   position: absolute;
@@ -4553,9 +4537,9 @@ button.move-fold:hover {
   vertical-align: -0.12em;
   width: 1em;
   height: 1em;
-  border: 1.5px solid #b9b5ab;
+  border: 1.5px solid var(--line-2);
   border-radius: 3px;
-  background: #fff;
+  background: var(--panel);
 }
 /* Drawn, not the browser's disabled (greyed-out) tick. */
 .md-doc li > input[type='checkbox']:checked:first-child {
@@ -4578,8 +4562,8 @@ button.move-fold:hover {
 }
 .md-doc blockquote {
   padding: 0 1em;
-  color: #5d5a53;
-  border-left: 0.25em solid #d6d3cb;
+  color: var(--ink-2);
+  border-left: 0.25em solid var(--dot);
 }
 .md-doc img {
   max-width: 100%;
@@ -4594,15 +4578,15 @@ button.move-fold:hover {
 .md-doc :not(pre) > code {
   padding: 0.15em 0.4em;
   border-radius: 4px;
-  background: #efede7;
+  background: var(--code-word);
   font-size: 0.87em;
 }
 .md-doc pre {
   padding: 0.9em 1em;
   overflow: auto;
   border-radius: 6px;
-  background: #f6f8fa;
-  border: 1px solid #e6e8eb;
+  background: var(--code);
+  border: 1px solid var(--code-line);
   font-size: 0.85em;
   line-height: 1.5;
 }
@@ -4623,10 +4607,10 @@ button.move-fold:hover {
 }
 .md-doc th {
   font-weight: 700;
-  background: #f7f6f2;
+  background: var(--stripe);
 }
 .md-doc tr:nth-child(2n) td {
-  background: #fbfaf8;
+  background: var(--stripe);
 }
 .md-doc summary {
   cursor: pointer;
@@ -4637,7 +4621,7 @@ button.move-fold:hover {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-/* Code colours (highlight.js classes), GitHub's light theme. */
+/* Code colours (highlight.js classes), GitHub's (theme.css). */
 .hljs-doctag,
 .hljs-keyword,
 .hljs-meta .hljs-keyword,
@@ -4645,13 +4629,13 @@ button.move-fold:hover {
 .hljs-template-variable,
 .hljs-type,
 .hljs-variable.language_ {
-  color: #cf222e;
+  color: var(--hl-red);
 }
 .hljs-title,
 .hljs-title.class_,
 .hljs-title.class_.inherited__,
 .hljs-title.function_ {
-  color: #8250df;
+  color: var(--hl-purple);
 }
 .hljs-attr,
 .hljs-attribute,
@@ -4663,34 +4647,34 @@ button.move-fold:hover {
 .hljs-selector-attr,
 .hljs-selector-class,
 .hljs-selector-id {
-  color: #0550ae;
+  color: var(--hl-blue);
 }
 .hljs-regexp,
 .hljs-string,
 .hljs-meta .hljs-string {
-  color: #0a3069;
+  color: var(--hl-navy);
 }
 .hljs-built_in,
 .hljs-symbol {
-  color: #953800;
+  color: var(--hl-orange);
 }
 .hljs-comment,
 .hljs-code,
 .hljs-formula {
-  color: #6e7781;
+  color: var(--hl-gray);
 }
 .hljs-name,
 .hljs-quote,
 .hljs-selector-tag,
 .hljs-selector-pseudo {
-  color: #116329;
+  color: var(--hl-green);
 }
 .hljs-section {
-  color: #0550ae;
+  color: var(--hl-blue);
   font-weight: 700;
 }
 .hljs-bullet {
-  color: #953800;
+  color: var(--hl-orange);
 }
 .hljs-emphasis {
   font-style: italic;
@@ -4699,12 +4683,12 @@ button.move-fold:hover {
   font-weight: 700;
 }
 .hljs-addition {
-  color: #116329;
-  background-color: #dafbe1;
+  color: var(--hl-green);
+  background-color: var(--hl-added);
 }
 .hljs-deletion {
-  color: #82071e;
-  background-color: #ffebe9;
+  color: var(--hl-red);
+  background-color: var(--hl-gone);
 }
 
 /* Full screen: one readable column on a light page. */
@@ -4793,8 +4777,8 @@ button.move-fold:hover {
   font-weight: 600;
 }
 .text-spin {
-  border-color: rgba(0, 0, 0, 0.1);
-  border-top-color: rgba(0, 0, 0, 0.45);
+  border-color: var(--spin);
+  border-top-color: var(--spin-2);
 }
 @media (max-width: 600px) {
   .text-scroll {
@@ -4916,7 +4900,8 @@ button.move-fold:hover {
   padding: 10px 16px;
 }
 @media (max-width: 700px) {
-  .history-btn {
+  .history-btn,
+  .topbar .theme-switch {
     display: none; /* in the Menu instead: the bar is short of room */
   }
 }
@@ -4989,7 +4974,7 @@ button.move-fold:hover {
 .keys-create .keys-primary {
   border-color: var(--accent);
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-weight: 600;
 }
 .keys-create button:disabled {
@@ -5075,4 +5060,17 @@ body:has(.draw-bar) .toast {
   body:has(.draw-bar) .toast {
     bottom: 180px;
   }
+}
+
+/* ---------- the dark theme (theme.css) ---------- */
+.topbar .theme-switch {
+  align-self: center;
+  margin: 0 6px;
+}
+/* The pen's black on the dark drawing bar. */
+[data-theme='dark'] :is(.draw-color, .draw-dot, .draw-colors > button) {
+  box-shadow: 0 0 0 1px var(--line-2);
+}
+[data-theme='dark'] .ok-text {
+  color: var(--hl-green);
 }

@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { inkView, pageInkKey, strokePath } from './ink.js';
 import { stackOrder } from 'zboard-core';
+import { shades } from './shade.js';
+import { useTheme } from './theme.jsx';
 import { cardFileId } from './util.js';
 
 // Far out (cards only a few dozen pixels wide) Chrome repaints every image on every pan frame,
@@ -9,7 +11,6 @@ import { cardFileId } from './util.js';
 // Panning then moves one picture: ~17 ms a frame. Cards being dragged, typed in or resized are left
 // out of the picture and shown live (Board.jsx, liveIds); selected ones stay in it, under their frame. Text is not drawn; it is unreadable at this size anyway.
 
-const CARD_BG = { null: '#ffffff', yellow: '#fff3b8', green: '#d8f2d0', blue: '#d6e6ff', pink: '#ffd9e4', purple: '#e7dcff', grey: '#e6e4df' };
 const HEXC = /^#[0-9a-f]{6}$/i;
 const MAX_SIDE = 4096; // canvas size limit, in device pixels
 const WAIT_MS = 2500; // longest wait for the small previews before the first drawing
@@ -30,6 +31,7 @@ function roundRect(g, x, y, w, h, r) {
 }
 
 export default function FarSnapshot({ active, scale, worldRef, rects, cards, files, skip, version, drawn, onDrawn }) {
+  const theme = useTheme();
   const canvasRef = useRef(null);
   const timer = useRef(0);
   const since = useRef(0); // when it became active
@@ -74,6 +76,8 @@ export default function FarSnapshot({ active, scale, worldRef, rects, cards, fil
       cv.width = Math.ceil((x2 - x1) * k);
       cv.height = Math.ceil((y2 - y1) * k);
       Object.assign(cv.style, { left: x1 + 'px', top: y1 + 'px', width: x2 - x1 + 'px', height: y2 - y1 + 'px' });
+      const { value, line, own } = shades();
+      const background = (color) => (HEXC.test(color || '') ? own(color) : (color && value(`--c-${color}`)) || value('--panel'));
       const g = cv.getContext('2d');
       g.setTransform(k, 0, 0, k, -x1 * k, -y1 * k);
       for (const { el, r, c } of items) {
@@ -84,7 +88,7 @@ export default function FarSnapshot({ active, scale, worldRef, rects, cards, fil
           g.translate(r.x, r.y);
           g.scale(s, s);
           for (const st of c.data.strokes || []) {
-            g.fillStyle = st.c;
+            g.fillStyle = line(st.c, HEXC.test(c.color || '') && c.color);
             g.fill(new Path2D(strokePath(st)));
           }
           g.restore();
@@ -95,14 +99,14 @@ export default function FarSnapshot({ active, scale, worldRef, rects, cards, fil
         if (c.type === 'board' && !boardPicture) {
           const tile = el.querySelector('.board-icon');
           const tr = tile && { x: r.x + tile.offsetLeft, y: r.y + tile.offsetTop, w: tile.offsetWidth, h: tile.offsetHeight };
-          g.fillStyle = c.child?.cover?.bg || (HEXC.test(c.color || '') ? c.color : CARD_BG[c.color ?? 'null']) || '#ffffff';
+          g.fillStyle = background(c.child?.cover?.bg || c.color);
           if (tr) roundRect(g, tr.x, tr.y, tr.w, tr.h, 12);
           continue;
         }
         const cutout = c.type === 'image' && file?.alpha === 1;
         const hexBg = HEXC.test(c.color || '') ? c.color : null;
         if (!cutout || hexBg) {
-          g.fillStyle = hexBg || (c.type === 'column' ? 'rgba(255,255,255,0.55)' : CARD_BG[c.color ?? 'null'] || '#ffffff');
+          g.fillStyle = !c.color && c.type === 'column' ? value('--column') : background(c.color);
           roundRect(g, r.x, r.y, r.w, r.h, 6);
         }
         if (HEXC.test(c.data?.strip || '')) {
@@ -185,7 +189,7 @@ export default function FarSnapshot({ active, scale, worldRef, rects, cards, fil
       world?.removeEventListener('load', soon, true);
     };
     // drawn: which cards the page has. One that comes back at its old size changes nothing else.
-  }, [active, scale, cards, files, skip, version, drawn, worldRef, rects, onDrawn]);
+  }, [active, scale, cards, files, skip, version, drawn, theme, worldRef, rects, onDrawn]);
   useEffect(() => (active ? () => onDrawn(false) : undefined), [active, onDrawn]);
 
   if (!active) {

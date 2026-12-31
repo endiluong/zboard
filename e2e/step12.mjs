@@ -32,7 +32,7 @@ await page.locator('.draw-size-pop input[type=range]').fill('24');
 await drag(page, at(320, 420), at(520, 260), 20);
 check((await page.locator('.draw-svg path').count()) === 2, 'two strokes drawn');
 check((await page.locator('.draw-cancel').textContent()) === 'Discard' && !(await page.locator('.draw-save').isDisabled()), 'after drawing: Discard and Save');
-check((await page.locator('.draw-svg path').nth(1).getAttribute('fill')) === '#ef4444', 'second stroke uses the picked colour');
+check((await page.locator('.draw-svg path').nth(1).evaluate((e) => getComputedStyle(e).fill)) === 'rgb(239, 68, 68)', 'second stroke uses the picked colour');
 
 // Undo / redo inside the drawing.
 await page.keyboard.press('Control+z');

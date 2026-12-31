@@ -1,6 +1,6 @@
 // Board covers, renaming by double-click, see-through PNGs and YouTube cards.
 // Needs a server on ZB_URL started from an empty data dir.
-import { api, BASE, center, check, cutoutPng, done, launch, login, sleep, solidPng } from './lib.mjs';
+import { api, BASE, center, check, cutoutPng, done, launch, login, sleep, solidPng, sameColour } from './lib.mjs';
 
 async function upload(name, buf) {
   await api('GET', '/api/me');
@@ -55,7 +55,7 @@ await page.click('.cover-swatches [aria-label="Colour pair #e8735a #3b1d14"]');
 await sleep(400);
 let tile = card(orc).locator('.board-icon');
 check((await tile.textContent()) === '👹', 'picking an icon shows it on the board card');
-check((await tile.evaluate((e) => getComputedStyle(e).backgroundColor)) === 'rgb(232, 115, 90)' && (await tile.evaluate((e) => getComputedStyle(e).color)) === 'rgb(59, 29, 20)', 'a colour pair sets background and icon colour');
+check(sameColour(await tile.evaluate((e) => getComputedStyle(e).backgroundColor), '#e8735a') && (await tile.evaluate((e) => getComputedStyle(e).color)) === 'rgb(59, 29, 20)', 'a colour pair sets background and icon colour');
 await page.click('.cover-tabs button:has-text("Text")');
 await page.click('.cover-suggest button:has-text("OGT")');
 await sleep(400);

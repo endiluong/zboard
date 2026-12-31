@@ -40,6 +40,10 @@ Everything about using, installing and looking after ZBoard. For the short versi
   Edge) and drops the picked colour beside the picture.
 - **Zoom**: −, +, the zoom level (click for 100%) and Fit to screen (Shift+1) sit bottom right. Big
   boards stay smooth: the board moves as one GPU layer, and far out it is drawn as a single picture.
+- **Light and dark**: the switch with a sun and a moon in the top bar (on a phone in the Menu). It starts light;
+  **Menu → Colours** can also follow the device. Each browser keeps its own choice. Cards keep the colours you gave
+  them, a little softer in the dark, and black ink on the board shows as light gray there (on pictures and PDFs it
+  stays black).
 - **Labels**: coloured name chips on any card, picked or created from Labels. Search finds them, and each
   label is also a #tag; click a chip to see every card with it.
 - **Draw**: the Draw tool (left toolbar) opens a drawing layer: pen (pressure with a stylus), select and
@@ -441,7 +445,9 @@ npm install -w web --save-exact zboard-core@latest zboard-core-dom@latest zboard
 
 Checks:
 
-- `npm run check`: unit tests of the web app's saving and of what it draws when zoomed out.
+- `npm run check`: unit tests of the web app's saving, of what it draws when zoomed out, and of the theme's colours.
+- Every colour of the app is a variable in `web/src/theme.css`, for the light and the dark theme. Colours kept with a
+  board go through `web/src/shade.js`. Look at a new screen in both.
 - `node server/test/access.mjs`: passwords, roles, ownership and history, on its own servers from this checkout.
 - `cd server && npm test`: that, then API checks with curl on a throwaway data dir (port 3999).
 - `e2e/`: headless browser checks with an installed Edge (`npm install` in `e2e/`, run from Windows),
