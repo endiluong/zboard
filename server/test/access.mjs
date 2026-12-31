@@ -93,7 +93,7 @@ const ROUTES = {
   'post /api/boards/:id/cards': 'A', 'patch /api/cards': 'A', 'post /api/cards/delete': 'M', 'post /api/restore': 'M',
   'post /api/boards/:id/arrows': 'A', 'patch /api/arrows/:id': 'A', 'delete /api/arrows/:id': 'M',
   'post /api/upload': 'A', 'post /api/import/milanote': 'M', 'get /api/link-preview': 'M', 'post /api/upload-url': 'M',
-  'get /api/files/:id/info': 'V', 'get /api/files/:id/render': 'V', 'get /api/cards/:id/render': 'V', 'post /api/files/:id/preview': 'A',
+  'get /api/files/:id/info': 'V', 'get /api/files/:id/render': 'V', 'get /api/cards/:id/render': 'V', 'get /api/cards/:id/picture': 'M', 'post /api/files/:id/preview': 'A',
   'get /files/:id': 'V', 'get /files/:id/thumb': 'V', 'get /files/:id/${name}': 'V',
   'get /api/clips': 'M', 'get /api/boards/:id/clips': 'M', 'post /api/clips': 'M', 'post /api/clips/:id/place': 'M', 'patch /api/clips/:id': 'M', 'delete /api/clips/:id': 'M',
   'get /api/extension.zip': 'M', 'get /api/search': 'V', 'get /api/tags': 'V', 'get /api/labels': 'V', 'get /api/stats': 'M',

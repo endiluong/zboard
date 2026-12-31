@@ -1170,7 +1170,7 @@ img[data-img='loading'] {
   padding: 10px 16px;
   border-radius: 8px;
   box-shadow: var(--shadow-lift);
-  z-index: 300;
+  z-index: 310; /* over the full-screen readers */
   max-width: calc(100vw - 32px);
   display: flex;
   align-items: center;
@@ -5023,4 +5023,14 @@ button.move-fold:hover {
 }
 .keys-arrange .muted {
   display: block;
+}
+
+/* A message while drawing: above the drawing bar, not over it. Last, to win over the phone's place for it. */
+body:has(.draw-bar) .toast {
+  bottom: 96px;
+}
+@media (max-width: 600px) {
+  body:has(.draw-bar) .toast {
+    bottom: 180px;
+  }
 }

@@ -28,7 +28,8 @@ import { createCardIndex } from './cardIndex.js';
 import { CULL_AFTER, cullKeyAt } from './culling.js';
 import { useSteppedCards } from './useSteppedCards.js';
 import DrawLayer from './Draw.jsx';
-import { inkBounds, inkFromFrame, inkInFrame, mapStrokes, wholePictureInk } from './ink.js';
+import { inkBounds, mapStrokes, wholePictureInk } from './ink.js';
+import { endInk, startInk } from './inkEdit.js';
 import SavedPanel, { CLIP_DRAG_TYPE } from './SavedPanel.jsx';
 import { madeBoards, openBoard, saveFailed, sync } from './saves.js';
 import { patched } from './sync.js';
@@ -878,30 +879,61 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
 
   // ---------- card actions (passed to cards) ----------
   const stopEdit = useCallback((id) => setEditing((e) => (e === id ? null : e)), []);
-  // The drawing on an image card: strokes drawn over its picture where that filled `frame`. shown: the
-  // crop and turn the picture had there; size: the picture's, when the viewer measured it.
-  const saveInk = useCallback(
-    (id, strokes, frame, shown, size) => {
-      const c = S.current.cards[id];
-      if (!c) return;
-      const ink = inkFromFrame(strokes, shown || c.data, size || S.current.files[c.data.fileId], frame);
-      patchCards([{ id, data: { ink } }], () => patchCards([{ id, data: { ink: c.data.ink ?? null } }]));
+  const drawnInView = useRef(0); // drawings saved since the open view opened, which Ctrl+Z there takes back
+  useEffect(() => {
+    drawnInView.current = 0;
+  }, [lightbox]);
+  // Save what was drawn on a card. was: the card as it was last seen; change(data) answers the fields to save,
+  // from what the card has now. Answers false when there is no card to keep it on: the drawing must then stay on
+  // the screen. The card may have left this board meanwhile (another device moved or deleted it).
+  const saveOnCard = useCallback(
+    async (was, change) => {
+      const { id } = was;
+      const here = S.current.cards[id];
+      const c = here || was;
+      if (c.data.fileId !== was.data.fileId) {
+        notify("The card has another file now, so this drawing can't be saved on it");
+        return false;
+      }
+      const data = change(c.data);
+      if (!Object.keys(data).length) return true;
+      if (here) {
+        const back = Object.fromEntries(Object.keys(data).map((k) => [k, c.data[k] ?? null]));
+        patchCards([{ id, data }], () => patchCards([{ id, data: back }]));
+        drawnInView.current++;
+        return true;
+      }
+      const patches = [{ id, data }];
+      let deleted = false;
+      try {
+        await sync.save({ ids: [id], patches }, async () => {
+          const res = await save('PATCH', '/api/cards', { cards: patches });
+          deleted = !res.cards.some((x) => x.id === id);
+          if (deleted) throw new Error('This card was deleted. Put it back where it was deleted (Ctrl+Z), then save again.');
+          return res;
+        });
+        return true;
+      } catch (e) {
+        notify(deleted ? e.message : e);
+      }
+      return false;
     },
-    [patchCards]
+    [patchCards, notify]
   );
+  const saveInk = useCallback((card, strokes, start) => saveOnCard(card, (data) => ({ ink: endInk(strokes, start, data) })), [saveOnCard]);
   // Strokes (board units) become a drawing card sitting exactly where they were drawn.
   const saveDrawing = useCallback(
     async (strokes) => {
       const d = S.current.drawing;
+      if (d?.kind === 'ink') {
+        if (!(await saveInk(d.card, strokes, d.start))) return;
+        setDrawing(null);
+        if (S.current.cards[d.cardId]) setSel(new Set([d.cardId]));
+        return;
+      }
       setDrawing(null);
       if (!d) return;
       const old = d.cardId ? S.current.cards[d.cardId] : null;
-      if (d.kind === 'ink') {
-        if (!old) return;
-        saveInk(old.id, strokes, d.frame);
-        setSel(new Set([old.id]));
-        return;
-      }
       if (!strokes.length) {
         if (old) deleteCards([old.id]);
         return;
@@ -1103,7 +1135,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     setSel(EMPTY);
     setEditing(null);
     const frame = { x: r.x + cardEl.clientLeft + wrap.offsetLeft, y: r.y + cardEl.clientTop + wrap.offsetTop, w: wrap.offsetWidth, h: wrap.offsetHeight };
-    setDrawing({ cardId: c.id, kind: 'ink', frame, strokes: inkInFrame(c.data, S.current.files[c.data.fileId], frame) });
+    const start = startInk(c.data, S.current.files[c.data.fileId], frame);
+    setDrawing({ cardId: c.id, card: c, kind: 'ink', frame, start, strokes: start.strokes });
   }, []);
 
   // Anything that isn't read or played downloads. target=_blank: in the home-screen app on an iPhone the
@@ -1600,6 +1633,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           setSelArrow(null);
         }
         return;
+      }
+      if (lightbox && drawnInView.current && (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        drawnInView.current--;
+        return void undo();
       }
       // Other keys inside a dialog (search, menus) belong to it: Space presses its buttons, not pans.
       if (typing || lightbox || e.target.closest?.('[role="dialog"]')) return;

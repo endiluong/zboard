@@ -3,8 +3,9 @@ import { DEMO } from './demo.js';
 import DrawLayer from './Draw.jsx';
 import { Icon } from './icons.jsx';
 import { rotatedImgStyle } from './ImageEditor.jsx';
-import { inkInFrame, inkView, strokePath, wholePictureInk } from './ink.js';
-import { owns } from './role.js';
+import { inkView, strokePath, wholePictureInk } from './ink.js';
+import { startInk } from './inkEdit.js';
+import { isMaster, owns } from './role.js';
 
 // Full-screen image viewer. Opens with the whole image fitted to the screen; click (or double-tap)
 // zooms to 100 % at that point and back, the wheel and a two-finger pinch zoom around the pointer,
@@ -14,19 +15,26 @@ import { owns } from './role.js';
 // the middle mouse button still move the picture.
 const PAD = 24;
 const MAX = 8;
+const barRoom = (w) => (w <= 600 ? 104 : 64); // the drawing bar at the bottom (.draw-bar in styles.css), less PAD
 
-export default function ImageViewer({ fileId, name, card, onSaveInk, onClose }) {
+export default function ImageViewer({ fileId, name, card: live, onSaveInk, onClose }) {
   const box = useRef(null);
   const [file, setFile] = useState(null); // the picture's natural size { width, height }
+  // The card can leave the board while it is open here (another device): it shows as it was last.
+  const last = useRef(live);
+  if (live) last.current = live;
+  const card = last.current;
   const data = card?.data;
-  const rot = data?.rotate || 0;
+  const [draw, setDraw] = useState(null); // while drawing: { unit, ...startInk }; strokes are in screen pixels of the fitted picture (unit = its scale)
+  const rot = (draw || data)?.rotate || 0; // turned elsewhere while drawing: it stays as it was drawn on
   // Its size as shown, turned.
   const nat = useMemo(() => file && (rot % 180 ? { w: file.height, h: file.width } : { w: file.width, h: file.height }), [file, rot]);
   const shown = useMemo(() => file && data?.ink && { ink: wholePictureInk(data, file), rotate: rot }, [file, data, rot]);
   const ink = shown && inkView(shown, file);
-  const [draw, setDraw] = useState(null); // while drawing: { unit, strokes, frame }; strokes are in screen pixels of the fitted picture (unit = its scale)
   const [saving, setSaving] = useState(false); // the download choices are open
-  const [vp, setVp] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
+  const [win, setVp] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
+  // The room for the picture: while drawing it stays clear of the bar, so its foot can be drawn on.
+  const vp = useMemo(() => ({ w: win.w, h: win.h - (draw ? barRoom(win.w) : 0) }), [win, !!draw]); // eslint-disable-line react-hooks/exhaustive-deps
   const [view, setView] = useState(null); // { s, x, y }: scale and top-left of the image on screen
   const V = useRef(null);
   V.current = view;
@@ -108,6 +116,18 @@ export default function ImageViewer({ fileId, name, card, onSaveInk, onClose }) 
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [zoomAt, fit]);
+
+  // Esc closes the download choices first, before it closes the viewer.
+  useEffect(() => {
+    if (!saving) return;
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      setSaving(false);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [saving]);
 
   // Pointer gestures: one pointer pans (and is a click / tap if it barely moved), two pinch.
   const pts = useRef(new Map());
@@ -200,11 +220,10 @@ export default function ImageViewer({ fileId, name, card, onSaveInk, onClose }) 
     const unit = fitScale;
     const frame = { x: 0, y: 0, w: nat.w * unit, h: nat.h * unit };
     setSaving(false);
-    setDraw({ unit, frame, strokes: shown ? inkInFrame(shown, file, frame) : [] });
+    setDraw({ unit, ...startInk({ ink: shown?.ink, rotate: rot }, file, frame) });
   };
-  const saveDrawing = (strokes) => {
-    if (card) onSaveInk(card.id, strokes, draw.frame, { rotate: rot }, file);
-    setDraw(null);
+  const saveDrawing = async (strokes) => {
+    if (await onSaveInk(card, strokes, draw)) setDraw(null);
   };
 
   const zoomBy = (f) => zoomAt((V.current?.s || 1) * f, vp.w / 2, vp.h / 2);
@@ -261,7 +280,7 @@ export default function ImageViewer({ fileId, name, card, onSaveInk, onClose }) 
               <Icon name="draw" size={18} />
             </button>
           )}
-          {ink && !DEMO ? (
+          {ink && !DEMO && isMaster() ? (
             <div className="iv-popwrap">
               <button onClick={() => setSaving(!saving)} aria-label="Download" aria-expanded={saving} data-tip={saving ? undefined : 'Download'}>
                 <Icon name="download" size={18} />

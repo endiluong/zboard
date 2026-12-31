@@ -51,7 +51,7 @@ Everything about using, installing and looking after ZBoard. For the short versi
   an image in a column). The drawing is kept on the card, so each card has its own, shows in both places, and
   stays on the same spot of the picture when you crop or rotate it; the file is untouched. While drawing on the
   open picture, two fingers, the wheel and the middle mouse button still move it. Download offers the picture
-  with its drawing or the original.
+  with its drawing (signed in with the main password) or the original.
 - **PDFs**: the card shows page 1 (drawn once by the browser that adds it, then kept on the server) and the
   page count. The reader (react-pdf, downloaded only the first time a PDF is opened) fits the page to the
   screen, zooms, jumps to a page and draws only the pages near the screen. It reads the file in parts with
