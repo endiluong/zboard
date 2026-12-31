@@ -11,7 +11,7 @@ The main surface: an infinite canvas per board holding notes, to-dos, images, li
 - `canvas.nav`: open a nested board, browser Back goes up
 - `canvas.saves`: the board shows what the server last said plus the changes it hasn't answered yet; saves of one card go one after the other (`web/src/sync.js`)
 - `canvas.card-types`: what each kind of card does in its own way (width, what a double click does, copied text, label chips) is one entry in `TYPES` in `web/src/Cards.jsx`, on `defineElementTypes` of `zboard-core-react`; a kind this copy doesn't know asks for a reload.
-- `canvas.stacking`: a click, tap or selection never changes a card's layer; the selected card's outline and handles are drawn above every card (`SelectionFrame` in `web/src/Cards.jsx`), so a covered card can still be resized and connected. Layers change only with Bring to front, Send to back and drag; equal z stacks newer on top, also far out (`zboard-core: packages/core/src/math/stack.ts`, `web/src/FarSnapshot.jsx`)
+- `canvas.stacking`: a click, tap or selection never changes a card's layer; the selected card's outline and handles are drawn above every card (`SelectionFrame` in `web/src/Cards.jsx`; on touch screens the resize grip is in `web/src/TouchHandles.jsx`), so a covered card can still be resized and connected. Layers change only with Bring to front, Send to back and drag; equal z stacks newer on top, also far out (`zboard-core: packages/core/src/math/stack.ts`, `web/src/FarSnapshot.jsx`)
 
 ## How to get to it (user POV)
 
@@ -30,7 +30,7 @@ Preconditions: app started with `zv-app.sh`, logged in, `.canvas` visible.
 
 - With a card selected the toolbar shows that card's actions; press Esc to get the tools back (`showTools` in `e2e/lib.mjs`).
 - Drags need real mouse steps (`drag` in `e2e/lib.mjs`), not a single move.
-- Handles live in `.sel-frame[data-handle-for=<id>]`, outside the card; `page.mouse.click` ignores `modifiers` (hold Shift with `page.keyboard.down`).
+- With a mouse the handles live in `.sel-frame[data-handle-for=<id>]`, outside the card. On touch screens the resize grip is in `.touch-handles > [data-handle-for=<id>]`, and an arrow is Arrow in the bottom bar, then a tap on the other card (`e2e/step63-touch-handles.mjs`, `e2e/step65-arrow-tap.mjs`). `page.mouse.click` ignores `modifiers` (hold Shift with `page.keyboard.down`).
 
 ## Checks
 

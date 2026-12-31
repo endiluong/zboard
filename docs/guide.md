@@ -85,7 +85,7 @@ Everything about using, installing and looking after ZBoard. For the short versi
   after a closed page or a lost connection, sending only what's missing. A failed upload shows a red card;
   tap it to choose the file again. Unfinished uploads are dropped after 7 days. Other files (ZIP, CSV, …)
   show their type and size and download when opened.
-- **Phone**: touch gestures, camera button, installs from the home screen (PWA). Pictures show the card's
+- **Phone**: touch gestures (an arrow: select a card, tap Arrow in the bottom bar, tap the other card), camera button, installs from the home screen (PWA). Pictures show the card's
   colour while they load and retry by themselves on a weak connection; previews you've seen are kept on the
   device.
 - **Find**: Ctrl+K search (accent-insensitive) and #tags.

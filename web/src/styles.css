@@ -454,7 +454,7 @@ input {
   border: 2px solid var(--accent);
   cursor: nwse-resize;
 }
-/* Touch screens: the buttons of the selected cards (TouchHandles.jsx), over the board at the size of the
+/* Touch screens: the grips of the selected cards (TouchHandles.jsx), over the board at the size of the
    screen. Each child lies exactly over its card. */
 .touch-handles > * {
   position: absolute;
@@ -470,58 +470,49 @@ input {
 .touch-handles .handle {
   pointer-events: auto;
 }
-/* Resizing: a circle centred on the card's bottom-right corner. */
+/* The grip hugs the card's bottom-right corner; the place to press it is 44 px (Apple's minimum touch size). */
 .handle-resize-touch {
-  display: flex;
-  right: -20px;
-  bottom: -20px;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--on-accent);
-  box-shadow: var(--shadow);
-  align-items: center;
-  justify-content: center;
-  touch-action: none;
-}
-/* The Arrow button in a dark pill above the card, 44 px (Apple's minimum touch size). It pops in when a
-   card is selected. */
-.handle-pill {
-  position: absolute;
-  left: 50%;
-  bottom: 100%;
-  margin-bottom: 12px;
-  z-index: 3;
-  display: flex;
-  gap: 4px;
-  padding: 4px;
-  border-radius: 26px;
-  background: #23221f;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
-  transform: translateX(-50%);
-  animation: pill-in 0.16s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-.handle-pill .pill-btn {
-  position: relative;
+  right: -24px;
+  bottom: -24px;
   width: 44px;
   height: 44px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
   touch-action: none;
-  transition: background 0.1s, transform 0.1s;
 }
-.handle-pill .pill-btn:active {
-  background: rgba(255, 255, 255, 0.2);
-  transform: scale(1.08);
+.handle-resize-touch::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  border: solid var(--accent);
+  border-width: 0 5px 5px 0;
+  border-radius: 0 0 13px;
+  /* a thin edge in the card's colour, so it can be seen on a picture too */
+  filter: drop-shadow(0 0 0.8px var(--panel)) drop-shadow(0 0 0.8px var(--panel)) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.25));
 }
-.handle-pill .pill-arrow { color: #ffb38a; }
-@keyframes pill-in {
-  from { opacity: 0; translate: 0 8px; }
-  to { opacity: 1; translate: 0 0; }
+/* An arrow waits for the card it goes to: a tap anywhere on a card is a tap on that card. */
+.canvas.connecting .card :not(.card) {
+  pointer-events: none;
+}
+.canvas.connecting .card .card {
+  pointer-events: auto;
+}
+.tb-say {
+  margin: 0;
+  padding: 6px;
+  align-self: center;
+  color: var(--ink);
+  font-size: 11px;
+  text-align: center;
+}
+@media (max-width: 700px) {
+  .tb-say {
+    flex: 1;
+    padding-right: 64px; /* as wide as Cancel: in the middle of the screen */
+    font-size: 14px;
+  }
 }
 /* No "Save image / Copy / Open" menu when holding a card on iOS and Android. */
 .canvas img,
@@ -3062,6 +3053,9 @@ kbd {
   cursor: pointer;
   text-align: left;
 }
+.pop-row.on {
+  background: var(--accent-soft);
+}
 .pop-row:hover {
   background: var(--bg);
 }
@@ -3485,6 +3479,67 @@ button.move-fold:hover {
 }
 .pop-phone {
   display: none;
+}
+.tool.low-only {
+  display: none;
+}
+/* A phone held sideways: the bar on the left is as short as the bottom one is narrow. The same actions are under More,
+   the others share the height, down to 40 px each: then the bar scrolls. What opens beside it stays on the screen. */
+@media (min-width: 701px) and (max-height: 560px) {
+  .toolbar {
+    grid-template-rows: minmax(0, 1fr);
+    padding: 4px 0 calc(4px + var(--safe-b));
+  }
+  .tb-panel {
+    height: 100%;
+    gap: 0;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .tool {
+    flex: 0 1 53px;
+    min-height: 0;
+    padding: 0;
+    justify-content: center;
+  }
+  /* Not for what can be added: that is dragged out of the bar, down too. */
+  .tool.act {
+    min-height: 40px;
+    touch-action: pan-y;
+  }
+  .tool svg {
+    flex: none;
+  }
+  .tool.low-extra,
+  .tool-extra,
+  .tool-sep {
+    display: none;
+  }
+  .tool.low-only,
+  .tool-more,
+  .pop-phone {
+    display: flex;
+  }
+  .action-pop {
+    top: 8px;
+    bottom: 8px;
+    height: fit-content;
+    max-height: calc(100% - 16px);
+    margin: auto 0;
+    overflow-y: auto;
+  }
+}
+/* Under a browser's address bar there is no room for Camera either. */
+.pop-low {
+  display: none;
+}
+@media (min-width: 701px) and (max-height: 345px) {
+  .tb-tools .tool-camera {
+    display: none;
+  }
+  .pop-low {
+    display: flex;
+  }
 }
 @media (max-width: 700px) {
   .pop-phone {

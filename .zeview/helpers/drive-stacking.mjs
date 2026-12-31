@@ -175,7 +175,7 @@ const z1 = await zs();
 const changed = Object.keys(z0).filter((id) => z0[id] !== z1[id]);
 check(changed.length === 0, 'no z was saved by clicks, selection, resize, arrow, edit', JSON.stringify(changed));
 
-// 9. Touch: tap covered A; pill and touch resize handle above B.
+// 9. Touch: tap covered A; the resize grip is above B, and an arrow starts in the bar.
 const tp = await open({ width: 820, height: 1100 }, { isMobile: true, hasTouch: true });
 const tbA = await tp.locator(`[data-card-id="${A}"]`).boundingBox();
 const tbB = await tp.locator(`[data-card-id="${B}"]`).boundingBox();
@@ -183,11 +183,13 @@ await tp.touchscreen.tap(tbA.x + 15, tbA.y + 12);
 await sleep(600);
 check((await tp.locator(`[data-card-id="${A}"]`).getAttribute('class')).includes('selected'), 'touch: tap selects A');
 check((await topAt(tp, tbB.x + 15, tbB.y + 15)) === B, 'touch: A stays under B');
-const pill = await tp.locator(`[data-handle-for="${A}"] .pill-arrow`).boundingBox();
 const tr = await tp.locator(`[data-handle-for="${A}"] .handle-resize-touch`).boundingBox();
-check(pill && (await handleAt(tp, mid(pill).x, mid(pill).y)) === `arrow:${A}`, 'touch: arrow pill reachable');
 check(tr && (await handleAt(tp, mid(tr).x, mid(tr).y)) === `resize:${A}`, 'touch: resize circle reachable over B');
 await tp.screenshot({ path: `${OUT}/6-touch.png` });
+await tp.getByRole('button', { name: 'Connect with an arrow' }).tap();
+await tp.touchscreen.tap(tbB.x + tbB.width - 15, tbB.y + tbB.height - 15);
+await sleep(600);
+check((await getBoard()).arrows.some((r) => r.from_card === A && r.to_card === B), 'touch: Arrow in the bar connects A to B');
 const z2 = await zs();
 check(Object.keys(z0).every((id) => z0[id] === z2[id]), 'touch: no z saved');
 

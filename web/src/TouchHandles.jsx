@@ -1,16 +1,16 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { Icon } from './icons.jsx';
+
+const SMALLEST = 40; // px on the screen: on a narrower card the grip would leave no place to press the card itself
 
 /**
- * Touch screens: the buttons of the selected cards, an Arrow button above the card (finger-sized, keeps the
- * corners clear) and a circle on the bottom-right corner to resize by pulling it. Moving is hold-and-drag on
- * the card itself.
+ * Touch screens: a grip on the bottom-right corner of the selected cards, to resize by pulling it. Moving is
+ * hold-and-drag on the card itself, and an arrow starts in the bar with the card's actions (parts/Toolbar.jsx).
  *
- * They lie over the board instead of in it, so a zoom moves them and never changes their size. In the board
+ * The grips lie over the board instead of in it, so a zoom moves them and never changes their size. In the board
  * they grew and shrank with it, and only got their own size back once the zoom was over.
  *
- * cards: [{ id, rect, arrow, resize, lift }], rect in board px, arrow and resize: whether this card has that button,
- * lift: set while it is held to be moved. The buttons fade then: the card swells and wobbles, they would stay behind.
+ * cards: [{ id, rect, resize, lift }], rect in board px, resize: whether this card can be resized, lift: set while
+ * it is held to be moved. The grip fades then: the card swells and wobbles, it would stay behind.
  */
 export function TouchHandles({ board, cards }) {
   const layer = useRef(null);
@@ -22,6 +22,7 @@ export function TouchHandles({ board, cards }) {
       style.transform = `translate(${x + rect.x * s}px, ${y + rect.y * s}px)`;
       style.width = `${rect.w * s}px`;
       style.height = `${rect.h * s}px`;
+      layer.current.children[i].hidden = rect.w * s < SMALLEST;
     });
   };
   // With the board, which moves the same way: after a render, and once per frame for a pan, which has none.
@@ -45,20 +46,9 @@ export function TouchHandles({ board, cards }) {
 
   return (
     <div className="touch-handles" ref={layer}>
-      {cards.map(({ id, arrow, resize, lift }) => (
+      {cards.map(({ id, resize, lift }) => (
         <div key={id} data-handle-for={id} data-lift={lift}>
-          {arrow && (
-            <div className="handle-pill">
-              <div className="handle pill-btn pill-arrow" data-handle="arrow" aria-label="Connect with an arrow">
-                <Icon name="arrowEnd" size={20} />
-              </div>
-            </div>
-          )}
-          {resize && (
-            <div className="handle handle-resize-touch" data-handle="resize" aria-label="Resize">
-              <Icon name="resize" size={18} />
-            </div>
-          )}
+          {resize && <div className="handle handle-resize-touch" data-handle="resize" aria-label="Resize" />}
         </div>
       ))}
     </div>

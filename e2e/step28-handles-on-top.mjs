@@ -1,5 +1,5 @@
-// Touch screens: a selected card's Arrow button and resize circle stay on top of a neighbour that sits
-// higher in the stack (they are drawn in the selection frame, above every card), while the card itself
+// Touch screens: a selected card's resize grip stays on top of a neighbour that sits higher in the
+// stack (it is drawn over the board, web/src/TouchHandles.jsx), while the card itself
 // stays under that neighbour, selected or not.
 // Needs a server on ZB_URL.
 import { api, BASE, check, done, launch, sleep, PASSWORD } from './lib.mjs';
@@ -32,7 +32,7 @@ await sleep(500);
 const cardA = page.locator(`[data-card-id="${a}"]`);
 const box = await cardA.boundingBox();
 await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-await page.waitForSelector(`[data-handle-for="${a}"] .handle-pill`);
+await page.waitForSelector(`[data-handle-for="${a}"] .handle-resize-touch`);
 await sleep(500);
 const hitAt = async (sel) => {
   const r = await page.locator(sel).boundingBox();
@@ -41,17 +41,8 @@ const hitAt = async (sel) => {
     return el?.closest('[data-handle]')?.dataset.handle || el?.closest('.card')?.innerText || String(el?.className);
   }, [r.x + r.width / 2, r.y + r.height / 2]);
 };
-let hit = await hitAt(`[data-handle-for="${a}"] .pill-arrow`);
-check(hit === 'arrow', 'the Arrow button is on top of the card above', hit);
-hit = await hitAt(`[data-handle-for="${a}"] .handle-resize-touch`);
-check(hit === 'resize', 'the resize circle is on top too', hit);
-// A tap on the Arrow button (it lies over B) starts an arrow; lifting there makes none.
-const arrowsBefore = ((await api('GET', `/api/boards/${board}`)).arrows || []).length;
-const pb = await page.locator(`[data-handle-for="${a}"] .pill-arrow`).boundingBox();
-await page.touchscreen.tap(pb.x + pb.width / 2, pb.y + pb.height / 2);
-await sleep(500);
-const arrowsAfter = ((await api('GET', `/api/boards/${board}`)).arrows || []).length;
-check(arrowsAfter === arrowsBefore, 'a tap on the Arrow button makes no arrow', `${arrowsBefore} -> ${arrowsAfter}`);
+let hit = await hitAt(`[data-handle-for="${a}"] .handle-resize-touch`);
+check(hit === 'resize', 'the resize grip is on top of the card above', hit);
 if (!(await page.locator(`[data-handle-for="${a}"]`).count())) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
 await sleep(400);
 await page.screenshot({ path: `${process.env.SHOT_DIR || '.'}/step28-handles.png` });

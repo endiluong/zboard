@@ -28,7 +28,7 @@ check((await img.evaluate((e) => getComputedStyle(e).userSelect)) === 'none', 'c
 const box0 = await card.boundingBox();
 await page.touchscreen.tap(box0.x + box0.width / 2, box0.y + box0.height / 2);
 await sleep(400);
-check((await frame.locator('[data-handle="move"]').count()) === 0 && (await frame.locator('[data-handle="arrow"]').isVisible()), 'a selected card shows the arrow and resize handles, no move handle');
+check((await frame.locator('[data-handle="move"]').count()) === 0 && (await frame.locator('[data-handle="resize"]').isVisible()) && (await page.getByRole('button', { name: 'Connect with an arrow' }).isVisible()), 'a selected card shows the resize grip and Arrow in the bar, no move handle');
 
 // Hold the card, then drag it with a real touch: it follows the finger.
 const cdp = await context.newCDPSession(page);
@@ -92,7 +92,7 @@ check(rb1.width > rb0.width + 30, 'dragging it makes the card wider', JSON.strin
 const savedW = (await api('GET', `/api/boards/${boardId}`)).cards.find((c) => c.id === id).w;
 check(savedW > 200, 'the new width is saved', String(savedW));
 
-// The connect handle on the top-right corner: drag it onto another card to draw an arrow.
+// Arrow in the bar, then a tap on another card, draws an arrow (more in step65).
 const other = (await api('POST', `/api/boards/${boardId}/cards`, { cards: [{ type: 'note', x: 60, y: 420, data: { html: '<p>Target</p>' } }] })).cards[0];
 await page.reload();
 await page.waitForSelector(`[data-card-id="${other.id}"]`);
@@ -100,23 +100,11 @@ await sleep(600);
 const pre2 = await card.boundingBox();
 await page.touchscreen.tap(pre2.x + pre2.width / 2, pre2.y + 40);
 await sleep(400);
-const cb = await card.boundingBox();
-const ah = await frame.locator('[data-handle="arrow"]').boundingBox();
-check(ah && ah.width >= 44 && ah.y + ah.height <= cb.y && Math.abs(ah.x + ah.width / 2 - (cb.x + cb.width / 2)) < 60, 'a finger-sized connect handle sits in the pill above the card', JSON.stringify({ ah, cb }));
-const tb = await page.locator(`[data-card-id="${other.id}"]`).boundingBox();
-const ax = ah.x + ah.width / 2;
-const ay = ah.y + ah.height / 2;
-const tx = tb.x + tb.width / 2;
-const ty = tb.y + tb.height / 2;
-await touch('touchStart', ax, ay);
-for (let i = 1; i <= 12; i++) {
-  await touch('touchMove', ax + ((tx - ax) * i) / 12, ay + ((ty - ay) * i) / 12);
-  await sleep(16);
-}
-await touch('touchEnd');
+await page.getByRole('button', { name: 'Connect with an arrow' }).tap();
+await page.locator(`[data-card-id="${other.id}"]`).tap();
 await sleep(800);
 const arrows = (await api('GET', `/api/boards/${boardId}`)).arrows;
-check(arrows.length === 1 && arrows[0].from_card === id && arrows[0].to_card === other.id, 'dragging it onto another card draws an arrow between them', JSON.stringify(arrows.map((a) => [a.from_card, a.to_card])));
+check(arrows.length === 1 && arrows[0].from_card === id && arrows[0].to_card === other.id, 'Arrow and a tap on another card draw an arrow between them', JSON.stringify(arrows.map((a) => [a.from_card, a.to_card])));
 
 // Inside a board the top bar has a back arrow to the board above (the installed app has no browser Back).
 const back = page.locator('.back-btn');
@@ -140,7 +128,7 @@ check(bar.overflow <= 0 && bar.out === 0, 'bottom bar fits the screen without sc
 check(bar.labels.join() === 'Note,Image,Board,Draw,Camera,Undo,More things to add' && bar.minW >= 44, 'phone bar: the main tools plus More, each at least 44 px wide', JSON.stringify(bar));
 await page.locator('[aria-label="More things to add"]').tap();
 await page.waitForSelector('.action-pop .pop-row');
-const extras = await page.locator('.action-pop .pop-row').allTextContents();
+const extras = await page.locator('.action-pop .pop-row:visible').allTextContents();
 check(extras.join() === 'To-do,Link,File,Color,Column', 'More lists To-do, Link, File, Color and Column', extras.join());
 await page.locator('.action-pop .pop-row', { hasText: 'To-do' }).tap();
 await sleep(800);
