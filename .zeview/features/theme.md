@@ -9,7 +9,7 @@ Light until somebody chooses. The choice is kept in the browser (localStorage `z
 
 ## Driving it with Playwright
 
-- `e2e/step63-theme.mjs` with `SHOT_DIR` saves the board, the drawing bar, the PDF reader, the Menu and a phone in the dark theme
+- `e2e/step64-theme.mjs` with `SHOT_DIR` saves the board, the drawing bar, the PDF reader, the Menu and a phone in the dark theme
 - By hand: `page.evaluate(() => window.zbTheme.choose('dark'))`
 
 ## Gotchas

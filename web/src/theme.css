@@ -50,6 +50,7 @@
 .choice { display: inline-flex; max-width: 100%; padding: 3px; gap: 2px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); }
 .choice.choice > button { min-height: 34px; padding: 4px 12px; border: 0; border-radius: var(--radius); background: none; font: inherit; white-space: nowrap; color: var(--ink-2); cursor: pointer; }
 .choice.choice > button[aria-pressed='true'] { background: var(--panel); color: var(--ink); box-shadow: var(--shadow); }
+[data-theme='dark'] .choice.choice > button[aria-pressed='true'] { background: var(--tip); }
 /* The small switch with a sun and a moon (ThemeSwitch), in the top bar. The knob lies under the one that is on. */
 .theme-switch { position: relative; display: inline-flex; flex: none; align-items: center; width: 56px; height: 28px; min-height: 0; padding: 0; border: 1px solid var(--line-2); border-radius: 14px; background: var(--bg); color: var(--ink-2); cursor: pointer; }
 .theme-switch::before { content: ''; position: absolute; top: 2px; left: 2px; width: 22px; height: 22px; border-radius: 50%; background: var(--panel); box-shadow: var(--shadow); transition: transform 0.15s; }

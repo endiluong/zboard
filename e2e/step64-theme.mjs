@@ -28,7 +28,7 @@ const browser = await launch();
 const { context, page } = await login(browser, { width: 1280, height: 800 }, { colorScheme: 'dark' });
 page.setDefaultTimeout(10000);
 let shots = 0;
-const shot = async (name, p = page) => process.env.SHOT_DIR && (await sleep(350), await p.screenshot({ path: `${process.env.SHOT_DIR}/step63-${++shots}-${name}.png` }));
+const shot = async (name, p = page) => process.env.SHOT_DIR && (await sleep(350), await p.screenshot({ path: `${process.env.SHOT_DIR}/step64-${++shots}-${name}.png` }));
 const theme = (p = page) => p.evaluate(() => document.documentElement.dataset.theme);
 const colour = (sel, name = 'color') => page.locator(sel).first().evaluate((el, n) => getComputedStyle(el)[n], name);
 const on = (c, inner = '.note-body') => `[data-card-id="${c.id}"] ${inner}`;
