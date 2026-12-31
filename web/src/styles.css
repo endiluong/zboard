@@ -482,6 +482,10 @@ input {
   pointer-events: none;
   will-change: transform; /* moved with the board on every step of a pan and a zoom */
 }
+.touch-handles > [data-lift] {
+  opacity: 0;
+  transition: opacity 0.28s ease-in; /* as long as the hold: a tap hardly shows it */
+}
 .touch-handles .handle {
   pointer-events: auto;
 }

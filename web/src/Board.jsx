@@ -2192,7 +2192,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
               </>
             }
           >
-            {TOUCH && <TouchHandles board={engine} cards={framed.map(({ id, card, rect }) => ({ id, rect, arrow: canAdd(), resize: owns(card) }))} />}
+            {TOUCH && <TouchHandles board={engine} cards={framed.map(({ id, card, rect }) => ({ id, rect, lift: lift?.id === id ? lift.v : undefined, arrow: canAdd(), resize: owns(card) }))} />}
             <Slot name="board" />
             <Slot name="bottom" />
           </Canvas>

@@ -104,5 +104,15 @@ await sleep(500);
 const { arrows } = await saved();
 check(arrows.length === 1 && arrows[0].from_card === a.id && arrows[0].to_card === b.id, 'zoomed out, the arrow button draws an arrow', JSON.stringify(arrows));
 
+// Held to be moved, the card swells and wobbles: the buttons are gone meanwhile, and back after.
+const shown = () => page.locator('.touch-handles > *').evaluate((el) => getComputedStyle(el).opacity);
+p = await center(card(a));
+await touch('touchStart', [[p.x, p.y]]);
+await sleep(700);
+const held = await shown();
+await touch('touchEnd', []);
+await sleep(500);
+check(held === '0' && (await shown()) === '1', 'the buttons fade while the card is held', `${held} ${await shown()}`);
+
 await browser.close();
 done();

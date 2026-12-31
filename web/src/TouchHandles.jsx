@@ -9,7 +9,8 @@ import { Icon } from './icons.jsx';
  * They lie over the board instead of in it, so a zoom moves them and never changes their size. In the board
  * they grew and shrank with it, and only got their own size back once the zoom was over.
  *
- * cards: [{ id, rect, arrow, resize }], rect in board px, arrow and resize: whether this card has that button.
+ * cards: [{ id, rect, arrow, resize, lift }], rect in board px, arrow and resize: whether this card has that button,
+ * lift: set while it is held to be moved. The buttons fade then: the card swells and wobbles, they would stay behind.
  */
 export function TouchHandles({ board, cards }) {
   const layer = useRef(null);
@@ -44,8 +45,8 @@ export function TouchHandles({ board, cards }) {
 
   return (
     <div className="touch-handles" ref={layer}>
-      {cards.map(({ id, arrow, resize }) => (
-        <div key={id} data-handle-for={id}>
+      {cards.map(({ id, arrow, resize, lift }) => (
+        <div key={id} data-handle-for={id} data-lift={lift}>
           {arrow && (
             <div className="handle-pill">
               <div className="handle pill-btn pill-arrow" data-handle="arrow" aria-label="Connect with an arrow">
