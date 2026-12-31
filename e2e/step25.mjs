@@ -1,6 +1,6 @@
-// Touch screens: a selected card shows an Arrow button in a pill above it (at least 44 px on screen,
-// at any zoom) and a resize circle on its bottom-right corner; moving is hold-and-drag on the card
-// (step18). Dragging Arrow to another card connects them, dragging the corner resizes. A mouse gets no pill.
+// Touch screens: a selected card has a resize grip on its bottom-right corner (at least 44 px to press, at
+// any zoom) and an Arrow button in the bar; moving is hold-and-drag on the card (step18). Arrow and a tap on
+// another card connect them, dragging the corner resizes. A mouse gets no grip.
 // Needs a server on ZB_URL. Touches go through the debugging protocol.
 import { api, BASE, check, done, launch, sleep, PASSWORD } from './lib.mjs';
 
@@ -45,21 +45,19 @@ const sel = (h) => page.locator(`[data-handle-for="${a}"] [data-handle="${h}"]`)
 
 await page.locator(`[data-card-id="${a}"]`).tap();
 await sleep(500);
-const pill = await page.locator(`[data-handle-for="${a}"] .handle-pill`).boundingBox();
 const cardBox = await page.locator(`[data-card-id="${a}"]`).boundingBox();
-const ar = await sel('arrow').boundingBox();
+const arrowButton = page.getByRole('button', { name: 'Connect with an arrow' });
 const rs = await sel('resize').boundingBox();
-check(!!pill && pill.y + pill.height <= cardBox.y, 'the pill sits above the selected card', JSON.stringify({ pill, cardBox }));
-check(Math.abs(mid(pill).x - mid(cardBox).x) < 3, 'centred on it');
-check(ar.width >= 44 && (await sel('move').count()) === 0, 'the Arrow button is at least 44 px for a finger, and there is no Move button', JSON.stringify({ ar }));
-check(Math.abs(mid(rs).x - (cardBox.x + cardBox.width)) < 3 && Math.abs(mid(rs).y - (cardBox.y + cardBox.height)) < 3, 'resize stays on the bottom-right corner');
+const ab = await arrowButton.boundingBox();
+check(rs.width >= 44 && ab.width >= 44 && ab.height >= 44 && (await sel('move').count()) + (await sel('arrow').count()) === 0, 'the grip and the Arrow button are at least 44 px for a finger, and nothing else is on the card', JSON.stringify({ rs, ab }));
+check(Math.abs(mid(rs).x - (cardBox.x + cardBox.width)) < 4 && Math.abs(mid(rs).y - (cardBox.y + cardBox.height)) < 4, 'resize stays on the bottom-right corner');
 
-// Zoomed out, the pill keeps its size on screen.
+// Zoomed out, the grip keeps its size on screen.
 await page.locator('[aria-label="Zoom out"]').tap();
 await page.locator('[aria-label="Zoom out"]').tap();
 await sleep(900);
-const mvSmall = await sel('arrow').boundingBox();
-check(mvSmall && Math.abs(mvSmall.width - ar.width) < 2, 'zoomed out, the buttons are still finger-sized', JSON.stringify(mvSmall));
+const mvSmall = await sel('resize').boundingBox();
+check(mvSmall && Math.abs(mvSmall.width - rs.width) < 2, 'zoomed out, the grip is still finger-sized', JSON.stringify(mvSmall));
 await page.locator('[aria-label="Fit to screen"]').tap().catch(() => {});
 await page.goto(`${BASE}/#/b/${board}`);
 await page.reload();
@@ -79,21 +77,21 @@ await drag(r, { x: r.x + 80, y: r.y });
 const resized = await card(a);
 check(resized.w > after.w + 40 / scale - 6, 'pulling the corner resizes it', JSON.stringify({ w0: after.w, w1: resized.w }));
 
-// Arrow: drag from the Arrow button onto the other card.
+// Arrow in the bar, then the other card.
 await page.locator(`[data-card-id="${a}"]`).tap();
 await sleep(400);
-const ab = mid(await sel('arrow').boundingBox());
-const target = mid(await page.locator(`[data-card-id="${b}"]`).boundingBox());
-await drag(ab, target);
+await arrowButton.tap();
+await page.locator(`[data-card-id="${b}"]`).tap();
+await sleep(700);
 const ars = await arrows();
-check(ars.some((x) => x.from_card === a && x.to_card === b), 'dragging Arrow onto another card connects them', JSON.stringify(ars));
+check(ars.some((x) => x.from_card === a && x.to_card === b), 'Arrow and a tap on another card connect them', JSON.stringify(ars));
 
 await page.locator(`[data-card-id="${a}"]`).tap();
 await sleep(400);
-await page.screenshot({ path: `${process.env.SHOT_DIR || '.'}/step25-pill.png`, clip: { x: 0, y: 0, width: 820, height: 900 } });
+await page.screenshot({ path: `${process.env.SHOT_DIR || '.'}/step25-grip.png`, clip: { x: 0, y: 0, width: 820, height: 900 } });
 check(!errors.length, 'no page errors', errors.join(' | '));
 
-// A mouse gets the small desktop handles, no pill.
+// A mouse gets the small desktop handles, no grip.
 const desk = await browser.newContext({ viewport: { width: 1200, height: 800 } });
 const dp = await desk.newPage();
 await dp.goto(BASE + '/');
@@ -104,6 +102,6 @@ await dp.goto(`${BASE}/#/b/${board}`);
 await dp.waitForSelector(`[data-card-id="${b}"]`);
 await dp.locator(`[data-card-id="${b}"]`).click();
 await sleep(400);
-check((await dp.locator('.handle-pill').count()) === 0 && (await dp.locator(`[data-handle-for="${b}"] .handle-resize`).count()) === 1, 'with a mouse: no pill, the usual small handles');
+check((await dp.locator('.touch-handles').count()) === 0 && (await dp.locator(`[data-handle-for="${b}"] .handle-resize`).count()) === 1, 'with a mouse: no grip, the usual small handles');
 await browser.close();
 done();

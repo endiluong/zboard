@@ -135,6 +135,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const [dragIds, setDragIds] = useState(EMPTY);
   const [lift, setLift] = useState(null); // { id, v }: a card held on a touch screen (styles.css, [data-lift])
   const [tempArrow, setTempArrow] = useState(null);
+  const [connecting, setConnecting] = useState(null); // touch screens: the card whose arrow waits for a tap on another card
+  const [connected, setConnected] = useState(false); // just after that tap: its click still comes, and must not press what is in the card
   const [ghost, setGhost] = useState(null);
   const [lightbox, setLightbox] = useState(null); // the picture open full screen: { cardId, fileId }
   const [reader, setReader] = useState(null); // the PDF or text file open full screen: { fileId, cardId, page, at, draw }
@@ -1601,14 +1603,30 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       addTool(kind, column ? { ...place, column_id: column.columnId, sort: sortBetween(column.before, column.after) } : place);
     },
     onTap(id) {
+      if (connecting) {
+        // The tap chose the other end of the arrow, or, on empty board, none. The first card stays selected.
+        if (id === connecting) return;
+        if (id) {
+          createArrow(connecting, id);
+          setConnected(true);
+          setTimeout(() => setConnected(false), 350);
+        }
+        setConnecting(null);
+        return setSel(new Set([connecting]));
+      }
       if (id) holdPanel();
       if (S.current.editing !== id) stopTyping();
     },
     onActivate(hit, how, target) {
+      if (connecting || connected) return;
       if (hit.kind === 'link') labelArrow(hit.id);
       else if (hit.id) openOrEdit(hit.id, how === 'double-click' ? target : null); // a double tap on a board's name opens it
     },
   });
+  // Anything else that is done with the selection meanwhile takes the arrow back.
+  useEffect(() => {
+    if (connecting && (!cards[connecting] || sel.size !== 1 || !sel.has(connecting))) setConnecting(null);
+  }, [connecting, cards, sel]);
   useEffect(() => () => engine.destroy(), [engine]); // after the input has ended what it held
 
   // ---------- keyboard, paste, drop ----------
@@ -1632,6 +1650,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       }
       if (reader || player) return; // the reader and the player have their own keys
       if (e.key === 'Escape') {
+        if (connecting) return setConnecting(null);
         if (lightbox) return setLightbox(null);
         if (typing) {
           e.target.blur();
@@ -1698,7 +1717,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', upKey);
     };
-  }, [lightbox, reader, player, undo, duplicate, deleteArrow, deleteCards, startEdit, engine, fitAll, selectAll, clipKey]);
+  }, [connecting, lightbox, reader, player, undo, duplicate, deleteArrow, deleteCards, startEdit, engine, fitAll, selectAll, clipKey]);
 
   const onDragOver = (e) => {
     const types = [...e.dataTransfer.types];
@@ -2011,6 +2030,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       replaceFor.current = id;
       replaceInput.current.click();
     },
+    // Touch screens: the next tap on a card draws an arrow to it.
+    startArrow: TOUCH && ((id) => setConnecting(id)),
+    stopArrow: () => setConnecting(null),
     deselect() {
       setSel(EMPTY);
       setSelArrow(null);
@@ -2018,7 +2040,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   };
   // The parts of the screen besides the board itself. layout.js says where each one goes.
   const parts = {
-    toolbar: <Toolbar app={app} cards={cards} files={files} sel={sel} arrow={selectedArrow} hidden={!!drawing || panelHold} moving={moveIds} />,
+    toolbar: <Toolbar app={app} cards={cards} files={files} sel={sel} arrow={selectedArrow} hidden={!!drawing || panelHold} moving={moveIds} connecting={!!connecting} />,
     hint: loaded && !topCards.length && !uploads.length && !bigUploads.some((u) => u.board_id === boardId) && (
       <div className="empty-hint">
         {canAdd() ? 'Add a card from the left toolbar, drop images here, or paste a link.' : 'Nothing on this board yet.'}
@@ -2152,7 +2174,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           <Canvas
             board={engine}
             grid={GRID}
-            classNames={{ canvas: dragIds.size ? 'canvas moving' : 'canvas', dots: 'dots', world: snap && snapReady ? 'world snap' : 'world' }}
+            classNames={{ canvas: 'canvas' + (dragIds.size ? ' moving' : '') + (connecting || connected ? ' connecting' : ''), dots: 'dots', world: snap && snapReady ? 'world snap' : 'world' }}
             ref={canvasRef}
             worldRef={worldRef}
             onResize={setCanvasSize}
@@ -2193,7 +2215,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
               </>
             }
           >
-            {TOUCH && <TouchHandles board={engine} cards={framed.map(({ id, card, rect }) => ({ id, rect, lift: lift?.id === id ? lift.v : undefined, arrow: canAdd(), resize: owns(card) }))} />}
+            {TOUCH && <TouchHandles board={engine} cards={framed.map(({ id, card, rect }) => ({ id, rect, lift: lift?.id === id ? lift.v : undefined, resize: owns(card) && connecting !== id }))} />}
             <Slot name="board" />
             <Slot name="bottom" />
           </Canvas>

@@ -1,4 +1,4 @@
-// A selected colour card shows its handles whole: on a touch screen the move / arrow / resize circles
+// A selected colour card shows its handles whole: on a touch screen the resize grip
 // centred on its corners, on a desktop the resize square and the arrow dot past its right edge.
 // (The card used to clip them to blue quarter-circles.) Needs a server on ZB_URL.
 import { api, BASE, check, done, launch, sleep, PASSWORD } from './lib.mjs';
@@ -40,7 +40,7 @@ for (const [name, opts] of [
   else await swatch.click();
   await sleep(500);
   const hs = await handles(page);
-  check(hs.length >= 2, `${name}: the selected colour card shows its handles`, JSON.stringify(hs));
+  check(hs.length === (name === 'touch' ? 1 : 2), `${name}: the selected colour card shows its handles`, JSON.stringify(hs));
   check(hs.every((h) => h.hit && h.edge), `${name}: every handle is whole and can be pressed (not clipped by the card)`, JSON.stringify(hs));
   await page.screenshot({ path: `${process.env.SHOT_DIR || '.'}/step24-${name}.png`, clip: { x: 0, y: 0, width: Math.min(opts.viewport.width, 700), height: 600 } });
   check(!errors.length, `${name}: no page errors`, errors.join(' | '));

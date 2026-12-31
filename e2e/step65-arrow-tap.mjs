@@ -1,0 +1,135 @@
+// Touch: an arrow starts in the bar with the card's actions and goes to the next card that is tapped, also when that
+// tap lands on a checkbox or link, or after moving the board. A tap on empty board, Cancel or Escape makes none.
+// Needs a server on ZB_URL. SHOT_DIR=<folder> also saves pictures.
+import { api, BASE, check, done, launch, login, makePdf, sleep, solidPng } from './lib.mjs';
+
+const board = (await api('POST', '/api/boards/root/cards', { cards: [{ type: 'board', x: 3000, y: 2000, title: 'Arrow tap' }] })).cards[0].data.boardId;
+const [a, todo, far, own] = (
+  await api('POST', `/api/boards/${board}/cards`, {
+    cards: [
+      { type: 'note', x: 40, y: 60, w: 200, data: { html: 'From' } },
+      { type: 'todo', x: 40, y: 260, w: 200, data: { title: 'List', items: [{ id: 'i1', text: 'Tiles', done: false }] } },
+      { type: 'note', x: 40, y: 1000, w: 200, data: { html: 'Far' } },
+      { type: 'board', x: 40, y: 480, title: 'Inside' },
+    ],
+  })
+).cards;
+const saved = () => api('GET', `/api/boards/${board}`);
+const pairs = async () => (await saved()).arrows.map((x) => `${x.from_card} ${x.to_card}`);
+
+const browser = await launch();
+const { page, context } = await login(browser, { width: 360, height: 740 }, { hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+await page.evaluate((id) => {
+  localStorage.setItem(`zb:view:${id}`, JSON.stringify({ x: 0, y: 0, s: 1 }));
+  location.hash = `#/b/${id}`;
+}, board);
+const card = (c) => page.locator(`[data-card-id="${c.id}"]`);
+const arrow = page.getByRole('button', { name: 'Connect with an arrow' });
+const say = page.locator('.tb-say');
+const shot = (name) => process.env.SHOT_DIR && page.screenshot({ path: `${process.env.SHOT_DIR}/step65-${name}.png` });
+const pick = async (c) => {
+  await card(c).tap({ position: { x: 100, y: 12 } });
+  await arrow.waitFor();
+  await sleep(500);
+};
+await card(a).waitFor();
+await sleep(500);
+
+await pick(a);
+check((await page.locator('[data-handle="arrow"]').count()) === 0 && (await page.locator('[data-handle="resize"]').isVisible()), 'a selected card has the resize grip and no arrow button on it');
+const fits = () => page.evaluate(() => [...document.querySelectorAll('.tb-actions .tool')].filter((b) => b.offsetWidth).every((b) => b.getBoundingClientRect().right <= innerWidth + 1 && b.offsetWidth >= 44));
+check(await fits(), 'all its actions fit in the bar at 360 px, each at least 44 px wide');
+await shot('selected');
+await arrow.tap();
+await say.waitFor();
+check((await page.locator('[data-handle="resize"]').count()) === 0, 'while the arrow waits, the grip is gone');
+await shot('waiting');
+
+await card(todo).locator('input[type=checkbox]').tap({ force: true });
+await sleep(700);
+let now = await saved();
+check((await pairs()).join() === `${a.id} ${todo.id}`, 'the next card tapped gets the arrow', JSON.stringify(now.arrows));
+check(now.cards.find((c) => c.id === todo.id).data.items[0].done === false, 'and its checkbox under the finger stays as it was');
+check((await say.count()) === 0 && (await page.locator('.sel-frame').getAttribute('data-handle-for')) === a.id, 'then the first card is selected again');
+await shot('connected');
+
+await arrow.tap();
+await card(own).tap();
+await sleep(700);
+check((await pairs()).length === 2 && (await page.evaluate(() => location.hash)) === `#/b/${board}`, 'a board can be the other end too, and stays closed');
+
+// To a card that is off the screen: the board can be moved first.
+await arrow.tap();
+const cdp = await context.newCDPSession(page);
+const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+for (let n = 0; n < 2; n++) {
+  await touch('touchStart', [[320, 600]]);
+  for (let i = 1; i <= 8; i++) await touch('touchMove', [[320, 600 - i * 45]]);
+  await touch('touchEnd', []);
+  await sleep(300);
+}
+check(await say.isVisible(), 'moving the board keeps the arrow waiting');
+await card(far).tap();
+await sleep(700);
+check((await pairs()).includes(`${a.id} ${far.id}`), 'and it goes to a card that was off the screen', JSON.stringify(await pairs()));
+
+const count = (await pairs()).length;
+await pick(far);
+await arrow.tap();
+await page.touchscreen.tap(320, 300);
+await sleep(500);
+check((await say.count()) === 0, 'a tap on empty board takes it back');
+await arrow.tap();
+await page.locator('.tb-actions').getByRole('button', { name: 'Cancel' }).tap();
+check((await say.count()) === 0 && (await arrow.isVisible()), 'so does Cancel');
+await arrow.tap();
+await page.keyboard.press('Escape');
+await sleep(200);
+check((await say.count()) === 0 && (await arrow.isVisible()), 'so does Escape, and the card stays selected');
+await arrow.tap();
+await card(far).tap();
+await sleep(500);
+check(await say.isVisible(), 'a tap on the card itself changes nothing');
+check((await pairs()).length === count, 'none of these made an arrow');
+
+// The kinds of card with the most actions: Arrow is in the bar, and what gave way is under More.
+const upload = async (buf, type, name) => {
+  const fd = new FormData();
+  fd.append('file', new Blob([buf], { type }), name);
+  return (await (await fetch(BASE + '/api/upload', { method: 'POST', headers: { cookie: api.cookie }, body: fd })).json()).file.id;
+};
+const [picture, pdf] = (
+  await api('POST', `/api/boards/${board}/cards`, {
+    cards: [
+      { type: 'image', x: 40, y: 1200, w: 200, data: { fileId: await upload(solidPng(300, 200, [120, 90, 70]), 'image/png', 'a.png') } },
+      { type: 'file', x: 40, y: 1500, w: 200, data: { fileId: await upload(makePdf(1), 'application/pdf', 'a.pdf') } },
+    ],
+  })
+).cards;
+for (const [name, c, y] of [['picture', picture, 1100], ['PDF', pdf, 1400], ['board', own, 400]]) {
+  await page.evaluate(([id, y]) => localStorage.setItem(`zb:view:${id}`, JSON.stringify({ x: 0, y: -y, s: 1 })), [board, y]);
+  await page.goto('about:blank');
+  await page.goto(`${BASE}/#/b/${board}`);
+  await card(c).waitFor();
+  await sleep(700);
+  await card(c).tap();
+  await arrow.waitFor();
+  await sleep(500);
+  check(await fits(), `the actions of a ${name} fit too`);
+  await shot(name);
+  await page.getByRole('button', { name: 'More actions' }).tap();
+  const rows = await page.locator('.action-pop .pop-row:visible').allInnerTexts();
+  check(rows[0].startsWith('Move to board') && (c === own || rows[1].startsWith('Caption')), 'with the rest under More', rows.join(', '));
+}
+
+const { page: mouse } = await login(browser);
+await mouse.goto(page.url());
+await mouse.locator(`[data-card-id="${a.id}"]`).click({ position: { x: 100, y: 12 } });
+await mouse.locator('.sel-frame [data-handle="arrow"]').waitFor();
+check((await mouse.getByRole('button', { name: 'Connect with an arrow' }).count()) === 0, 'with a mouse the handles are as they were');
+check(!errors.length, 'no page errors', errors.join(' | '));
+
+await browser.close();
+done();
