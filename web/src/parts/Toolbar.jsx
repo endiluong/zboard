@@ -59,15 +59,16 @@ export default function Toolbar({ app, cards, files, sel, arrow, hidden, moving,
         act('Start', 'arrowStart', () => patchArrow(a.id, { data: { start: !st.start } }), { on: st.start, pressed: st.start, aria: 'Start arrowhead', tip: 'Arrowhead at start' }),
         act('End', 'arrowEnd', () => patchArrow(a.id, { data: { end: !st.end } }), { on: st.end, pressed: st.end, aria: 'End arrowhead', tip: 'Arrowhead at end' }),
         act('Label', 'label', openPop('arrowLabel'), { aria: 'Label', pop: 'arrowLabel', tip: 'Label (or double-click the arrow)' }),
-        act('Dashed', 'dashed', () => patchArrow(a.id, { data: { dashed: !st.dashed } }), { on: st.dashed, pressed: st.dashed }),
+        act('Dashed', 'dashed', () => patchArrow(a.id, { data: { dashed: !st.dashed } }), { on: st.dashed, pressed: st.dashed, cls: 'low-extra' }),
         act(
           'Weight',
           <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
             <line x1="3" y1="11" x2="19" y2="11" stroke="currentColor" strokeWidth={st.width + 0.5} strokeLinecap="round" />
           </svg>,
           () => patchArrow(a.id, { data: { weight: (st.weight % 3) + 1 } }),
-          { tip: `Weight: ${['thin', 'normal', 'thick'][st.weight - 1]} (click to change)` }
+          { tip: `Weight: ${['thin', 'normal', 'thick'][st.weight - 1]} (click to change)`, cls: 'low-extra' }
         ),
+        act('More', 'dots', openPop('arrowMore'), { aria: 'More actions', pop: 'arrowMore', cls: 'low-only' }),
         isMaster() && act('Delete', 'trash', () => deleteArrow(a.id), { aria: 'Delete arrow', tip: 'Delete (Del)' }),
       ];
     }
@@ -171,6 +172,16 @@ export default function Toolbar({ app, cards, files, sel, arrow, hidden, moving,
           ))}
         </div>
       );
+    // On a very low screen, where the bar has no room for them.
+    if (pop.kind === 'arrowMore' && arrow) {
+      const { a, st } = arrow;
+      return (
+        <div className="pop-menu">
+          {row('Dashed', 'dashed', () => patchArrow(a.id, { data: { dashed: !st.dashed } }))}
+          {row('Weight', 'arrowEnd', () => patchArrow(a.id, { data: { weight: (st.weight % 3) + 1 } }))}
+        </div>
+      );
+    }
     if (pop.kind === 'arrowLabel' && arrow) return arrowLabelInput(close);
     if (pop.kind === 'more') {
       const ids = [...sel];

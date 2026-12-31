@@ -3477,6 +3477,9 @@ button.move-fold:hover {
 .pop-phone {
   display: none;
 }
+.tool.low-only {
+  display: none;
+}
 /* A phone held sideways: the bar on the left is as short as the bottom one is narrow. The same actions are under More,
    the others share the height, down to 40 px each: then the bar scrolls. What opens beside it stays on the screen. */
 @media (min-width: 701px) and (max-height: 560px) {
@@ -3492,15 +3495,24 @@ button.move-fold:hover {
   }
   .tool {
     flex: 0 1 53px;
-    min-height: 40px;
+    min-height: 0;
     padding: 0;
     justify-content: center;
+  }
+  /* Not for what can be added: that is dragged out of the bar, down too. */
+  .tool.act {
+    min-height: 40px;
     touch-action: pan-y;
   }
+  .tool svg {
+    flex: none;
+  }
+  .tool.low-extra,
   .tool-extra,
   .tool-sep {
     display: none;
   }
+  .tool.low-only,
   .tool-more,
   .pop-phone {
     display: flex;

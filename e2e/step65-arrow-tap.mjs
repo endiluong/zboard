@@ -78,6 +78,23 @@ await touch('touchEnd', []);
 await sleep(700);
 check((await pairs()).includes(`${a.id} ${far.id}`), 'and it goes to a card that was off the screen, also when the finger rests on it', JSON.stringify(await pairs()));
 
+// A pen or mouse on a touch screen: its press on the other card is that tap.
+await page.evaluate((id) => localStorage.setItem(`zb:view:${id}`, JSON.stringify({ x: 0, y: 0, s: 1 })), board);
+await page.reload();
+await card(own).waitFor();
+await sleep(700);
+for (const [pointerType, from, to] of [['pen', own, todo], ['mouse', own, a]]) {
+  await pick(from);
+  await arrow.tap();
+  const at = await (to === todo ? card(to).locator('input[type=checkbox]') : card(to)).boundingBox();
+  const press = { x: at.x + at.width / 2, y: at.y + at.height / 2, button: 'left', clickCount: 1, pointerType };
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...press });
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...press });
+  await sleep(700);
+  check((await pairs()).includes(`${from.id} ${to.id}`) && (await say.count()) === 0, `a ${pointerType} makes the arrow too`, JSON.stringify(await pairs()));
+}
+check((await saved()).cards.find((c) => c.id === todo.id).data.items[0].done === false, 'and presses no checkbox');
+
 const count = (await pairs()).length;
 await pick(far);
 await arrow.tap();
@@ -145,7 +162,19 @@ for (const [width, height] of [[844, 390], [740, 360]]) {
     await page.goto(`${BASE}/#/b/${board}`);
     await card(c).waitFor();
     await sleep(700);
-    if (c === a) check(await fits('.tb-tools'), `${width}x${height}: what can be added fits in the bar`);
+    if (c === a) {
+      check(await fits('.tb-tools'), `${width}x${height}: what can be added fits in the bar`);
+      const n = (await saved()).cards.length;
+      const { x, y: top } = await page.locator('.tb-tools').getByRole('button', { name: 'Note', exact: true }).boundingBox();
+      await touch('touchStart', [[x + 30, top + 20]]);
+      for (let i = 1; i <= 8; i++) await touch('touchMove', [[x + 30 + i * 35, top + 20 + i * 25]]);
+      await touch('touchEnd', []);
+      await sleep(900);
+      check((await saved()).cards.length === n + 1, 'a tool can be dragged down out of it');
+      await page.reload();
+      await card(c).waitFor();
+      await sleep(700);
+    }
     await card(c).tap({ position: { x: 100, y: 12 } });
     await arrow.waitFor();
     await sleep(500);
@@ -156,6 +185,23 @@ for (const [width, height] of [[844, 390], [740, 360]]) {
     await shot(`${width}-${name}`);
   }
 }
+
+// A selected arrow has the most actions: two of them are under More there.
+await page.evaluate((id) => localStorage.setItem(`zb:view:${id}`, JSON.stringify({ x: 0, y: 0, s: 1 })), board);
+await page.reload();
+await card(a).waitFor();
+await sleep(700);
+const between = (await saved()).arrows.find((x) => x.from_card === a.id && x.to_card === todo.id);
+const line = await page.locator(`[data-arrow-id="${between.id}"] .arrow-hit`).boundingBox();
+await page.touchscreen.tap(line.x + line.width / 2, line.y + line.height / 2);
+await page.getByRole('button', { name: 'Delete arrow' }).waitFor();
+await sleep(500);
+check(await fits(), '740x360: the actions of an arrow fit');
+await page.getByRole('button', { name: 'More actions' }).tap();
+await shot('740-arrow');
+await page.locator('.action-pop').getByText('Dashed').tap();
+await sleep(500);
+check((await saved()).arrows.filter((x) => x.data.dashed).length === 1, 'and Dashed is under More');
 
 // Lower still, as under a browser's address bar: a finger scrolls the bar to the last action, and none gets smaller.
 await page.setViewportSize({ width: 800, height: 300 });

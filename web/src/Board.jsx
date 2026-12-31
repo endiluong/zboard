@@ -1591,6 +1591,23 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
 
   // ---------- mouse, pen and touch: the engine's gestures ----------
   const stopTyping = () => S.current.editing && document.activeElement?.blur?.();
+  // The tap chose the other end of the arrow, or, on empty board, none. The first card stays selected.
+  const connectTo = (id) => {
+    if (id === connecting) return;
+    if (id) {
+      createArrow(connecting, id);
+      setConnected(true);
+      setTimeout(() => setConnected(false), 350);
+    }
+    setConnecting(null);
+    setSel(new Set([connecting]));
+  };
+  // A pen or mouse selects as it goes down, which would take the arrow back: here its press on a card is that tap.
+  const pressConnects = (e) => {
+    const id = connecting && e.pointerType !== 'touch' && !e.button && cardIdAt(e.target);
+    if (id) window.addEventListener('pointerup', (up) => cardIdAt(up.target) === id && connectTo(id), { once: true });
+    return !!id;
+  };
   const input = useBoardInput(engine, {
     ...{ S, boardId, cards, sel, selArrow, rects, pointer, space, isMac: IS_MAC, idAt: cardIdAt, canvas: () => canvasRef.current, cardNode },
     ...{ setCards, setSel, setSelArrow, setBox, setHint, setDragIds, setTempArrow, setGhost, setEditing, liftCard },
@@ -1603,17 +1620,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       addTool(kind, column ? { ...place, column_id: column.columnId, sort: sortBetween(column.before, column.after) } : place);
     },
     onTap(id) {
-      if (connecting) {
-        // The tap chose the other end of the arrow, or, on empty board, none. The first card stays selected.
-        if (id === connecting) return;
-        if (id) {
-          createArrow(connecting, id);
-          setConnected(true);
-          setTimeout(() => setConnected(false), 350);
-        }
-        setConnecting(null);
-        return setSel(new Set([connecting]));
-      }
+      if (connecting) return connectTo(id);
       if (id) holdPanel();
       if (S.current.editing !== id) stopTyping();
     },
@@ -2178,7 +2185,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
             ref={canvasRef}
             worldRef={worldRef}
             onResize={setCanvasSize}
-            onPointerDown={(e) => lightbox || input.onPointerDown(e)}
+            onPointerDown={(e) => lightbox || pressConnects(e) || input.onPointerDown(e)}
             onDoubleClick={input.onDoubleClick}
             onContextMenu={(e) => e.preventDefault()}
             onDragOver={onDragOver}
