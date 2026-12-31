@@ -11,7 +11,7 @@ const FIELDS = {
   board_id: 'Board', w: 'Width', h: 'Height', z: 'Layer', sort: 'Order in column', column_id: 'Column', color: 'Colour', owner_id: 'Owner', title: 'Name', name: 'Name', role: 'Role', arrange: 'May arrange your cards', type: 'Kind', kind: 'Kind', label: 'Label', password: 'Password',
   'data.html': 'Text', 'data.title': 'Title', 'data.labels': 'Labels', 'data.caption': 'Caption', 'data.url': 'Link', 'data.items': 'Items', 'data.cover': 'Cover', 'data.text': 'Text',
 }; // prettier-ignore
-const fieldName = (f) => FIELDS[f] || f.replace(/^data\./, '').replace(/_/g, ' ');
+const fieldName = (f) => FIELDS[f] || f.replace(/^data\.ink_p(\d+)$/, 'Drawing on page $1').replace(/^data\.ink$/, 'Drawing').replace(/^data\./, '').replace(/_/g, ' ');
 
 // One line per thing somebody did: rows of one batch belong together.
 function grouped(rows) {

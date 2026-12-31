@@ -135,7 +135,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const [tempArrow, setTempArrow] = useState(null);
   const [ghost, setGhost] = useState(null);
   const [lightbox, setLightbox] = useState(null); // the picture open full screen: { cardId, fileId }
-  const [reader, setReader] = useState(null); // the PDF or text file open full screen: { fileId, page, at }
+  const [reader, setReader] = useState(null); // the PDF or text file open full screen: { fileId, cardId, page, at, draw }
   const [player, setPlayer] = useState(null); // the video playing full screen: { cardId, fileId, at, paused }
   const [clip, setClip] = useState(null); // what is open inside a card (one at a time): a video { cardId, at, paused } or a reader { cardId, read: true }
   const [uploads, setUploads] = useState([]); // files on their way up, shown as placeholder cards
@@ -878,11 +878,15 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   );
 
   // ---------- card actions (passed to cards) ----------
+  const lastRead = useRef(null);
+  if (reader && files[reader.fileId]) lastRead.current = files[reader.fileId];
+  const readFile = reader && lastRead.current?.id === reader.fileId ? lastRead.current : null; // stays when the card goes: a drawing may be under way
+  const readCard = reader && cards[reader.cardId]?.data.fileId === reader.fileId ? cards[reader.cardId] : null; // the card the reader was opened from
   const stopEdit = useCallback((id) => setEditing((e) => (e === id ? null : e)), []);
   const drawnInView = useRef(0); // drawings saved since the open view opened, which Ctrl+Z there takes back
   useEffect(() => {
     drawnInView.current = 0;
-  }, [lightbox]);
+  }, [lightbox, reader]);
   // Save what was drawn on a card. was: the card as it was last seen; change(data) answers the fields to save,
   // from what the card has now. Answers false when there is no card to keep it on: the drawing must then stay on
   // the screen. The card may have left this board meanwhile (another device moved or deleted it).
@@ -1101,7 +1105,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       // A PDF or text file read inside its card, and from there full screen at the same page or place.
       readInCard: (id) => setClip({ cardId: id, read: true }),
       readFull: (id, where) => {
-        setReader({ fileId: S.current.cards[id].data.fileId, ...where });
+        setReader({ fileId: S.current.cards[id].data.fileId, cardId: id, ...where });
         setClip(null);
       },
       closeClip: () => setClip(null),
@@ -1167,7 +1171,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         // A browser that can't run pdf.js gets the PDF in its own viewer, in a new window (over the app
         // with a Done button when ZBoard runs from the home screen). The reader is never mounted then,
         // so nothing flashes first.
-        if (readable(f)) return setReader({ fileId });
+        if (readable(f)) return setReader({ fileId, cardId: id });
         if (isPdf(f)) return void window.open(fileUrl(fileId), '_blank', 'noopener');
         if (isVideo(f)) return playFull(id);
         downloadFile(f || { id: fileId });
@@ -1619,6 +1623,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const down = (e) => {
       if (S.current.drawing) return; // the drawing layer has its own keys
       const typing = e.target.closest?.('input, textarea, [contenteditable="true"]');
+      if ((lightbox || reader) && !typing && drawnInView.current && (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        drawnInView.current--;
+        return void undo();
+      }
       if (reader || player) return; // the reader and the player have their own keys
       if (e.key === 'Escape') {
         if (lightbox) return setLightbox(null);
@@ -1633,11 +1642,6 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           setSelArrow(null);
         }
         return;
-      }
-      if (lightbox && drawnInView.current && (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        drawnInView.current--;
-        return void undo();
       }
       // Other keys inside a dialog (search, menus) belong to it: Space presses its buttons, not pans.
       if (typing || lightbox || e.target.closest?.('[role="dialog"]')) return;
@@ -1991,7 +1995,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const app = {
     ...{ notify, undo, selectAll, fitAll, canMove, openCard, startEdit, openDrawing, openInk, openMoveTo, downloadFile, pickColourFrom, deleteCards, duplicate },
     ...{ setColor, setStrip, toggleLabel, arrangeGrid, arrangeByLabel, arrangeTight, evenImages, bringToFront, sendToBack, patchArrow, deleteArrow, copy, pasteAt },
-    ...{ editCard: actions.editCard, readInCard: actions.readInCard, editImage: setImgEdit, openTool: input.onToolDown },
+    ...{ editCard: actions.editCard, readInCard: actions.readInCard, editImage: setImgEdit, drawOnPdf: (c) => setReader({ fileId: c.data.fileId, cardId: c.id, draw: true }), openTool: input.onToolDown },
     addTool(kind, at) {
       const c = centerWorld();
       addTool(kind, at || { x: Math.round(c.x - cardTypes.get(kind).width / 2), y: Math.round(c.y - 60) });
@@ -2085,12 +2089,19 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         onClose={onCloseSaved}
       />
     ),
-    reader: reader && files[reader.fileId] && (
-      <Suspense fallback={<div className={isPdf(files[reader.fileId]) ? 'pdf-reader pdf-loading' : 'text-reader text-loading'}>Opening…</div>}>
-        {isPdf(files[reader.fileId]) ? (
-          <PdfReader file={files[reader.fileId]} startPage={reader.page} onClose={() => setReader(null)} />
+    reader: readFile && (
+      <Suspense fallback={<div className={isPdf(readFile) ? 'pdf-reader pdf-loading' : 'text-reader text-loading'}>Opening…</div>}>
+        {isPdf(readFile) ? (
+          <PdfReader
+            file={readFile}
+            startPage={reader.page}
+            card={readCard}
+            draw={reader.draw}
+            onSaveInk={saveOnCard}
+            onClose={() => setReader(null)}
+          />
         ) : (
-          <TextReader file={files[reader.fileId]} at={reader.at} onClose={closeReader} />
+          <TextReader file={readFile} at={reader.at} onClose={closeReader} />
         )}
       </Suspense>
     ),

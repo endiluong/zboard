@@ -154,3 +154,15 @@ export function pictureInkSvg(data, file) {
   const paths = ink.strokes.map((st) => `<path d="${strokePath(st)}" fill="${st.c || '#23221f'}"/>`).join('');
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><g transform="matrix(${m.join(' ')})">${paths}</g></svg>`;
 }
+
+// ---- drawings on PDFs ----
+// A PDF card keeps each page's strokes under its own name (data.ink_p1, data.ink_p2, …), so saving one page
+// leaves the others alone. Units: the page as it is read, vw (1000) wide.
+export const pageInkKey = (n) => `ink_p${n}`;
+export const isPageInkKey = (k) => /^ink_p[1-9]\d{0,5}$/.test(k);
+// [[page number, ink], …] of the pages with a drawing.
+export const pageInks = (data) =>
+  Object.keys(data || {})
+    .filter((k) => isPageInkKey(k) && data[k]?.strokes?.length)
+    .map((k) => [Number(k.slice(5)), data[k]])
+    .sort((a, b) => a[0] - b[0]);

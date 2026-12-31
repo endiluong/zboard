@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { Icon } from './icons.jsx';
 import { INK_COLORS, INK_SIZES, inkBounds, mapStrokes, strokePath } from './ink.js';
 
@@ -29,9 +29,16 @@ function hits(st, x, y, slack) {
   return false;
 }
 
+// Drawn again only when the stroke itself changes, not on every pan of a page full of them.
+const Stroke = memo(({ st, shift }) => <path d={strokePath(st)} fill={st.c} transform={shift ? `translate(${shift.x} ${shift.y})` : undefined} />);
+
+const ORIGIN = { x: 0, y: 0 };
+
 // Full-board drawing mode. Strokes are in world units while editing; the board turns them
 // into a drawing card on Save. Wheel and trackpad still pan and zoom underneath.
-export default function DrawLayer({ view, canvasRef, initial, frame, onSave, onCancel }) {
+// pages (the PDF reader): where each page is, [{ k, x, y, w, h }] in world units. A stroke then belongs to the
+// page it was begun on (st.k), its points count from that page's corner, and the page's edges cut it off.
+export default function DrawLayer({ view, canvasRef, initial, frame, pages, onSave, onCancel }) {
   const mem = remembered();
   const [strokes, setStrokes] = useState(initial);
   const [live, setLive] = useState(null);
@@ -50,10 +57,37 @@ export default function DrawLayer({ view, canvasRef, initial, frame, onSave, onC
   const viewRef = useRef(view);
   viewRef.current = view;
   const g = useRef(null);
-  // On an image, a stroke wholly beside it could never be seen: it isn't kept.
+  const cornerOf = (st) => pages?.find((pg) => pg.k === st.k) || ORIGIN;
+  const hitsAt = (st, w, slack) => {
+    const o = cornerOf(st);
+    return hits(st, w.x - o.x, w.y - o.y, slack);
+  };
+  const boundsOf = (list) => {
+    let b = null;
+    for (const st of list) {
+      const r = inkBounds([st]);
+      if (!r) continue;
+      const o = cornerOf(st);
+      const [x, y] = [r.x + o.x, r.y + o.y];
+      const [x2, y2] = b ? [Math.max(b.x + b.w, x + r.w), Math.max(b.y + b.h, y + r.h)] : [x + r.w, y + r.h];
+      b = { x: Math.min(b?.x ?? x, x), y: Math.min(b?.y ?? y, y) };
+      Object.assign(b, { w: x2 - b.x, h: y2 - b.y });
+    }
+    return b;
+  };
+  // The page at height y, or the nearest one.
+  const pageAt = (y) => pages.reduce((a, b) => (Math.max(b.y - y, y - b.y - b.h, 0) < Math.max(a.y - y, y - a.y - a.h, 0) ? b : a));
+  // On an image or a page, a stroke wholly beside it could never be seen: it isn't kept.
   const shows = (st) => {
-    const b = frame && inkBounds([st]);
-    return !b || (b.x < frame.x + frame.w && b.x + b.w > frame.x && b.y < frame.y + frame.h && b.y + b.h > frame.y);
+    const f = pages ? cornerOf(st) : frame;
+    const b = f && boundsOf([st]);
+    return !b || (b.x < f.x + f.w && b.x + b.w > f.x && b.y < f.y + f.h && b.y + b.h > f.y);
+  };
+  // The stroke on the page its middle is over.
+  const onItsPage = (st) => {
+    const b = pages && boundsOf([st]);
+    const [from, to] = b ? [cornerOf(st), pageAt(b.y + b.h / 2)] : [];
+    return b && to.k !== st.k ? { ...mapStrokes([st], 1, from.x - to.x, from.y - to.y)[0], k: to.k } : st;
   };
   const saving = useRef(false);
   const save = async () => {
@@ -131,7 +165,7 @@ export default function DrawLayer({ view, canvasRef, initial, frame, onSave, onC
   };
   const topHit = (w) => {
     const list = cur.current;
-    for (let i = list.length - 1; i >= 0; i--) if (hits(list[i], w.x, w.y, 6 / viewRef.current.s)) return i;
+    for (let i = list.length - 1; i >= 0; i--) if (hitsAt(list[i], w, 6 / viewRef.current.s)) return i;
     return -1;
   };
 
@@ -152,7 +186,9 @@ export default function DrawLayer({ view, canvasRef, initial, frame, onSave, onC
     const w = toWorld(e.clientX, e.clientY);
     const pr = e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0.5;
     if (tool === 'pen') {
-      g.current = { type: 'pen', id: e.pointerId, stroke: { c: color, s: size, p: [w.x, w.y, pr] } };
+      const pg = pages && pageAt(w.y);
+      const o = pg || ORIGIN;
+      g.current = { type: 'pen', id: e.pointerId, o, stroke: { ...(pg && { k: pg.k }), c: color, s: size, p: [w.x - o.x, w.y - o.y, pr] } };
       setLive(g.current.stroke);
     } else if (tool === 'eraser') {
       g.current = { type: 'erase', id: e.pointerId, before: cur.current };
@@ -172,7 +208,7 @@ export default function DrawLayer({ view, canvasRef, initial, frame, onSave, onC
   };
 
   const eraseAt = (w) => {
-    const keep = cur.current.filter((st) => !hits(st, w.x, w.y, 4 / viewRef.current.s));
+    const keep = cur.current.filter((st) => !hitsAt(st, w, 4 / viewRef.current.s));
     if (keep.length !== cur.current.length) {
       cur.current = keep;
       setStrokes(keep);
@@ -189,6 +225,8 @@ export default function DrawLayer({ view, canvasRef, initial, frame, onSave, onC
       const minStep = 0.6 / viewRef.current.s;
       for (const ev of samples) {
         const w = toWorld(ev.clientX, ev.clientY);
+        w.x -= gs.o.x;
+        w.y -= gs.o.y;
         if (Math.hypot(w.x - p[p.length - 3], w.y - p[p.length - 2]) < minStep) continue;
         if (p.length >= 15000) break;
         p.push(Math.round(w.x * 10) / 10, Math.round(w.y * 10) / 10, ev.pointerType === 'pen' && ev.pressure > 0 ? ev.pressure : 0.5);
@@ -206,7 +244,7 @@ export default function DrawLayer({ view, canvasRef, initial, frame, onSave, onC
       setBox(b);
       const next = new Set(gs.base);
       cur.current.forEach((st, i) => {
-        const r = inkBounds([st]);
+        const r = boundsOf([st]);
         if (r && r.x < b.x + b.w && r.x + r.w > b.x && r.y < b.y + b.h && r.y + r.h > b.y) next.add(i);
       });
       setSel(next);
@@ -219,7 +257,9 @@ export default function DrawLayer({ view, canvasRef, initial, frame, onSave, onC
     g.current = null;
     if (gs.type === 'pen') {
       setLive(null);
-      if (e.type !== 'pointercancel' && shows(gs.stroke)) commit([...cur.current, gs.stroke]);
+      // Begun between two pages and drawn on the other one: it belongs there.
+      const st = shows(gs.stroke) ? gs.stroke : onItsPage(gs.stroke);
+      if (e.type !== 'pointercancel' && shows(st)) commit([...cur.current, st]);
     } else if (gs.type === 'erase') {
       if (cur.current.length !== gs.before.length) {
         hist.current.undo.push(gs.before);
@@ -231,7 +271,7 @@ export default function DrawLayer({ view, canvasRef, initial, frame, onSave, onC
       setShift(null);
       if (d && (d.x || d.y)) {
         const moved = (st) => {
-          const to = mapStrokes([st], 1, d.x, d.y)[0];
+          const to = onItsPage(mapStrokes([st], 1, d.x, d.y)[0]);
           return shows(to) ? to : st;
         };
         commit(cur.current.map((st, i) => (gs.sel.has(i) ? moved(st) : st)));
@@ -241,12 +281,16 @@ export default function DrawLayer({ view, canvasRef, initial, frame, onSave, onC
     }
   };
 
-  const selBounds = sel.size ? inkBounds(strokes.filter((_, i) => sel.has(i))) : null;
+  const selBounds = sel.size ? boundsOf(strokes.filter((_, i) => sel.has(i))) : null;
   const cursor = tool === 'pen' ? 'crosshair' : tool === 'eraser' ? 'cell' : 'default';
   const w8 = 1 / view.s;
+  const onScreen = (pg) => {
+    const top = view.y + pg.y * view.s;
+    return top < window.innerHeight && top + pg.h * view.s > 0;
+  };
 
   return (
-    <div className={frame ? 'draw-layer on-image' : 'draw-layer'}>
+    <div className={frame || pages ? 'draw-layer on-image' : 'draw-layer'}>
       <svg className="draw-svg" style={{ cursor }} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} data-testid="draw-surface">
         {frame && (
           <path
@@ -264,12 +308,21 @@ export default function DrawLayer({ view, canvasRef, initial, frame, onSave, onC
             </defs>
           )}
           {frame && <rect className="draw-frame" x={frame.x} y={frame.y} width={frame.w} height={frame.h} strokeWidth={1.5 * w8} />}
-          <g clipPath={frame ? 'url(#draw-frame)' : undefined}>
-            {strokes.map((st, i) => (
-              <path key={i} d={strokePath(st)} fill={st.c} transform={shift && sel.has(i) ? `translate(${shift.x} ${shift.y})` : undefined} />
-            ))}
-            {live && <path d={strokePath(live)} fill={live.c} />}
-          </g>
+          {pages ? (
+            pages.filter(onScreen).map((pg) => (
+              <svg key={pg.k} x={pg.x} y={pg.y} width={pg.w} height={pg.h} overflow="hidden">
+                {strokes.map((st, i) => st.k === pg.k && <Stroke key={i} st={st} shift={sel.has(i) ? shift : null} />)}
+                {live?.k === pg.k && <path d={strokePath(live)} fill={live.c} />}
+              </svg>
+            ))
+          ) : (
+            <g clipPath={frame ? 'url(#draw-frame)' : undefined}>
+              {strokes.map((st, i) => (
+                <Stroke key={i} st={st} shift={sel.has(i) ? shift : null} />
+              ))}
+              {live && <path d={strokePath(live)} fill={live.c} />}
+            </g>
+          )}
           {selBounds && (
             <rect
               className="draw-sel"

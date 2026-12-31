@@ -3891,6 +3891,38 @@ button.move-fold:hover {
   overscroll-behavior: contain;
   padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
 }
+/* The scroller, and the drawing layer over it. */
+.pdf-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.pdf-draw {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+}
+.pdf-draw .draw-bar {
+  bottom: max(20px, env(safe-area-inset-bottom));
+}
+.pdf-ink {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 3; /* over the page's text and links (react-pdf) */
+  pointer-events: none;
+}
+.pdf-btn.on:disabled {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.18);
+}
+.pdf-bar .iv-pop {
+  z-index: 5;
+}
 .pdf-doc {
   display: flex;
   flex-direction: column;
@@ -5023,6 +5055,16 @@ button.move-fold:hover {
 }
 .keys-arrange .muted {
   display: block;
+}
+
+/* While drawing on a PDF, its last page scrolls clear of the drawing bar. */
+.pdf-body:has(.pdf-draw) .pdf-scroll {
+  padding-bottom: 96px;
+}
+@media (max-width: 600px) {
+  .pdf-body:has(.pdf-draw) .pdf-scroll {
+    padding-bottom: 136px;
+  }
 }
 
 /* A message while drawing: above the drawing bar, not over it. Last, to win over the phone's place for it. */
