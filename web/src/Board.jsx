@@ -5,7 +5,7 @@ import { BoardProvider, Canvas, FIRST_SIZE, Host, Slot, useBoard, useBoardEvent 
 import { api, openEvents, save, uploadFile, uploadFiles, uploadLimit } from './api.js';
 import { PIECE, cancelUpload, getJobs, onFinished, repickUpload, resumeUploads, retryUpload, startUpload, subscribe } from './uploads.js';
 import { bootDone } from './boot.js';
-import { CardView, SelectionFrame, cardTypes, hidePdfLabels, shownWidth, widthOf } from './Cards.jsx';
+import { CardView, SelectionFrame, TOUCH, cardTypes, hidePdfLabels, shownWidth, widthOf } from './Cards.jsx';
 import { isHex } from './cardSizes.js';
 import ImageViewer from './ImageViewer.jsx';
 import ContextMenu from './ContextMenu.jsx';
@@ -35,6 +35,7 @@ import SavedPanel, { CLIP_DRAG_TYPE } from './SavedPanel.jsx';
 import { madeBoards, openBoard, saveFailed, sync } from './saves.js';
 import { patched } from './sync.js';
 import { cachedBoard, fetchBoard, prefetchBoard, remember, saveBoardName, setOpenInfo } from './boardCache.js';
+import { TouchHandles } from './TouchHandles.jsx';
 import { Icon } from './icons.jsx';
 import { fileUrl, isPdf, makePdfPreview } from './pdf.js';
 import { isVideo, makeVideoPreview } from './video.js';
@@ -1892,12 +1893,15 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   );
 
   // Outline and handles of the selected cards, above every card (Cards.jsx, SelectionFrame).
-  const selFrames = [...sel].map((id) => {
-    const c = cards[id];
-    const r = rects.current.get(id);
-    if (!c || !r || (c.column_id && cards[c.column_id]) || editing === id || dragIds.has(id) || drawing?.cardId === id) return null;
-    return <SelectionFrame key={id} card={c} file={files[c.data.fileId]} rect={r} settledS={settledS} lift={lift?.id === id ? lift.v : undefined} />;
+  const framed = [...sel].flatMap((id) => {
+    const card = cards[id];
+    const rect = rects.current.get(id);
+    if (!card || !rect || (card.column_id && cards[card.column_id]) || editing === id || dragIds.has(id) || drawing?.cardId === id) return [];
+    return [{ id, card, rect }];
   });
+  const selFrames = framed.map(({ id, card, rect }) => (
+    <SelectionFrame key={id} card={card} file={files[card.data.fileId]} rect={rect} lift={lift?.id === id ? lift.v : undefined} />
+  ));
 
   const arrowLayer = useMemo(() => {
     const items = [];
@@ -2189,6 +2193,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
               </>
             }
           >
+            {TOUCH && <TouchHandles board={engine} cards={framed.map(({ id, card, rect }) => ({ id, rect, lift: lift?.id === id ? lift.v : undefined, arrow: canAdd(), resize: owns(card) }))} />}
             <Slot name="board" />
             <Slot name="bottom" />
           </Canvas>

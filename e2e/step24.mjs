@@ -11,8 +11,7 @@ const id = cards[0].id;
 // Every handle of the selected card: is its middle actually it (not clipped away), and is it whole?
 const handles = (page) =>
   page.evaluate((id) => {
-    const card = document.querySelector(`[data-handle-for="${id}"]`);
-    return [...card.querySelectorAll('.handle')].map((h) => {
+    return [...document.querySelectorAll(`[data-handle-for="${id}"] .handle`)].map((h) => {
       const r = h.getBoundingClientRect();
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       const corner = document.elementFromPoint(r.left + 3, r.top + r.height / 2); // its left edge

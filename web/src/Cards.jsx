@@ -21,7 +21,7 @@ const LABEL_PAD = 24; // the space left and right of a card's label chips (style
 // A PDF read inside its card: with pdf.js, loaded only when it is first used (PdfReader.jsx).
 const CardPdf = lazy(() => import('./PdfReader.jsx').then((m) => ({ default: m.CardPdf })));
 
-const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+export const TOUCH = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
 // lowRes is 'thumb' | 'mini' | 'micro' (older code passed true/false).
 const sizeName = (v) => (v === true ? 'mini' : v === false || !v ? 'thumb' : v);
@@ -924,29 +924,12 @@ export const shownWidth = (card, w) => labelFitOf(card, w)?.w ?? w;
 // neighbour stays there when selected, and its handles can still be seen and grabbed. This is the only
 // selected look of a card on the board (styles.css, .sel-frame); a card in a column has none and keeps
 // .card.in-column.selected. Boards, drawings and cut-outs get their own outline.
-export function SelectionFrame({ card, file, rect, settledS, lift }) {
+export function SelectionFrame({ card, file, rect, lift }) {
   const kind = isCutout(card, file) ? 'cutout' : cardTypes.get(card.type).outline;
   return (
     <div className={kind ? `sel-frame sel-${kind}` : 'sel-frame'} data-handle-for={card.id} data-lift={lift} style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }}>
-      {/* Touch screens: an Arrow button above the card (finger-sized, keeps the corners clear) and a
-          circle on the bottom-right corner to resize by pulling it. Moving is hold-and-drag on the
-          card itself. Same size on screen at any zoom. */}
-      {TOUCH ? (
-        <>
-          {canAdd() && (
-            <div className="handle-pill" style={{ '--hs': 1 / (settledS || 1) }}>
-              <div className="handle pill-btn pill-arrow" data-handle="arrow" aria-label="Connect with an arrow">
-                <Icon name="arrowEnd" size={20} />
-              </div>
-            </div>
-          )}
-          {owns(card) && (
-            <div className="handle handle-move handle-resize-touch" data-handle="resize" aria-label="Resize" style={{ '--hs': 1 / (settledS || 1) }}>
-              <Icon name="resize" size={18} />
-            </div>
-          )}
-        </>
-      ) : (
+      {/* Touch screens have finger-sized buttons over the board instead (TouchHandles.jsx). */}
+      {!TOUCH && (
         <>
           {owns(card) && <div className="handle handle-resize" data-handle="resize" data-tip="Resize" />}
           {canAdd() && <div className="handle handle-arrow" data-handle="arrow" data-tip="Drag to a card to connect" />}

@@ -594,7 +594,7 @@ const TESTS = [
       pointer('pointerdown', card.el, x, y);
       pointer('pointerup', document.body, x, y);
       await settle(300);
-      const h = document.querySelector(`.sel-frame[data-handle-for="${CSS.escape(card.el.dataset.cardId)}"] [data-handle="resize"]`);
+      const h = document.querySelector(`[data-handle-for="${CSS.escape(card.el.dataset.cardId)}"] [data-handle="resize"]`);
       if (!h) throw new Error('no resize handle');
       return { h, el: card.el };
     },
@@ -628,7 +628,7 @@ const TESTS = [
           pointer('pointerup', document.body, b.left + 40, b.top + 20);
           await settle(300);
         }
-        const h = document.querySelector(`.sel-frame[data-handle-for="${CSS.escape(id)}"] [data-handle="resize"]`);
+        const h = document.querySelector(`[data-handle-for="${CSS.escape(id)}"] [data-handle="resize"]`);
         if (!h) throw new Error('could not put the width back: no resize handle');
         const r = h.getBoundingClientRect();
         await dragBy(h, Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2), Math.round((w0 - px(el, 'width')) * viewOf().s), 0);

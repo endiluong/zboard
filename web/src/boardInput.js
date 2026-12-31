@@ -13,8 +13,8 @@ export function hitAt(e, { idAt, isMac, editing }) {
   let t = e.target;
   // With Shift or Ctrl a press on a selected card's handle over another card is a press on that card,
   // so it can be added to the selection. Over its own card or empty board the handle keeps the press.
-  if (e.button === 0 && (e.shiftKey || e.metaKey || (e.ctrlKey && !isMac)) && t.closest('.sel-frame')) {
-    const under = document.elementsFromPoint(e.clientX, e.clientY).find((el) => !el.closest('.sel-frame'));
+  if (e.button === 0 && (e.shiftKey || e.metaKey || (e.ctrlKey && !isMac)) && t.closest('[data-handle-for]')) {
+    const under = document.elementsFromPoint(e.clientX, e.clientY).find((el) => !el.closest('[data-handle-for]'));
     const id = under?.closest('[data-card-id]')?.dataset.cardId;
     if (id && id !== idAt(t)) t = under;
   }
@@ -31,7 +31,7 @@ export function hitAt(e, { idAt, isMac, editing }) {
 /** What takes the thing that is being dragged. find: Board.jsx's findHint; its answer rides along as `data`. */
 export function dropTargetAt(e, carried, { idAt, find, typeOf }) {
   if (carried.kind === 'link') {
-    // A handle counts as its own card (it sits in the frame, outside the card), so a click on it is no arrow.
+    // A handle counts as its own card (it sits in an element with data-handle-for, outside the card), so a click on it is no arrow.
     const id = document.elementsFromPoint(e.clientX, e.clientY).map(idAt).find(Boolean);
     return id ? { kind: 'card', id } : null;
   }
