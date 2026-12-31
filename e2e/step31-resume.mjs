@@ -136,6 +136,7 @@ await api('DELETE', `/api/uploads/${d0.id}`); // what the 7-day clean-up does
 s = await openBoard(fresh.context);
 await s.page.waitForSelector('.card-uploading.st-failed', { timeout: 15000 });
 check(/expired/.test(await s.page.locator('.card-uploading.st-failed .upl-reason').innerText()), 'an expired upload says so');
+await sleep(400); // let it finish fading in: Playwright tries a moving button again by scrolling the board
 await s.page.locator('.card-uploading.st-failed .upl-cancel').click();
 await sleep(300);
 check(!(await s.page.locator('.card-uploading').count()), 'the bin removes a failed card');
