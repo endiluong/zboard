@@ -34,7 +34,9 @@ export default function Toolbar({ app, cards, files, sel, arrow, hidden, moving,
   );
   const selCards = [...sel].map((id) => cards[id]).filter(Boolean);
   // On a phone the actions of these cards fill the bar: there "Move to board" and Caption are the first rows under More.
-  const fullBar = ['image', 'file', 'board', 'link'].includes(single?.type) && !single.column_id && owns(single);
+  // With a mouse there is no Arrow in it, and only a picture has that many.
+  const fullBar = (app.startArrow ? ['image', 'file', 'board', 'link'] : ['image']).includes(single?.type) && !single.column_id && owns(single);
+  const captionInMore = !!app.startArrow && fullBar && (single.type === 'image' || single.type === 'file');
   const labelState = {};
   for (const c of selCards) for (const l of c.data.labels || []) labelState[l] = (labelState[l] || 0) + 1;
   for (const l of Object.keys(labelState)) labelState[l] = labelState[l] === selCards.length ? 'all' : 'some';
@@ -81,13 +83,13 @@ export default function Toolbar({ app, cards, files, sel, arrow, hidden, moving,
       else if (t === 'link') out.push(act('Open', 'open', () => openCard(single)), act('Edit', 'edit', () => startEdit(single.id), { aria: 'Edit link', tip: 'Edit link (Enter)' }));
       else if (t === 'image') {
         if (!single.column_id) out.push(act('Draw on', 'draw', () => openInk(single), { aria: 'Draw on image', tip: 'Draw on image' }));
-        out.push(act('Edit', 'crop', () => editImage(single.id), { aria: 'Edit image', tip: 'Crop and rotate' }), act('Caption', 'caption', () => editCard(single.id), { tip: 'Caption (searchable)', cls: fullBar && 'tool-extra' }));
+        out.push(act('Edit', 'crop', () => editImage(single.id), { aria: 'Edit image', tip: 'Crop and rotate' }), act('Caption', 'caption', () => editCard(single.id), { tip: 'Caption (searchable)', cls: captionInMore && 'tool-extra' }));
       } else if (t === 'file') {
         const read = readable(files[single.data.fileId]);
         const pdf = read && isPdf(files[single.data.fileId]);
         out.push(act(read ? 'Read' : 'Download', read ? 'open' : 'download', () => openCard(single), { tip: read ? 'Read (double-click)' : 'Download' }));
         if (pdf) out.push(act('Draw on', 'draw', () => app.drawOnPdf(single), { aria: 'Draw on PDF', tip: 'Draw on its pages' }));
-        out.push(act('Caption', 'caption', () => editCard(single.id), { tip: 'Caption (searchable)', cls: fullBar && 'tool-extra' }));
+        out.push(act('Caption', 'caption', () => editCard(single.id), { tip: 'Caption (searchable)', cls: captionInMore && 'tool-extra' }));
       } else if (t === 'drawing') out.push(act('Edit', 'draw', () => openDrawing(single), { aria: 'Edit drawing', tip: 'Edit drawing (double-click)' }));
       else out.push(act('Edit', 'edit', () => startEdit(single.id), { tip: 'Edit (Enter)' }));
     }
@@ -175,7 +177,7 @@ export default function Toolbar({ app, cards, files, sel, arrow, hidden, moving,
       const own = selCards.every(owns);
       const rows = [];
       if (fullBar && canMove(ids)) rows.push(row('Move to board', 'moveTo', () => openMoveTo(ids), { cls: 'pop-phone' }));
-      if (fullBar && (single.type === 'image' || single.type === 'file')) rows.push(row('Caption', 'caption', () => editCard(single.id), { cls: 'pop-phone' }));
+      if (captionInMore) rows.push(row('Caption', 'caption', () => editCard(single.id), { cls: 'pop-phone' }));
       if (single?.type === 'image') {
         const f = files[single.data.fileId];
         rows.push(

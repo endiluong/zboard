@@ -39,7 +39,7 @@ await sleep(500);
 
 await pick(a);
 check((await page.locator('[data-handle="arrow"]').count()) === 0 && (await page.locator('[data-handle="resize"]').isVisible()), 'a selected card has the resize grip and no arrow button on it');
-const fits = () => page.evaluate(() => [...document.querySelectorAll('.tb-actions .tool')].filter((b) => b.offsetWidth).every((b) => b.getBoundingClientRect().right <= innerWidth + 1 && b.offsetWidth >= 44));
+const fits = (bar = '.tb-actions') => page.evaluate((bar) => [...document.querySelectorAll(`${bar} .tool`)].filter((b) => b.offsetWidth).every((b) => { const r = b.getBoundingClientRect(); return r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1 && r.width >= 44 && r.height >= 40; }), bar);
 check(await fits(), 'all its actions fit in the bar at 360 px, each at least 44 px wide');
 await shot('selected');
 await arrow.tap();
@@ -71,9 +71,12 @@ for (let n = 0; n < 2; n++) {
   await sleep(300);
 }
 check(await say.isVisible(), 'moving the board keeps the arrow waiting');
-await card(far).tap();
+const to = await card(far).boundingBox();
+await touch('touchStart', [[to.x + 100, to.y + 12]]);
+await sleep(600);
+await touch('touchEnd', []);
 await sleep(700);
-check((await pairs()).includes(`${a.id} ${far.id}`), 'and it goes to a card that was off the screen', JSON.stringify(await pairs()));
+check((await pairs()).includes(`${a.id} ${far.id}`), 'and it goes to a card that was off the screen, also when the finger rests on it', JSON.stringify(await pairs()));
 
 const count = (await pairs()).length;
 await pick(far);
@@ -122,6 +125,28 @@ for (const [name, c, y] of [['picture', picture, 1100], ['PDF', pdf, 1400], ['bo
   await page.getByRole('button', { name: 'More actions' }).tap();
   const rows = await page.locator('.action-pop .pop-row:visible').allInnerTexts();
   check(rows[0].startsWith('Move to board') && (c === own || rows[1].startsWith('Caption')), 'with the rest under More', rows.join(', '));
+}
+
+// Held sideways the bar is on the left, and short.
+const inView = (sel) => page.locator(sel).evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.right <= innerWidth; });
+for (const [width, height] of [[844, 390], [740, 360]]) {
+  await page.setViewportSize({ width, height });
+  for (const [name, c, y] of [['note', a, 0], ['picture', picture, 1150], ['PDF', pdf, 1450], ['board', own, 430]]) {
+    await page.evaluate(([id, y]) => localStorage.setItem(`zb:view:${id}`, JSON.stringify({ x: 0, y: -y, s: 1 })), [board, y]);
+    await page.goto('about:blank');
+    await page.goto(`${BASE}/#/b/${board}`);
+    await card(c).waitFor();
+    await sleep(700);
+    if (c === a) check(await fits('.tb-tools'), `${width}x${height}: what can be added fits in the bar`);
+    await card(c).tap({ position: { x: 100, y: 12 } });
+    await arrow.waitFor();
+    await sleep(500);
+    check(await fits(), `${width}x${height}: the actions of a ${name} fit`);
+    await page.getByRole('button', { name: 'More actions' }).tap();
+    await page.locator('.action-pop .danger').scrollIntoViewIfNeeded();
+    check((await inView('.action-pop')) && (await inView('.action-pop .danger')), 'and More opens on the screen, down to Delete');
+    await shot(`${width}-${name}`);
+  }
 }
 
 const { page: mouse } = await login(browser);

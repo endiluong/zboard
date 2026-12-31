@@ -1558,7 +1558,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     isMaster() || ids.every((id) => mayArrange(S.current.cards[id]) && Object.values(S.current.cards).every((c) => c.column_id !== id || mayArrange(c)));
 
   const canMoveRef = useRef(null);
-  canMoveRef.current = canMove;
+  canMoveRef.current = connecting ? () => false : canMove; // while an arrow waits, a finger that rests on a card is still a tap
 
   // A held card swells and shakes (styles.css, [data-lift]). Set on the card's element straight away and
   // in state for its selection frame, which sits outside the card and must swell with it.
