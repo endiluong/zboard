@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ARROW_COLORS } from '../arrows.js';
 import ColorPicker from '../ColorPicker.jsx';
+import { DEMO } from '../demo.js';
 import { Icon } from '../icons.jsx';
 import LabelPicker from '../Labels.jsx';
 import { fileUrl } from '../pdf.js';
@@ -165,6 +166,7 @@ export default function Toolbar({ app, cards, files, sel, arrow, hidden, moving 
         rows.push(
           row('Open full size', 'open', () => openCard(single)),
           row('Download original', 'download', null, { href: `/files/${single.data.fileId}?original=1`, download: f?.name || 'image' }),
+          !DEMO && isMaster() && single.data.ink && row('Download with drawing', 'download', null, { href: `/api/cards/${single.id}/picture`, download: '' }),
           canAdd() && row('Pick a colour…', 'eyedropper', () => pickColourFrom(single)),
           own && row('Replace image…', 'replace', () => app.replaceImage(single.id))
         );

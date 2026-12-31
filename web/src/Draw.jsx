@@ -50,6 +50,21 @@ export default function DrawLayer({ view, canvasRef, initial, frame, onSave, onC
   const viewRef = useRef(view);
   viewRef.current = view;
   const g = useRef(null);
+  // On an image, a stroke wholly beside it could never be seen: it isn't kept.
+  const shows = (st) => {
+    const b = frame && inkBounds([st]);
+    return !b || (b.x < frame.x + frame.w && b.x + b.w > frame.x && b.y < frame.y + frame.h && b.y + b.h > frame.y);
+  };
+  const saving = useRef(false);
+  const save = async () => {
+    if (saving.current) return; // still on its way
+    saving.current = true;
+    try {
+      await onSave(cur.current);
+    } finally {
+      saving.current = false;
+    }
+  };
   const changed = hist.current.undo.length > 0;
 
   useEffect(() => {
@@ -93,7 +108,7 @@ export default function DrawLayer({ view, canvasRef, initial, frame, onSave, onC
         else onCancel();
       } else if (mod && k === 'z' && !e.shiftKey) undo();
       else if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) redo();
-      else if (mod && k === 's') onSave(cur.current);
+      else if (mod && k === 's') save();
       else if (mod) return;
       else if (e.key === 'Delete' || e.key === 'Backspace') removeSelected();
       else if (k === 'p' || k === 'b') setTool('pen');
@@ -123,9 +138,12 @@ export default function DrawLayer({ view, canvasRef, initial, frame, onSave, onC
   const onDown = (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return; // middle / right button: let the board pan
     if (g.current) {
-      // A second finger: drop the stroke in progress.
+      // A second finger, to pan or zoom: take back what the first one began.
+      if (g.current.type === 'erase') setStrokes((cur.current = g.current.before));
       g.current = null;
       setLive(null);
+      setShift(null);
+      setBox(null);
       return;
     }
     e.stopPropagation();
@@ -201,7 +219,7 @@ export default function DrawLayer({ view, canvasRef, initial, frame, onSave, onC
     g.current = null;
     if (gs.type === 'pen') {
       setLive(null);
-      if (e.type !== 'pointercancel') commit([...cur.current, gs.stroke]);
+      if (e.type !== 'pointercancel' && shows(gs.stroke)) commit([...cur.current, gs.stroke]);
     } else if (gs.type === 'erase') {
       if (cur.current.length !== gs.before.length) {
         hist.current.undo.push(gs.before);
@@ -211,7 +229,13 @@ export default function DrawLayer({ view, canvasRef, initial, frame, onSave, onC
     } else if (gs.type === 'move') {
       const d = shift;
       setShift(null);
-      if (d && (d.x || d.y)) commit(cur.current.map((st, i) => (gs.sel.has(i) ? mapStrokes([st], 1, d.x, d.y)[0] : st)));
+      if (d && (d.x || d.y)) {
+        const moved = (st) => {
+          const to = mapStrokes([st], 1, d.x, d.y)[0];
+          return shows(to) ? to : st;
+        };
+        commit(cur.current.map((st, i) => (gs.sel.has(i) ? moved(st) : st)));
+      }
     } else if (gs.type === 'box') {
       setBox(null);
     }
@@ -334,7 +358,7 @@ export default function DrawLayer({ view, canvasRef, initial, frame, onSave, onC
           <button className="draw-cancel" onClick={onCancel}>
             {changed ? 'Discard' : 'Cancel'}
           </button>
-          <button className="draw-save" onClick={() => onSave(cur.current)} disabled={!changed}>
+          <button className="draw-save" onClick={save} disabled={!changed}>
             Save
           </button>
         </div>

@@ -28,7 +28,8 @@ import { createCardIndex } from './cardIndex.js';
 import { CULL_AFTER, cullKeyAt } from './culling.js';
 import { useSteppedCards } from './useSteppedCards.js';
 import DrawLayer from './Draw.jsx';
-import { inkBounds, mapStrokes } from './ink.js';
+import { inkBounds, mapStrokes, wholePictureInk } from './ink.js';
+import { endInk, startInk } from './inkEdit.js';
 import SavedPanel, { CLIP_DRAG_TYPE } from './SavedPanel.jsx';
 import { madeBoards, openBoard, saveFailed, sync } from './saves.js';
 import { patched } from './sync.js';
@@ -133,7 +134,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   const [lift, setLift] = useState(null); // { id, v }: a card held on a touch screen (styles.css, [data-lift])
   const [tempArrow, setTempArrow] = useState(null);
   const [ghost, setGhost] = useState(null);
-  const [lightbox, setLightbox] = useState(null);
+  const [lightbox, setLightbox] = useState(null); // the picture open full screen: { cardId, fileId }
   const [reader, setReader] = useState(null); // the PDF or text file open full screen: { fileId, page, at }
   const [player, setPlayer] = useState(null); // the video playing full screen: { cardId, fileId, at, paused }
   const [clip, setClip] = useState(null); // what is open inside a card (one at a time): a video { cardId, at, paused } or a reader { cardId, read: true }
@@ -489,6 +490,10 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         setEditing(full[0].id);
       }
       const ids = full.map((c) => c.id);
+      // The undo step is there from the start, not when the server has answered: Ctrl+Z right after must take back
+      // this, not the change before it. Its own save waits for this one (sync.js). A save that fails takes it off.
+      const forget = record && isMaster() ? pushUndo(() => deleteCards(ids, { record: false })) : null;
+      if (forget && edit) makings.current.set(ids[0], forget);
       try {
         const { cards: made } = await sync.save({ ids, made: new Map(drawn.map((c) => [c.id, c])) }, async () => {
           const answer = await save('POST', `/api/boards/${encodeURIComponent(boardId)}/cards`, { cards: full });
@@ -496,12 +501,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
           return answer;
         });
         applyCards(made);
-        if (record && isMaster()) {
-          const forget = pushUndo(() => deleteCards(ids, { record: false }));
-          if (edit) makings.current.set(ids[0], forget);
-        }
         return made;
       } catch (e) {
+        forget?.();
         setCards((p) => {
           const n = { ...p };
           for (const id of ids) delete n[id];
@@ -531,17 +533,22 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       });
       setArrows((p) => Object.fromEntries(Object.entries(p).filter(([, a]) => !gone.has(a.from_card) && !gone.has(a.to_card))));
       setSel((s) => (s.size ? new Set([...s].filter((id) => !gone.has(id))) : s));
+      const saved = sync.save({ ids: gone, gone }, () => save('POST', '/api/cards/delete', { ids }));
+      const forget =
+        record &&
+        pushUndo(async () => {
+          const answer = await saved.catch(() => null); // undone before the server has answered
+          if (!answer) return; // it said no: they are still there
+          const { snapshot } = answer;
+          const r = await sync.save({ ids: gone, made: new Map() }, () => save('POST', '/api/restore', { snapshot }));
+          applyCards(r.cards);
+          applyArrows(r.arrows);
+        });
       try {
-        const { snapshot } = await sync.save({ ids: gone, gone }, () => save('POST', '/api/cards/delete', { ids }));
-        if (record) {
-          pushUndo(async () => {
-            const r = await sync.save({ ids: gone, made: new Map() }, () => save('POST', '/api/restore', { snapshot }));
-            applyCards(r.cards);
-            applyArrows(r.arrows);
-          });
-        }
+        await saved;
         return true;
       } catch (e) {
+        if (forget) forget();
         saveFailed(e);
       }
     },
@@ -588,11 +595,12 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       if (!canAdd()) return notify(VIEW_ONLY);
       const arrow = { id, board_id: boardId, from_card: from, to_card: to, label, color, data, owner_id: whoAmI().key_id };
       setArrows((p) => ({ ...p, [id]: arrow }));
+      const forget = record && isMaster() ? pushUndo(() => deleteArrowRef.current(id, { record: false })) : null;
       try {
         const r = await sync.save({ ids: [id, from, to], made: new Map([[id, arrow]]) }, () => save('POST', `/api/boards/${encodeURIComponent(boardId)}/arrows`, { id, from_card: from, to_card: to, label, color, data }));
         applyArrows([r.arrow]);
-        if (record && isMaster()) pushUndo(() => deleteArrowRef.current(id, { record: false }));
       } catch (e) {
+        forget?.();
         applyArrows([], [id]);
         saveFailed(e);
       }
@@ -606,10 +614,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       const a = S.current.arrows[id];
       applyArrows([], [id]);
       setSelArrow(null);
+      const forget = record && a ? pushUndo(() => createArrow(a.from_card, a.to_card, { record: false, id: a.id, label: a.label, color: a.color, data: a.data })) : null;
       try {
         await sync.save({ ids: [id], gone: [id] }, () => save('DELETE', `/api/arrows/${id}`));
-        if (record && a) pushUndo(() => createArrow(a.from_card, a.to_card, { record: false, id: a.id, label: a.label, color: a.color, data: a.data }));
       } catch (e) {
+        forget?.();
         saveFailed(e);
       }
     },
@@ -870,21 +879,61 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
 
   // ---------- card actions (passed to cards) ----------
   const stopEdit = useCallback((id) => setEditing((e) => (e === id ? null : e)), []);
+  const drawnInView = useRef(0); // drawings saved since the open view opened, which Ctrl+Z there takes back
+  useEffect(() => {
+    drawnInView.current = 0;
+  }, [lightbox]);
+  // Save what was drawn on a card. was: the card as it was last seen; change(data) answers the fields to save,
+  // from what the card has now. Answers false when there is no card to keep it on: the drawing must then stay on
+  // the screen. The card may have left this board meanwhile (another device moved or deleted it).
+  const saveOnCard = useCallback(
+    async (was, change) => {
+      const { id } = was;
+      const here = S.current.cards[id];
+      const c = here || was;
+      if (c.data.fileId !== was.data.fileId) {
+        notify("The card has another file now, so this drawing can't be saved on it");
+        return false;
+      }
+      const data = change(c.data);
+      if (!Object.keys(data).length) return true;
+      if (here) {
+        const back = Object.fromEntries(Object.keys(data).map((k) => [k, c.data[k] ?? null]));
+        patchCards([{ id, data }], () => patchCards([{ id, data: back }]));
+        drawnInView.current++;
+        return true;
+      }
+      const patches = [{ id, data }];
+      let deleted = false;
+      try {
+        await sync.save({ ids: [id], patches }, async () => {
+          const res = await save('PATCH', '/api/cards', { cards: patches });
+          deleted = !res.cards.some((x) => x.id === id);
+          if (deleted) throw new Error('This card was deleted. Put it back where it was deleted (Ctrl+Z), then save again.');
+          return res;
+        });
+        return true;
+      } catch (e) {
+        notify(deleted ? e.message : e);
+      }
+      return false;
+    },
+    [patchCards, notify]
+  );
+  const saveInk = useCallback((card, strokes, start) => saveOnCard(card, (data) => ({ ink: endInk(strokes, start, data) })), [saveOnCard]);
   // Strokes (board units) become a drawing card sitting exactly where they were drawn.
   const saveDrawing = useCallback(
     async (strokes) => {
       const d = S.current.drawing;
+      if (d?.kind === 'ink') {
+        if (!(await saveInk(d.card, strokes, d.start))) return;
+        setDrawing(null);
+        if (S.current.cards[d.cardId]) setSel(new Set([d.cardId]));
+        return;
+      }
       setDrawing(null);
       if (!d) return;
       const old = d.cardId ? S.current.cards[d.cardId] : null;
-      if (d.kind === 'ink') {
-        if (!old) return;
-        const k = 1000 / d.frame.w;
-        const ink = strokes.length ? { strokes: mapStrokes(strokes, k, -d.frame.x * k, -d.frame.y * k), vw: 1000, vh: Math.round(d.frame.h * k) } : null;
-        patchCards([{ id: old.id, data: { ink } }], () => patchCards([{ id: old.id, data: { ink: old.data.ink ?? null } }]));
-        setSel(new Set([old.id]));
-        return;
-      }
       if (!strokes.length) {
         if (old) deleteCards([old.id]);
         return;
@@ -904,7 +953,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         if (made) setSel(new Set([made.id]));
       }
     },
-    [patchCards, createCards, deleteCards]
+    [patchCards, createCards, deleteCards, saveInk]
   );
 
   // Add or remove a label on every selected card (one undo step).
@@ -1076,7 +1125,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     setDrawing({ cardId: c.id, strokes: mapStrokes(c.data.strokes || [], k, c.x, c.y) });
   }, []);
 
-  // Draw on an image: strokes are kept on the image card in 1000-unit-wide image space.
+  // Draw on an image: strokes are kept on the image card, in units of its whole picture (ink.js).
   const openInk = useCallback((c) => {
     if (!owns(c)) return;
     const cardEl = worldRef.current?.querySelector(`[data-card-id="${CSS.escape(c.id)}"]`);
@@ -1086,8 +1135,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     setSel(EMPTY);
     setEditing(null);
     const frame = { x: r.x + cardEl.clientLeft + wrap.offsetLeft, y: r.y + cardEl.clientTop + wrap.offsetTop, w: wrap.offsetWidth, h: wrap.offsetHeight };
-    const ink = c.data.ink;
-    setDrawing({ cardId: c.id, kind: 'ink', frame, strokes: ink ? mapStrokes(ink.strokes, frame.w / (ink.vw || 1000), frame.x, frame.y) : [] });
+    const start = startInk(c.data, S.current.files[c.data.fileId], frame);
+    setDrawing({ cardId: c.id, card: c, kind: 'ink', frame, start, strokes: start.strokes });
   }, []);
 
   // Anything that isn't read or played downloads. target=_blank: in the home-screen app on an iPhone the
@@ -1585,6 +1634,11 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         }
         return;
       }
+      if (lightbox && drawnInView.current && (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        drawnInView.current--;
+        return void undo();
+      }
       // Other keys inside a dialog (search, menus) belong to it: Space presses its buttons, not pans.
       if (typing || lightbox || e.target.closest?.('[role="dialog"]')) return;
       // A video in its card that was just clicked: Space plays and pauses it, the arrows seek.
@@ -1993,7 +2047,14 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         onClose={() => setImgEdit(null)}
         onSave={({ crop, rotate }) => {
           const c = cards[imgEdit];
-          patchCards([{ id: c.id, data: { crop, rotate } }], () => patchCards([{ id: c.id, data: { crop: c.data.crop ?? null, rotate: c.data.rotate ?? 0 } }]));
+          const back = { crop: c.data.crop ?? null, rotate: c.data.rotate ?? 0 };
+          const data = { crop, rotate };
+          // A drawing saved the older way is tied to the old crop: move it to the whole picture first.
+          if (c.data.ink && c.data.ink.on !== 'picture') {
+            back.ink = c.data.ink;
+            data.ink = wholePictureInk(c.data, files[c.data.fileId]);
+          }
+          patchCards([{ id: c.id, data }], () => patchCards([{ id: c.id, data: back }]));
           setImgEdit(null);
         }}
       />
@@ -2044,7 +2105,16 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
         onClose={() => setPlayer(null)}
       />
     ),
-    picture: lightbox && <ImageViewer key={lightbox} src={`/files/${lightbox}`} onClose={() => setLightbox(null)} />,
+    picture: lightbox && (
+      <ImageViewer
+        key={lightbox.fileId}
+        fileId={lightbox.fileId}
+        name={files[lightbox.fileId]?.name}
+        card={cards[lightbox.cardId]?.data.fileId === lightbox.fileId ? cards[lightbox.cardId] : null}
+        onSaveInk={saveInk}
+        onClose={() => setLightbox(null)}
+      />
+    ),
     toast: toast && <Toast toast={toast} onClose={() => setToast(null)} />,
   };
 

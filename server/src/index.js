@@ -12,7 +12,7 @@ import { ZipArchive } from 'archiver';
 import { createStore, HttpError, isId, newId } from './db.js';
 import { allows, createAccess } from './access.js';
 import { isHash } from './password.js';
-import { drawingSvg } from './ink.js';
+import { drawingSvg, pictureInkSvg } from './ink.js';
 import { importMilanote } from './milanote.js';
 import { createCleanup } from './cleanup.js';
 import { createBackupPlan } from './plan.js';
@@ -516,6 +516,21 @@ app.get('/api/cards/:id/render', async (req, res) => {
   if (!card || card.type !== 'drawing') throw new HttpError(404, 'No drawing with that id');
   const svg = Buffer.from(drawingSvg(card.data, 1200));
   await sendRender(res, req.query, () => sharp(svg));
+});
+
+// Download with drawing: an image card's whole picture, turned like the card, with its strokes on it.
+app.get('/api/cards/:id/picture', async (req, res) => {
+  const card = store.getCard(req.params.id);
+  if (card?.type !== 'image' || !card.data.ink?.strokes?.length) throw new HttpError(404, 'No picture with a drawing there');
+  const f = fileOr404(card.data.fileId);
+  const src = displayPath(f);
+  if (!fs.existsSync(src)) throw new HttpError(404, 'File is missing on disk');
+  const png = f.alpha === 1 || f.ext === '.png';
+  const image = sharp(src).autoOrient().rotate(card.data.rotate || 0).composite([{ input: Buffer.from(pictureInkSvg(card.data, f)), top: 0, left: 0 }]);
+  const out = await (png ? image.png() : image.jpeg({ quality: 92 })).toBuffer();
+  const name = `${path.basename(f.name || 'image', path.extname(f.name || ''))} (with drawing).${png ? 'png' : 'jpg'}`;
+  res.set({ 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(name)}`, 'Cache-Control': 'no-store' });
+  res.type(png ? 'png' : 'jpg').send(out);
 });
 
 async function sendRender(res, query, image) {

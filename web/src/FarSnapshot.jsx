@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { strokePath } from './ink.js';
+import { inkView, strokePath } from './ink.js';
 import { stackOrder } from 'zboard-core';
 import { cardFileId } from './util.js';
 
@@ -136,6 +136,21 @@ export default function FarSnapshot({ active, scale, worldRef, rects, cards, fil
         } else if (file?.color) {
           g.fillStyle = file.color;
           g.fillRect(wx, wy, wrap.offsetWidth, wrap.offsetHeight);
+        }
+        if (c.type === 'image' && c.data.ink?.strokes?.length) {
+          const { w, h, m } = inkView(c.data, file);
+          g.save();
+          g.beginPath();
+          g.rect(wx, wy, wrap.offsetWidth, wrap.offsetHeight);
+          g.clip();
+          g.translate(wx, wy);
+          g.scale(wrap.offsetWidth / w, wrap.offsetHeight / h);
+          g.transform(...m);
+          for (const st of c.data.ink.strokes) {
+            g.fillStyle = st.c;
+            g.fill(new Path2D(strokePath(st)));
+          }
+          g.restore();
         }
       }
     };

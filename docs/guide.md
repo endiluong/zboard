@@ -24,7 +24,7 @@ Everything about using, installing and looking after ZBoard. For the short versi
   drawings, styled arrows, colours, undo, live sync between devices.
 - **Actions**: selecting a card flips the left toolbar (the bottom bar on a phone) to that card's actions;
   click empty board or Done to flip back. Images: Draw on, Edit (crop and rotate, kept on the card,
-  the file is untouched), Caption, Color, Labels, More (open, download original, replace image,
+  the file is untouched), Caption, Color, Labels, More (open, download original or with its drawing, replace image,
   duplicate, copy, front/back, delete). Arrows: colour, start/end heads, label, dashed, weight.
 - **Board covers**: a board card has an icon, text or picture cover and shows how many cards it holds. A picture
   cover (one of the board's own pictures, from Cover → Picture) makes the board card look like a picture card.
@@ -47,6 +47,11 @@ Everything about using, installing and looking after ZBoard. For the short versi
   Saved strokes become a drawing card where you drew them; double-click it to draw on it again. Keys in
   drawing mode: P pen, V select, E eraser, Delete removes selected strokes, Ctrl+S saves. Wheel and
   trackpad still pan and zoom.
+- **Draw on an image**: from the card (Draw on) or from the open picture (the pencil at the top right, also for
+  an image in a column). The drawing is kept on the card, so each card has its own, shows in both places, and
+  stays on the same spot of the picture when you crop or rotate it; the file is untouched. While drawing on the
+  open picture, two fingers, the wheel and the middle mouse button still move it. Download offers the picture
+  with its drawing (signed in with the main password) or the original.
 - **PDFs**: the card shows page 1 (drawn once by the browser that adds it, then kept on the server) and the
   page count. The reader (react-pdf, downloaded only the first time a PDF is opened) fits the page to the
   screen, zooms, jumps to a page and draws only the pages near the screen. It reads the file in parts with
