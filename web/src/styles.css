@@ -3053,6 +3053,9 @@ kbd {
   cursor: pointer;
   text-align: left;
 }
+.pop-row.on {
+  background: var(--accent-soft);
+}
 .pop-row:hover {
   background: var(--bg);
 }
@@ -3524,6 +3527,18 @@ button.move-fold:hover {
     max-height: calc(100% - 16px);
     margin: auto 0;
     overflow-y: auto;
+  }
+}
+/* Under a browser's address bar there is no room for Camera either. */
+.pop-low {
+  display: none;
+}
+@media (min-width: 701px) and (max-height: 345px) {
+  .tb-tools .tool-camera {
+    display: none;
+  }
+  .pop-low {
+    display: flex;
   }
 }
 @media (max-width: 700px) {

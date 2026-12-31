@@ -1603,11 +1603,28 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     setSel(new Set([connecting]));
   };
   // A pen or mouse selects as it goes down, which would take the arrow back: here its press on a card is that tap.
+  const pressed = useRef(null); // { id, pointerId }
   const pressConnects = (e) => {
     const id = connecting && e.pointerType !== 'touch' && !e.button && cardIdAt(e.target);
-    if (id) window.addEventListener('pointerup', (up) => cardIdAt(up.target) === id && connectTo(id), { once: true });
+    if (id) pressed.current = { id, pointerId: e.pointerId };
     return !!id;
   };
+  useEffect(() => {
+    if (!connecting) return;
+    const end = (e) => {
+      const press = pressed.current;
+      if (press?.pointerId !== e.pointerId) return;
+      pressed.current = null;
+      if (e.type === 'pointerup' && cardIdAt(e.target) === press.id) connectTo(press.id);
+    };
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    return () => {
+      pressed.current = null;
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+    };
+  }, [connecting]);
   const input = useBoardInput(engine, {
     ...{ S, boardId, cards, sel, selArrow, rects, pointer, space, isMac: IS_MAC, idAt: cardIdAt, canvas: () => canvasRef.current, cardNode },
     ...{ setCards, setSel, setSelArrow, setBox, setHint, setDragIds, setTempArrow, setGhost, setEditing, liftCard },

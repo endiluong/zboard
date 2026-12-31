@@ -128,7 +128,7 @@ check(bar.overflow <= 0 && bar.out === 0, 'bottom bar fits the screen without sc
 check(bar.labels.join() === 'Note,Image,Board,Draw,Camera,Undo,More things to add' && bar.minW >= 44, 'phone bar: the main tools plus More, each at least 44 px wide', JSON.stringify(bar));
 await page.locator('[aria-label="More things to add"]').tap();
 await page.waitForSelector('.action-pop .pop-row');
-const extras = await page.locator('.action-pop .pop-row').allTextContents();
+const extras = await page.locator('.action-pop .pop-row:visible').allTextContents();
 check(extras.join() === 'To-do,Link,File,Color,Column', 'More lists To-do, Link, File, Color and Column', extras.join());
 await page.locator('.action-pop .pop-row', { hasText: 'To-do' }).tap();
 await sleep(800);

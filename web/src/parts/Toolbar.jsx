@@ -41,6 +41,12 @@ export default function Toolbar({ app, cards, files, sel, arrow, hidden, moving,
   for (const c of selCards) for (const l of c.data.labels || []) labelState[l] = (labelState[l] || 0) + 1;
   for (const l of Object.keys(labelState)) labelState[l] = labelState[l] === selCards.length ? 'all' : 'some';
 
+  const weightIcon = (st, size) => (
+    <svg width={size} height={size} viewBox="0 0 22 22" aria-hidden="true">
+      <line x1="3" y1="11" x2="19" y2="11" stroke="currentColor" strokeWidth={st.width + 0.5} strokeLinecap="round" />
+    </svg>
+  );
+
   function panelButtons() {
     if (connecting)
       return [
@@ -62,9 +68,7 @@ export default function Toolbar({ app, cards, files, sel, arrow, hidden, moving,
         act('Dashed', 'dashed', () => patchArrow(a.id, { data: { dashed: !st.dashed } }), { on: st.dashed, pressed: st.dashed, cls: 'low-extra' }),
         act(
           'Weight',
-          <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
-            <line x1="3" y1="11" x2="19" y2="11" stroke="currentColor" strokeWidth={st.width + 0.5} strokeLinecap="round" />
-          </svg>,
+          weightIcon(st, 22),
           () => patchArrow(a.id, { data: { weight: (st.weight % 3) + 1 } }),
           { tip: `Weight: ${['thin', 'normal', 'thick'][st.weight - 1]} (click to change)`, cls: 'low-extra' }
         ),
@@ -115,13 +119,14 @@ export default function Toolbar({ app, cards, files, sel, arrow, hidden, moving,
       ) : (
         <button
           key={label}
-          className={'pop-row' + (extra.cls ? ' ' + extra.cls : '') + (extra.danger ? ' danger' : '')}
+          className={'pop-row' + (extra.cls ? ' ' + extra.cls : '') + (extra.danger ? ' danger' : '') + (extra.on ? ' on' : '')}
+          aria-pressed={extra.on}
           onClick={() => {
-            close();
+            if (!extra.stay) close();
             onClick();
           }}
         >
-          <Icon name={icon} size={16} />
+          {typeof icon === 'string' ? <Icon name={icon} size={16} /> : icon}
           {label}
           {extra.keys && <kbd>{extra.keys}</kbd>}
         </button>
@@ -130,6 +135,7 @@ export default function Toolbar({ app, cards, files, sel, arrow, hidden, moving,
       return (
         <div className="pop-menu">
           {TOOLS.filter((t) => t.extra).map((t) => row(t.label, t.icon, () => addTool(t.kind)))}
+          {row('Camera', 'camera', () => takePhoto(), { cls: 'pop-low' })}
         </div>
       );
     if (pop.kind === 'color')
@@ -177,8 +183,8 @@ export default function Toolbar({ app, cards, files, sel, arrow, hidden, moving,
       const { a, st } = arrow;
       return (
         <div className="pop-menu">
-          {row('Dashed', 'dashed', () => patchArrow(a.id, { data: { dashed: !st.dashed } }))}
-          {row('Weight', 'arrowEnd', () => patchArrow(a.id, { data: { weight: (st.weight % 3) + 1 } }))}
+          {row('Dashed', 'dashed', () => patchArrow(a.id, { data: { dashed: !st.dashed } }), { on: st.dashed, stay: true })}
+          {row('Weight', weightIcon(st, 16), () => patchArrow(a.id, { data: { weight: (st.weight % 3) + 1 } }), { stay: true })}
         </div>
       );
     }

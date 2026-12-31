@@ -89,9 +89,16 @@ for (const [pointerType, from, to] of [['pen', own, todo], ['mouse', own, a]]) {
   const at = await (to === todo ? card(to).locator('input[type=checkbox]') : card(to)).boundingBox();
   const press = { x: at.x + at.width / 2, y: at.y + at.height / 2, button: 'left', clickCount: 1, pointerType };
   await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...press });
+  await page.keyboard.press('Escape');
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...press });
+  await sleep(500);
+  const n = (await pairs()).length;
+  if (!(await arrow.count())) await pick(from);
+  await arrow.tap();
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...press });
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...press });
   await sleep(700);
-  check((await pairs()).includes(`${from.id} ${to.id}`) && (await say.count()) === 0, `a ${pointerType} makes the arrow too`, JSON.stringify(await pairs()));
+  check((await pairs()).length === n + 1 && (await pairs()).at(-1) === `${from.id} ${to.id}` && (await say.count()) === 0, `a ${pointerType} makes the arrow too, once: not when Escape comes before it is lifted`, JSON.stringify(await pairs()));
 }
 check((await saved()).cards.find((c) => c.id === todo.id).data.items[0].done === false, 'and presses no checkbox');
 
@@ -201,11 +208,18 @@ await page.getByRole('button', { name: 'More actions' }).tap();
 await shot('740-arrow');
 await page.locator('.action-pop').getByText('Dashed').tap();
 await sleep(500);
-check((await saved()).arrows.filter((x) => x.data.dashed).length === 1, 'and Dashed is under More');
+check((await saved()).arrows.filter((x) => x.data.dashed).length === 1 && (await page.locator('.action-pop .on').innerText()).includes('Dashed'), 'and Dashed is under More, which shows that it is on');
 
 // Lower still, as under a browser's address bar: a finger scrolls the bar to the last action, and none gets smaller.
 await page.setViewportSize({ width: 800, height: 300 });
 await sleep(500);
+await page.locator('.tb-actions').getByRole('button', { name: 'Done' }).tap();
+await sleep(500);
+check(await fits('.tb-tools'), '800x300: what can be added fits in the bar');
+await page.getByRole('button', { name: 'More things to add' }).tap();
+check(await page.locator('.action-pop').getByText('Camera').isVisible(), 'with Camera under More');
+await shot('800-tools');
+await page.getByRole('button', { name: 'More things to add' }).tap();
 const last = page.getByRole('button', { name: 'More actions' });
 if (!(await last.count())) await card(own).tap({ position: { x: 100, y: 12 } });
 await sleep(500);
