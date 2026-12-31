@@ -8,7 +8,7 @@ import { canAdd, isMaster } from './role.js';
 const everybody = () => true;
 // [title, with a mouse, with a finger (if other words are needed)]. can: who can do it.
 const ALL = {
-  add: { can: canAdd, say: ['Add a card', 'Drag a tool from the left onto the board, or click it. Then type.', 'Tap a tool in the bar at the bottom. Then type.'] },
+  add: { can: canAdd, say: ['Add a card', 'Drag a tool from the left onto the board, or click it. Then type.', 'Tap a tool in the bar. Then type.'] },
   move: { can: canAdd, say: ['Move a card', 'Drag it to where you want it.', 'Hold your finger on the card until it lifts, then drag.'] },
   resize: { can: canAdd, say: ['Make it bigger or smaller', 'Click the card, then drag the square at its corner.', 'Tap the card, then drag the grip at its corner.'] },
   arrow: { can: canAdd, say: ['Draw an arrow', 'Click a card, then drag the blue dot at its side onto another card.', 'Tap a card, tap Arrow, then tap the other card.'] },

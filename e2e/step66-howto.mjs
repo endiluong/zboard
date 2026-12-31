@@ -2,7 +2,8 @@
 // Needs a server on ZB_URL. SHOT_DIR=<folder> also saves pictures.
 import { api, BASE, check, done, launch, login, makePdf, sleep, solidPng, upload } from './lib.mjs';
 
-const board = (await api('POST', '/api/boards/root/cards', { cards: [{ type: 'board', x: 3000, y: 2400, title: 'How to' }] })).cards[0].data.boardId;
+const [home] = (await api('POST', '/api/boards/root/cards', { cards: [{ type: 'board', x: 3000, y: 2400, title: 'How to' }] })).cards;
+const board = home.data.boardId;
 const png = await upload('how.png', 'image/png', solidPng(400, 300, [90, 140, 160]));
 const pdf = await upload('how.pdf', 'application/pdf', makePdf(2));
 const [image, file] = (
@@ -178,6 +179,7 @@ for (const [name, viewport] of [['phone', { width: 360, height: 640 }], ['small 
   await api('DELETE', `/api/keys/${key.id}`);
 }
 
+await api('POST', '/api/cards/delete', { ids: [home.id] });
 check(!errors.length, 'no errors on the pages', errors.join(' | '));
 await browser.close();
 done();

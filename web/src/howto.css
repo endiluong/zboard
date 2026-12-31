@@ -26,6 +26,7 @@
 .howto-tiles img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border-bottom: 1px solid var(--line); }
 .howto-tiles span { padding: 8px 10px 10px; font-weight: 500; line-height: 1.3; }
 @media (pointer: coarse) {
+  .howto-tiles img { aspect-ratio: 1; }
   .howto-film { aspect-ratio: 4 / 5; border-width: 1px; }
   .howto header .icon-btn { width: 40px; height: 40px; }
   .howto:not(.howto-help) { width: min(420px, calc(100vw - 24px)); }
