@@ -77,6 +77,28 @@ export default function DrawLayer({ view, canvasRef, initial, frame, pages, onSa
   };
   // The page at height y, or the nearest one.
   const pageAt = (y) => pages.reduce((a, b) => (Math.max(b.y - y, y - b.y - b.h, 0) < Math.max(a.y - y, y - a.y - a.h, 0) ? b : a));
+  // On an image or a page, a stroke wholly beside it could never be seen: it isn't kept.
+  const shows = (st) => {
+    const f = pages ? cornerOf(st) : frame;
+    const b = f && boundsOf([st]);
+    return !b || (b.x < f.x + f.w && b.x + b.w > f.x && b.y < f.y + f.h && b.y + b.h > f.y);
+  };
+  // The stroke on the page its middle is over.
+  const onItsPage = (st) => {
+    const b = pages && boundsOf([st]);
+    const [from, to] = b ? [cornerOf(st), pageAt(b.y + b.h / 2)] : [];
+    return b && to.k !== st.k ? { ...mapStrokes([st], 1, from.x - to.x, from.y - to.y)[0], k: to.k } : st;
+  };
+  const saving = useRef(false);
+  const save = async () => {
+    if (saving.current) return; // still on its way
+    saving.current = true;
+    try {
+      await onSave(cur.current);
+    } finally {
+      saving.current = false;
+    }
+  };
   const changed = hist.current.undo.length > 0;
 
   useEffect(() => {
@@ -120,7 +142,7 @@ export default function DrawLayer({ view, canvasRef, initial, frame, pages, onSa
         else onCancel();
       } else if (mod && k === 'z' && !e.shiftKey) undo();
       else if (mod && (k === 'y' || (k === 'z' && e.shiftKey))) redo();
-      else if (mod && k === 's') onSave(cur.current);
+      else if (mod && k === 's') save();
       else if (mod) return;
       else if (e.key === 'Delete' || e.key === 'Backspace') removeSelected();
       else if (k === 'p' || k === 'b') setTool('pen');
@@ -150,9 +172,12 @@ export default function DrawLayer({ view, canvasRef, initial, frame, pages, onSa
   const onDown = (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return; // middle / right button: let the board pan
     if (g.current) {
-      // A second finger: drop the stroke in progress.
+      // A second finger, to pan or zoom: take back what the first one began.
+      if (g.current.type === 'erase') setStrokes((cur.current = g.current.before));
       g.current = null;
       setLive(null);
+      setShift(null);
+      setBox(null);
       return;
     }
     e.stopPropagation();
@@ -232,7 +257,9 @@ export default function DrawLayer({ view, canvasRef, initial, frame, pages, onSa
     g.current = null;
     if (gs.type === 'pen') {
       setLive(null);
-      if (e.type !== 'pointercancel') commit([...cur.current, gs.stroke]);
+      // Begun between two pages and drawn on the other one: it belongs there.
+      const st = shows(gs.stroke) ? gs.stroke : onItsPage(gs.stroke);
+      if (e.type !== 'pointercancel' && shows(st)) commit([...cur.current, st]);
     } else if (gs.type === 'erase') {
       if (cur.current.length !== gs.before.length) {
         hist.current.undo.push(gs.before);
@@ -242,7 +269,13 @@ export default function DrawLayer({ view, canvasRef, initial, frame, pages, onSa
     } else if (gs.type === 'move') {
       const d = shift;
       setShift(null);
-      if (d && (d.x || d.y)) commit(cur.current.map((st, i) => (gs.sel.has(i) ? mapStrokes([st], 1, d.x, d.y)[0] : st)));
+      if (d && (d.x || d.y)) {
+        const moved = (st) => {
+          const to = onItsPage(mapStrokes([st], 1, d.x, d.y)[0]);
+          return shows(to) ? to : st;
+        };
+        commit(cur.current.map((st, i) => (gs.sel.has(i) ? moved(st) : st)));
+      }
     } else if (gs.type === 'box') {
       setBox(null);
     }
@@ -378,7 +411,7 @@ export default function DrawLayer({ view, canvasRef, initial, frame, pages, onSa
           <button className="draw-cancel" onClick={onCancel}>
             {changed ? 'Discard' : 'Cancel'}
           </button>
-          <button className="draw-save" onClick={() => onSave(cur.current)} disabled={!changed}>
+          <button className="draw-save" onClick={save} disabled={!changed}>
             Save
           </button>
         </div>

@@ -112,6 +112,8 @@ const links = await page.locator('.iv-pop a').evaluateAll((as) => as.map((a) => 
 check(links.length === 2 && links[0][0] === 'With drawings' && links[1][0] === 'Original', 'Download offers with drawings and original', JSON.stringify(links));
 await shot('download');
 await page.keyboard.press('Escape');
+check(!(await page.locator('.iv-pop').count()) && (await page.locator('.pdf-reader').count()) === 1, 'Esc closes the download choices first');
+await page.keyboard.press('Escape');
 await sleep(300);
 check((await dataOf(brief)).ink_p7.strokes.length === 1, 'Esc saved nothing');
 

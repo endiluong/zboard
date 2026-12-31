@@ -170,7 +170,7 @@ export default function Toolbar({ app, cards, files, sel, arrow, hidden, moving 
         rows.push(
           row('Open full size', 'open', () => openCard(single)),
           row('Download original', 'download', null, { href: `/files/${single.data.fileId}?original=1`, download: f?.name || 'image' }),
-          !DEMO && single.data.ink && row('Download with drawing', 'download', null, { href: `/api/cards/${single.id}/picture`, download: '' }),
+          !DEMO && isMaster() && single.data.ink && row('Download with drawing', 'download', null, { href: `/api/cards/${single.id}/picture`, download: '' }),
           canAdd() && row('Pick a colour…', 'eyedropper', () => pickColourFrom(single)),
           own && row('Replace image…', 'replace', () => app.replaceImage(single.id))
         );
@@ -179,7 +179,7 @@ export default function Toolbar({ app, cards, files, sel, arrow, hidden, moving 
         const f = files[single.data.fileId];
         if (readable(f)) rows.push(row('Read', 'open', () => openCard(single)), row('Read here', 'book', () => readInCard(single.id)));
         rows.push(row('Download', 'download', null, { href: fileUrl(single.data.fileId), download: f?.name || 'file' }));
-        if (!DEMO && pageInks(single.data).length) rows.push(row('Download with drawings', 'download', null, { href: `/api/cards/${single.id}/pdf`, download: '' }));
+        if (!DEMO && isMaster() && pageInks(single.data).length) rows.push(row('Download with drawings', 'download', null, { href: `/api/cards/${single.id}/pdf`, download: '' }));
       }
       rows.push(
         canAdd() && row('Duplicate', 'duplicate', () => duplicate(ids), { keys: 'Ctrl+D' }),

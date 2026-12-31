@@ -11,7 +11,9 @@ import { DEMO } from './demo.js';
 import DrawLayer from './Draw.jsx';
 import { Icon } from './icons.jsx';
 import { mapStrokes, pageInkKey, pageInks, strokePath } from './ink.js';
+import { mergeStrokes } from './inkEdit.js';
 import { PDF_OPTIONS, fileUrl, loadPdf, openPdfSource } from './pdf.js';
+import { isMaster, owns } from './role.js';
 
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 const GAP = 12;
@@ -187,18 +189,23 @@ function PdfDraw({ scroller, pageEls, doc, width, unit, data, onSave, onCancel }
         return own;
       })
     );
-    return { kept, strokes };
+    return { kept, strokes, before: Object.fromEntries(pageInks(data).map(([k, ink]) => [k, ink.strokes])) };
   });
+  // What to save, from what the card has at that moment: another device may have drawn on it meanwhile.
   const save = (strokes) => {
+    const own = new Map(strokes.map((st) => [st, start.kept.get(st) || (({ k, ...it }) => mapStrokes([it], 1000 / unit, 0, 0)[0])(st)]));
+    return onSave((data) => changes(strokes, own, data));
+  };
+  const changes = (strokes, own, data) => {
     const changed = {};
     for (const n of new Set([...start.strokes, ...strokes].map((st) => st.k))) {
       const now = strokes.filter((st) => st.k === n);
       const was = start.strokes.filter((st) => st.k === n);
       if (now.length === was.length && now.every((st, i) => st === was[i])) continue;
-      const list = now.map((st) => start.kept.get(st) || (({ k, ...own }) => mapStrokes([own], 1000 / unit, 0, 0)[0])(st));
+      const list = mergeStrokes(data[pageInkKey(n)]?.strokes || [], start.before[n] || [], now.map((st) => own.get(st)));
       changed[pageInkKey(n)] = list.length ? { strokes: list, vw: 1000, vh: Math.max(1, Math.round(1000 * doc.ratios[n - 1])) } : null;
     }
-    onSave(changed);
+    return changed;
   };
 
   // Two fingers scroll. The first one has begun a stroke; the drawing layer drops it when the second lands.
@@ -263,8 +270,13 @@ function pageList({ doc, width, gap, near, pageEls, onPageLoad, dpr, data }) {
 }
 
 // startPage: the page to open at (from the reader inside the card). card: whose drawings show on the pages, and
-// onSaveInk(changed) saves them (left out: they can only be looked at). draw: open ready to draw.
-export default function PdfReader({ file, startPage = 1, card, draw, onSaveInk, onClose }) {
+// onSaveInk(card, change) saves them (saveOnCard in Board.jsx). draw: open ready to draw.
+export default function PdfReader({ file, startPage = 1, card: live, draw, onSaveInk, onClose }) {
+  // The card can leave the board while it is read here (another device): it shows as it was last.
+  const last = useRef(live);
+  if (live) last.current = live;
+  const card = last.current;
+  const mayDraw = !!card && owns(card);
   const [drawing, setDrawing] = useState(null); // { unit } while drawing
   const [saving, setSaving] = useState(false); // the download choices are open
   const inked = pageInks(card?.data).length > 0;
@@ -296,7 +308,7 @@ export default function PdfReader({ file, startPage = 1, card, draw, onSaveInk, 
     pageEls.current.get(Math.min(startPage, doc.numPages))?.scrollIntoView({ block: 'start' });
   }, [doc, width, startPage]);
 
-  const canDraw = !!(onSaveInk && doc && fitW);
+  const canDraw = !!(mayDraw && doc && fitW);
   const startDrawing = () => {
     setSaving(false);
     setDrawing({ unit: fitW });
@@ -332,7 +344,7 @@ export default function PdfReader({ file, startPage = 1, card, draw, onSaveInk, 
   useEffect(() => {
     const down = (e) => {
       if (e.key === 'Escape' && drawing) return; // the drawing layer's
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') saving ? setSaving(false) : onClose();
       else if ((e.ctrlKey || e.metaKey) && (e.key === '=' || e.key === '+')) step(1);
       else if ((e.ctrlKey || e.metaKey) && e.key === '-') step(-1);
       else if ((e.ctrlKey || e.metaKey) && e.key === '0') zoomTo(1);
@@ -428,7 +440,7 @@ export default function PdfReader({ file, startPage = 1, card, draw, onSaveInk, 
             <span>/ {doc.numPages}</span>
           </div>
         )}
-        {onSaveInk && (
+        {mayDraw && (
           <button className={'pdf-btn' + (drawing ? ' on' : '')} onClick={startDrawing} disabled={!canDraw || !!drawing} aria-label="Draw on the pages" data-tip="Draw on the pages">
             <Icon name="draw" size={18} />
           </button>
@@ -446,7 +458,7 @@ export default function PdfReader({ file, startPage = 1, card, draw, onSaveInk, 
         </div>
         {/* target=_blank: on an iPhone home-screen app this opens over the app (with Done) instead of
             replacing it; computers still download it. */}
-        {inked && !DEMO ? (
+        {inked && !DEMO && isMaster() ? (
           <div className="iv-popwrap">
             <button className="pdf-btn" onClick={() => setSaving(!saving)} disabled={!!drawing} aria-label="Download" aria-expanded={saving} data-tip={saving ? undefined : 'Download'}>
               <Icon name="download" size={19} />
@@ -501,9 +513,8 @@ export default function PdfReader({ file, startPage = 1, card, draw, onSaveInk, 
             {...{ scroller, pageEls, doc, width }}
             unit={drawing.unit}
             data={card?.data}
-            onSave={(changed) => {
-              if (Object.keys(changed).length) onSaveInk(changed);
-              setDrawing(null);
+            onSave={async (change) => {
+              if (await onSaveInk(card, change)) setDrawing(null);
             }}
             onCancel={() => setDrawing(null)}
           />
