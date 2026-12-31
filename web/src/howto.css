@@ -1,0 +1,40 @@
+/* The windows of HowTo.jsx. A film for a mouse is 16:10, one for a finger 4:5. */
+.howto { width: min(640px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px - var(--safe-b)); margin: auto; padding: 0; border: 0; border-radius: 14px; background: var(--panel); color: var(--ink); box-shadow: var(--shadow-lift); overflow: hidden; }
+.howto::backdrop { background: rgba(20, 20, 22, 0.45); }
+.howto-help { width: min(860px, calc(100vw - 24px)); }
+.howto[open], .howto-box { display: flex; flex-direction: column; min-height: 0; }
+.howto-box { flex: 1; }
+.howto header, .howto footer { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 18px; }
+.howto header { min-height: 52px; font-size: 15px; }
+.howto footer { padding: 4px 18px 18px; }
+.howto-gap { flex: 1; }
+.howto :is(footer button, .howto-back) { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; padding: 6px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); font-weight: 500; cursor: pointer; }
+.howto footer .main { min-width: 92px; justify-content: center; border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.howto :is(footer .howto-skip, .howto-back) { margin-left: -10px; padding: 6px 10px; border-color: transparent; color: var(--ink-2); }
+.howto :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.howto-film { position: relative; flex: 0 1 auto; min-height: 120px; aspect-ratio: 16 / 10; max-width: 100%; margin: 0 auto; padding: 0; border: solid var(--line); border-width: 1px 0; background: center / contain no-repeat var(--bg); cursor: pointer; }
+.howto-film img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.howto-play { position: absolute; inset: 0; margin: auto; display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: rgba(20, 20, 22, 0.7); color: #fff; }
+.howto-words { flex: none; padding: 16px 18px 12px; }
+.howto-words h2 { margin: 0 0 4px; font-size: 18px; line-height: 1.3; }
+.howto-words p { min-height: 2.9em; margin: 0; color: var(--ink-2); font-size: 15px; }
+.howto-list { overflow-y: auto; padding: 0 18px 20px; border-top: 1px solid var(--line); }
+.howto-list h2 { margin: 18px 0 8px; font-size: 14px; }
+.howto-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.howto-tiles button { display: flex; flex-direction: column; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--ink); text-align: left; overflow: hidden; cursor: pointer; }
+.howto-tiles button:hover { border-color: var(--line-2); box-shadow: var(--shadow); }
+.howto-tiles img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border-bottom: 1px solid var(--line); }
+.howto-tiles span { padding: 8px 10px 10px; font-weight: 500; line-height: 1.3; }
+@media (pointer: coarse) {
+  .howto-film { aspect-ratio: 4 / 5; border-width: 1px; }
+  .howto header .icon-btn { width: 40px; height: 40px; }
+  .howto:not(.howto-help) { width: min(420px, calc(100vw - 24px)); }
+}
+@media (max-width: 700px) { .howto-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } }
+/* A phone held sideways: the words stand beside the film. */
+@media (pointer: coarse) and (max-height: 500px) {
+  .howto:not(.howto-help) { width: min(640px, calc(100vw - 24px)); }
+  .howto:not(.howto-help) .howto-box { display: grid; --high: calc(100dvh - 24px - var(--safe-b)); grid-template: auto 1fr auto / calc(var(--high) * 0.8) minmax(0, 1fr); height: var(--high); }
+  .howto:not(.howto-help) .howto-film { grid-row: 1 / -1; width: 100%; height: 100%; min-height: 0; border-width: 0 1px 0 0; }
+  .howto:not(.howto-help) :is(header, .howto-words, footer) { grid-column: 2; }
+}

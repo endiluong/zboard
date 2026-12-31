@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from './api.js';
 import { DEMO } from './demo.js';
+import { useHowTo } from './howto.js';
 import { Icon } from './icons.jsx';
 import { formatBytes } from './Menu.jsx';
 import { htmlText } from './util.js';
@@ -109,6 +110,7 @@ function Entry({ g, boards, names }) {
 // Who changed what, with the old and new values. Master only.
 export default function History({ onClose }) {
   const [rows, setRows] = useState(null);
+  useHowTo('history', rows?.length > 0);
   const [boards, setBoards] = useState({});
   const [more, setMore] = useState(false);
   const [days, setDays] = useState(null);

@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef, useState } from 'react';
+import { useHowTo } from './howto.js';
 import { Icon } from './icons.jsx';
 import { INK_COLORS, INK_SIZES, inkBounds, mapStrokes, strokePath } from './ink.js';
 import { line } from './shade.js';
@@ -41,6 +42,7 @@ const ORIGIN = { x: 0, y: 0 };
 // page it was begun on (st.k), its points count from that page's corner, and the page's edges cut it off.
 export default function DrawLayer({ view, canvasRef, initial, frame, pages, onSave, onCancel }) {
   const pen = (c) => (frame || pages ? c : line(c)); // on a picture or a page, black stays black
+  useHowTo(pages ? 'pdf' : frame ? 'picture' : 'draw');
   const mem = remembered();
   const [strokes, setStrokes] = useState(initial);
   const [live, setLive] = useState(null);

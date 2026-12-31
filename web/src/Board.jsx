@@ -36,6 +36,7 @@ import { madeBoards, openBoard, saveFailed, sync } from './saves.js';
 import { patched } from './sync.js';
 import { cachedBoard, fetchBoard, prefetchBoard, remember, saveBoardName, setOpenInfo } from './boardCache.js';
 import { TouchHandles } from './TouchHandles.jsx';
+import { useHowTo } from './howto.js';
 import { Icon } from './icons.jsx';
 import { fileUrl, isPdf, makePdfPreview } from './pdf.js';
 import { isVideo, makeVideoPreview } from './video.js';
@@ -96,6 +97,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   useEffect(() => {
     if (loaded) bootDone(); // the first board is on screen: the boot intro can go
   }, [loaded]);
+  useHowTo('board', loaded);
   const [panelHold, setPanelHold] = useState(false); // see the touch tap handler
   const panelHoldTimer = useRef(0);
   const worldRef = useRef(null);

@@ -20,12 +20,29 @@ export const done = () => {
   process.exitCode = fails ? 1 : 0;
 };
 
-export async function launch() {
-  return chromium.launch({ channel: process.env.PW_CHANNEL || 'msedge', headless: process.env.HEADED ? false : true });
+const channel = process.env.PW_CHANNEL || 'msedge';
+const headless = !process.env.HEADED;
+
+// The windows that show a new browser how things work (web/src/howto.js) stay closed here: they would
+// cover the board. step66 is about them, and starts with none seen: launch({ howto: true }).
+export const noHowTo = (context) => context.addInitScript(() => { try { localStorage.setItem('zb:howto', 'all'); } catch {} });
+
+export async function launch({ howto = false } = {}) {
+  const browser = await chromium.launch({ channel, headless });
+  if (howto) return browser;
+  const open = browser.newContext.bind(browser);
+  browser.newContext = async (options) => {
+    const context = await open(options);
+    await noHowTo(context);
+    return context;
+  };
+  return browser;
 }
 
-export function chromiumPersistent(dir) {
-  return chromium.launchPersistentContext(dir, { channel: process.env.PW_CHANNEL || 'msedge', headless: !process.env.HEADED });
+export async function chromiumPersistent(dir) {
+  const context = await chromium.launchPersistentContext(dir, { channel, headless });
+  await noHowTo(context);
+  return context;
 }
 
 export async function login(browser, viewport = { width: 1440, height: 900 }, extra = {}) {

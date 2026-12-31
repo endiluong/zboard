@@ -9,6 +9,7 @@ import 'react-pdf/dist/Page/TextLayer.css';
 import 'react-pdf/dist/Page/AnnotationLayer.css';
 import { DEMO } from './demo.js';
 import DrawLayer from './Draw.jsx';
+import { useHowTo } from './howto.js';
 import { Icon } from './icons.jsx';
 import { mapStrokes, pageInkKey, pageInks, strokePath } from './ink.js';
 import { mergeStrokes } from './inkEdit.js';
@@ -309,6 +310,7 @@ export default function PdfReader({ file, startPage = 1, card: live, draw, onSav
   }, [doc, width, startPage]);
 
   const canDraw = !!(mayDraw && doc && fitW);
+  useHowTo('pdf', canDraw);
   const startDrawing = () => {
     setSaving(false);
     setDrawing({ unit: fitW });

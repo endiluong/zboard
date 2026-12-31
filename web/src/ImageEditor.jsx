@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useHowTo } from './howto.js';
 import { Icon } from './icons.jsx';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -17,6 +18,7 @@ export function rotatedImgStyle(rotate, rw, rh) {
 // Crop and rotate without touching the original: the card keeps { crop, rotate } and the
 // board draws the picture through them. Undo works like any other change.
 export default function ImageEditor({ fileId, file, crop: crop0, rotate: rotate0, onSave, onClose }) {
+  useHowTo('crop');
   const [rot, setRot] = useState(rotate0 || 0);
   const [crop, setCrop] = useState(crop0 || { x: 0, y: 0, w: 1, h: 1 });
   const drag = useRef(null);
