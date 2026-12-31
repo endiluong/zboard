@@ -10,6 +10,7 @@ import { fileUrl, isPdf } from '../pdf.js';
 import { canAdd, isMaster, mayArrange, owns } from '../role.js';
 import { readable } from '../text.js';
 import { TOOLS } from '../tools.js';
+import { line } from '../shade.js';
 
 // app: what Board.jsx can do. arrow: the selected one, { a, st: its look }. hidden: no actions now.
 export default function Toolbar({ app, cards, files, sel, arrow, hidden, moving }) {
@@ -44,7 +45,7 @@ export default function Toolbar({ app, cards, files, sel, arrow, hidden, moving 
       if (!owns(a)) return [back];
       return [
         back,
-        act('Color', <span className="arrow-color-dot" style={{ background: a.color || '#8a867c' }} />, openPop('arrowColor'), { aria: 'Arrow colour', pop: 'arrowColor' }),
+        act('Color', <span className="arrow-color-dot" style={{ background: line(a.color) || 'var(--arrow)' }} />, openPop('arrowColor'), { aria: 'Arrow colour', pop: 'arrowColor' }),
         act('Start', 'arrowStart', () => patchArrow(a.id, { data: { start: !st.start } }), { on: st.start, pressed: st.start, aria: 'Start arrowhead', tip: 'Arrowhead at start' }),
         act('End', 'arrowEnd', () => patchArrow(a.id, { data: { end: !st.end } }), { on: st.end, pressed: st.end, aria: 'End arrowhead', tip: 'Arrowhead at end' }),
         act('Label', 'label', openPop('arrowLabel'), { aria: 'Label', pop: 'arrowLabel', tip: 'Label (or double-click the arrow)' }),
@@ -148,7 +149,7 @@ export default function Toolbar({ app, cards, files, sel, arrow, hidden, moving 
             <button
               key={c || 'default'}
               className={'swatch' + ((arrow.a.color || null) === c ? ' on' : '')}
-              style={{ background: c || '#8a867c' }}
+              style={{ background: line(c) || 'var(--arrow)' }}
               onClick={() => {
                 patchArrow(arrow.a.id, { color: c });
                 close();

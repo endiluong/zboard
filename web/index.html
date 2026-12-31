@@ -13,6 +13,42 @@
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
     <title>ZBoard</title>
+    <!-- Light or dark, before anything is drawn, so that it never flashes. Light until somebody chooses (localStorage
+         'zb:theme': dark, or auto to follow the device). In the page itself, so it works offline too. The switches are in
+         src/theme.jsx, the colours in src/theme.css. -->
+    <script>
+      (() => {
+        const root = document.documentElement;
+        const device = matchMedia('(prefers-color-scheme: dark)');
+        let choice = 'light';
+        const show = () => {
+          const now = choice === 'auto' ? (device.matches ? 'dark' : 'light') : choice;
+          if (root.dataset.theme !== now) root.dataset.theme = now;
+          document.querySelector('meta[name=theme-color]').content = now === 'dark' ? '#37373a' : '#ffffff'; // the top bar's
+          dispatchEvent(new Event('zb:theme'));
+        };
+        const read = () => {
+          try {
+            choice = ['auto', 'dark'].find((c) => c === localStorage.getItem('zb:theme')) ?? 'light';
+          } catch {}
+          show();
+        };
+        window.zbTheme = {
+          get choice() { return choice; },
+          choose(next) {
+            choice = next;
+            try {
+              if (next === 'light') localStorage.removeItem('zb:theme');
+              else localStorage.setItem('zb:theme', next);
+            } catch {}
+            show();
+          },
+        };
+        device.addEventListener('change', show);
+        addEventListener('storage', (e) => (e.key === 'zb:theme' || e.key === null) && read()); // chosen in another tab
+        read();
+      })();
+    </script>
     <!-- The boot intro: drawn by the browser as soon as this page arrives, before any script loads,
          and faded out by src/boot.js once the first board (or the sign-in page) is on screen. -->
     <style>
@@ -35,6 +71,17 @@
         background-size: 22px 22px;
         font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
         transition: opacity 0.35s ease, transform 0.35s ease;
+      }
+      [data-theme='dark'],
+      [data-theme='dark'] body,
+      [data-theme='dark'] #boot {
+        background-color: #2b2b2d;
+      }
+      [data-theme='dark'] #boot {
+        background-image: radial-gradient(#454548 1.2px, transparent 1.2px);
+      }
+      [data-theme='dark'] #boot .boot-tag span {
+        color: #a9a9ae;
       }
       #boot.boot-out {
         opacity: 0;

@@ -10,6 +10,6 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "check": "node web/test/sync.mjs && node web/test/culling.mjs"
+    "check": "node web/test/sync.mjs && node web/test/culling.mjs && node web/test/theme.mjs"
   }
 }

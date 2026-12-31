@@ -4,6 +4,7 @@ import { Host, Slot } from 'zboard-core-react';
 import { Icon } from '../icons.jsx';
 import { topLayout } from '../layout.js';
 import { isMaster } from '../role.js';
+import { ThemeSwitch } from '../theme.jsx';
 
 // crumbs: the boards from Home to this one. here: this board's id.
 export default function TopBar({ crumbs, here, onRename, savedOpen, clipCount, onSaved, historyOpen, onHistory, onSearch, onMenu }) {
@@ -80,6 +81,7 @@ export default function TopBar({ crumbs, here, onRename, savedOpen, clipCount, o
         <Icon name="history" />
       </button>
     ),
+    theme: <ThemeSwitch />,
     menu: (
       <button className="icon-btn" onClick={onMenu} data-tip="Menu" aria-label="Menu">
         <Icon name="menu" />

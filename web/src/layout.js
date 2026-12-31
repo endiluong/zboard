@@ -2,7 +2,7 @@
 // The parts themselves: parts/TopBar.jsx for the first two places, Board.jsx for the others.
 export const topLayout = {
   top: ['back', 'logo', 'crumbs'],
-  topRight: ['search', 'saved', 'history', 'menu'],
+  topRight: ['search', 'saved', 'history', 'theme', 'menu'],
 };
 
 export const layout = {

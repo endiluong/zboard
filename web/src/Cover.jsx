@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from './api.js';
+import { own } from './shade.js';
 
 // Board covers: an emoji or a few letters on a colour, or a two-colour pair (background + text), or
 // one of the board's own pictures (kind 'image', drawn like a picture card: Cards.jsx, BoardPicture).
@@ -44,7 +45,7 @@ export function initials(title) {
 
 // The coloured tile on a board card. `cover` may be null (plain board icon).
 export function CoverTile({ cover, fallback }) {
-  const style = cover?.bg ? { background: cover.bg, color: cover.fg || inkFor(cover.bg) } : undefined;
+  const style = cover?.bg ? { background: own(cover.bg), color: cover.fg || inkFor(cover.bg) } : undefined;
   let inner = fallback;
   if (cover?.kind === 'image' && cover.fileId)
     return (

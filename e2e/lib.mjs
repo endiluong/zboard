@@ -47,6 +47,13 @@ export async function drag(page, from, to, steps = 12) {
   await page.mouse.up();
 }
 
+// Is this computed colour the hex one? A colour somebody chose comes out of color-mix(), as color(srgb 1 0.5 0).
+export function sameColour(css, hex) {
+  const n = css.match(/[\d.]+/g).map(Number);
+  const rgb = css.startsWith('color(') ? n.map((v) => v * 255) : n;
+  return [1, 3, 5].every((i, k) => Math.abs(parseInt(hex.slice(i, i + 2), 16) - rgb[k]) < 1);
+}
+
 export async function center(locator) {
   locator = await locator;
   const b = await locator.boundingBox();

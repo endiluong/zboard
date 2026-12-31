@@ -9,6 +9,7 @@ import { inkView, pageInkKey, strokePath } from './ink.js';
 import { LabelChips, fitLabels, labelRows } from './Labels.jsx';
 import { rotatedImgStyle } from './ImageEditor.jsx';
 import { inkFor } from './Cover.jsx';
+import { isLight, line, own } from './shade.js';
 import { colorName } from './colorNames.js';
 import { PDF_SUPPORTED, isPdf } from './pdf.js';
 import { formatDuration, isVideo, videoUrl } from './video.js';
@@ -745,7 +746,7 @@ function DrawingBody({ card }) {
   return (
     <svg className="drawing-svg" viewBox={`0 0 ${d.vw || 1} ${d.vh || 1}`} style={{ aspectRatio: `${d.vw || 1} / ${d.vh || 1}` }}>
       {(d.strokes || []).map((st, i) => (
-        <path key={i} d={strokePath(st)} fill={st.c} />
+        <path key={i} d={strokePath(st)} style={{ fill: line(st.c) }} />
       ))}
     </svg>
   );
@@ -890,7 +891,7 @@ export const CardView = memo(function CardView(props) {
   }, [props.lowRes, props.settledS]);
   const type = cardTypes.get(card.type);
   const { Body } = type;
-  const bg = isHex(card.color) && !type.bare ? { background: card.color, color: inkFor(card.color) === '#ffffff' ? '#f5f5f4' : undefined } : null;
+  const bg = isHex(card.color) && !type.bare ? { background: own(card.color), color: isLight(card.color) ? undefined : '#f5f5f4' } : null;
   // Selecting never changes the stack: a card under another stays under it (its frame and handles are
   // drawn above everything by SelectionFrame). Only a card being typed in comes forward while it lasts.
   // A card with many labels shows wider (up to its chipsMax) so its chips take at most two rows. Only the
@@ -900,7 +901,7 @@ export const CardView = memo(function CardView(props) {
   const labelFit = useMemo(() => (inColumn ? null : labelFitOf(card, w)), [labels, w, inColumn, card.type, card.child?.cover?.kind]); // eslint-disable-line react-hooks/exhaustive-deps
   const style = inColumn ? bg || undefined : { left: card.x, top: card.y, width: labelFit?.w ?? w, zIndex: editing ? 1e6 + (card.z || 0) : card.z, ...bg };
   const cutout = isCutout(card, props.file);
-  const cls = ['card', `card-${card.type}`, cutout && 'cutout', selected && 'selected', editing && 'editing', dragging && 'dragging', live && 'live', cut && 'cut', hidden && (card.type === 'image' ? 'ink-hide' : 'ink-editing'), card.color && !isHex(card.color) && `c-${card.color}`, isHex(card.color) && 'has-bg', inColumn && 'in-column']
+  const cls = ['card', `card-${card.type}`, cutout && 'cutout', selected && 'selected', editing && 'editing', dragging && 'dragging', live && 'live', cut && 'cut', hidden && (card.type === 'image' ? 'ink-hide' : 'ink-editing'), card.color && !isHex(card.color) && `c-${card.color}`, isHex(card.color) && 'has-bg', bg && isLight(card.color) && 'light-bg', inColumn && 'in-column']
     .filter(Boolean)
     .join(' ');
   return (

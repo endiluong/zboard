@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
 import { bootDone } from './boot.js';
 import { DEMO } from './demo.js';
+import './theme.css';
 import './styles.css';
 
 const root = createRoot(document.getElementById('root'));

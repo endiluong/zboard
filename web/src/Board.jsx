@@ -22,6 +22,7 @@ import Toolbar from './parts/Toolbar.jsx';
 import ZoomBar from './parts/ZoomBar.jsx';
 import { TOOLS } from './tools.js';
 import ImageEditor from './ImageEditor.jsx';
+import { line, own } from './shade.js';
 import FarSnapshot from './FarSnapshot.jsx';
 import { dropTargetAt, hitAt, useBoardInput } from './boardInput.js';
 import { createCardIndex } from './cardIndex.js';
@@ -1797,7 +1798,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       const file = files[cardFileId(c)];
       const { tone, faint } = cardTypes.get(c.type);
       const named = c.color && !isHex(c.color) ? ` c-${c.color}` : '';
-      return <div key={id} className={`card-wait${named}${faint(c, file) ? ' faint' : ''}`} style={{ ...cardIndex.shapeOf(c), background: tone(c, file) || (isHex(c.color) ? c.color : undefined) }} />;
+      return <div key={id} className={`card-wait${named}${faint(c, file) ? ' faint' : ''}`} style={{ ...cardIndex.shapeOf(c), background: tone(c, file) || (isHex(c.color) ? own(c.color) : undefined) }} />;
     });
   }, [nearNow, shown]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1930,7 +1931,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
               x2={p2.x}
               y2={p2.y}
               className="arrow-line"
-              style={{ stroke: a.color || undefined, strokeWidth: st.width }}
+              style={{ stroke: line(a.color) || undefined, strokeWidth: st.width }}
               strokeDasharray={st.dashed ? `${st.width * 4} ${st.width * 3}` : undefined}
               markerEnd={st.end ? 'url(#zb-head)' : undefined}
               markerStart={st.start ? 'url(#zb-head)' : undefined}
