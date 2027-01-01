@@ -31,6 +31,7 @@ const { cards } = await api('POST', `/api/boards/${boardId}/cards`, {
     { type: 'column', x: 980, y: 60, w: 280, data: { title: 'Column' } },
     { type: 'image', x: 700, y: 420, w: 240, data: { fileId: green, caption: 'Drawn on', ink: { vw: 1000, vh: 1000, strokes: [{ c: '#ef4444', s: 30, p: [100, 900, 0.5, 500, 880, 0.5, 900, 900, 0.5] }] } } },
     { type: 'image', x: 980, y: 420, w: 240, data: { fileId: sea, caption: 'Recommended accommodation near Birmingham' } },
+    ...[205, 215, 225, 235, 245].map((w, i) => ({ type: 'image', x: 80 + i * 260, y: 1100, w, data: { fileId: sea, caption: 'black-and-white-photography-reference-board' } })),
   ],
 });
 const [full, two, bare, long, flat, col, inked, tight] = cards;

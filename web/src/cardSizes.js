@@ -15,8 +15,8 @@ export const shapeOf = (d, file) => (file?.width && file?.height ? (d?.rotate % 
 // does. A longer text stays under the picture, where nothing is cut off, and so does one on a low picture, on a
 // cut-out and on a picture with a drawing, which the title would cover. land.js asks this too.
 const TITLE_ROOM = 140; // least height of a picture with a title: two lines, the site, and two rows of labels
-// A line can break after spaces and between Chinese, Japanese or Korean characters.
-const PIECES = /[\u2e80-\u9fff\uf900-\ufaff\uff00-\uff60]|[^\s\u2e80-\u9fff\uf900-\ufaff\uff00-\uff60]+|\s+/g;
+// A line can break after spaces and hyphens, and between Chinese, Japanese or Korean characters.
+const PIECES = /[\u2e80-\u9fff\uf900-\ufaff\uff00-\uff60]|[^\s\u2e80-\u9fff\uf900-\ufaff\uff00-\uff60‐–—-]*[-‐–—]+|[^\s\u2e80-\u9fff\uf900-\ufaff\uff00-\uff60‐–—-]+|\s+/g;
 function titleLines(text, room) {
   let lines = 0;
   for (const part of text.split('\n')) {

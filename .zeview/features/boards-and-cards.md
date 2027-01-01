@@ -11,7 +11,7 @@ The main surface: an infinite canvas per board holding notes, to-dos, images, li
 - `canvas.nav`: open a nested board, browser Back goes up
 - `canvas.saves`: the board shows what the server last said plus the changes it hasn't answered yet; saves of one card go one after the other (`web/src/sync.js`)
 - `canvas.card-types`: what each kind of card does in its own way (width, what a double click does, copied text, label chips) is one entry in `TYPES` in `web/src/Cards.jsx`, on `defineElementTypes` of `zboard-core-react`; a kind this copy doesn't know asks for a reload.
-- `canvas.image-title`: a short caption lies over the bottom of its picture as a title, on a fade, with the labels and the site above it; a long one, or one on a low picture or a cut-out, stays under it (`titleOver` in `web/src/cardSizes.js`, also used by `web/src/land.js`)
+- `canvas.image-title`: a short caption lies over the bottom of its picture as a title, on a fade, with the labels and the site above it; a long one, or one on a low picture, a cut-out or a picture with a drawing, stays under it. While a picture is resized the title stays where it was; it moves, if it has to, on release (`titleOver` in `web/src/cardSizes.js`, also used by `web/src/land.js`)
 - `canvas.stacking`: a click, tap or selection never changes a card's layer; the selected card's outline and handles are drawn above every card (`SelectionFrame` in `web/src/Cards.jsx`; on touch screens the resize grip is in `web/src/TouchHandles.jsx`), so a covered card can still be resized and connected. Layers change only with Bring to front, Send to back and drag; equal z stacks newer on top, also far out (`zboard-core: packages/core/src/math/stack.ts`, `web/src/FarSnapshot.jsx`)
 
 ## How to get to it (user POV)
