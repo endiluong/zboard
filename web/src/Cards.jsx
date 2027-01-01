@@ -1,7 +1,7 @@
 import { Fragment, Suspense, lazy, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { defineElementTypes } from 'zboard-core-react';
 import { cardFileId, hostOf, htmlText, isWebLink, sanitize, uid, youtubeId } from './util.js';
-import { isCutout, isHex, sizesOf } from './cardSizes.js';
+import { isCutout, isHex, sizesOf, titleOver } from './cardSizes.js';
 import { canAdd, owns } from './role.js';
 import { Icon } from './icons.jsx';
 import { CoverTile } from './Cover.jsx';
@@ -229,7 +229,7 @@ function TodoBody({ card, editing, actions }) {
   );
 }
 
-function ImageBody({ card, editing, selected, inColumn, file, actions, lowRes, labelFit }) {
+function ImageBody({ card, editing, selected, inColumn, colW, file, actions, lowRes, labelFit }) {
   const d = card.data;
   const fileId = d.fileId;
   useEffect(() => {
@@ -258,6 +258,15 @@ function ImageBody({ card, editing, selected, inColumn, file, actions, lowRes, l
     />
   );
   const ink = d.ink?.strokes?.length > 0 && inkView(d, file);
+  const link = site && (
+    <a href={d.source_url} target="_blank" rel="noopener noreferrer" title={d.source_title || d.source_url} draggable={false}>
+      {site}
+    </a>
+  );
+  const chips = <LabelChips labels={d.labels} fit={labelFit} />;
+  const caption = <Caption card={card} editing={editing} selected={selected} inColumn={inColumn} actions={actions} />;
+  // A title lies over the bottom of the picture, with the labels and the site it came from above it.
+  const over = (editing || d.caption) && titleOver(card, cardWidth(card, inColumn, colW), file);
   return (
     <>
       <div className="img-wrap" style={{ aspectRatio: ratio, backgroundColor: !file?.alpha && file?.color ? file.color : undefined }}>
@@ -268,7 +277,7 @@ function ImageBody({ card, editing, selected, inColumn, file, actions, lowRes, l
         ) : (
           img
         )}
-        <LabelChips labels={d.labels} fit={labelFit} />
+        {!over && chips}
         {ink && (
           <svg className="img-ink" viewBox={`0 0 ${ink.w} ${ink.h}`} preserveAspectRatio="none">
             <g transform={`matrix(${ink.m.join(' ')})`}>
@@ -278,21 +287,24 @@ function ImageBody({ card, editing, selected, inColumn, file, actions, lowRes, l
             </g>
           </svg>
         )}
+        {over && (
+          <div className="img-title">
+            {chips}
+            {link && <div className="img-from">{link}</div>}
+            {caption}
+          </div>
+        )}
       </div>
-      <Caption card={card} editing={editing} selected={selected} inColumn={inColumn} actions={actions} />
-      {site && (
-        <div className="img-source">
-          From{' '}
-          <a href={d.source_url} target="_blank" rel="noopener noreferrer" title={d.source_title || d.source_url} draggable={false}>
-            {site}
-          </a>
-        </div>
-      )}
+      {!over && caption}
+      {!over && link && <div className="img-source">From {link}</div>}
     </>
   );
 }
 
-// The searchable line under a picture or a file.
+// How wide a card is drawn. 22: the column's border and padding (styles.css, .col-body).
+const cardWidth = (card, inColumn, colW) => (inColumn ? colW - 22 : widthOf(card));
+
+// The searchable line of a picture or a file.
 function Caption({ card, editing, selected, inColumn, actions }) {
   const d = card.data;
   if (editing) {
@@ -310,7 +322,7 @@ function Caption({ card, editing, selected, inColumn, actions }) {
       />
     );
   }
-  if (d.caption) return <div className="caption">{d.caption}</div>;
+  if (d.caption) return <div className="caption" title={card.type === 'image' ? d.caption : undefined}>{d.caption}</div>;
   if (!selected || inColumn || !owns(card)) return null;
   return (
     <button className="caption-add" onClick={() => actions.editCard(card.id)}>
@@ -449,7 +461,7 @@ function FileBody({ card, editing, selected, inColumn, colW, file, actions, lowR
   const pageBox = pdf && file.width ? { aspectRatio: `${file.width} / ${Math.min(file.height, file.width * MAX_TALL.pdf)}` } : null;
   // The labels sit on the file's picture or tile, which keeps its size: as many rows as fit above "Read
   // here" and under the text or the big extension, then "+N". A video's picture keeps the usual two rows.
-  const cardW = inColumn ? colW - 22 : widthOf(card); // 22: the column's border and padding (styles.css, .col-body)
+  const cardW = cardWidth(card, inColumn, colW);
   const picture = pdf && file.width ? Math.min(file.height / file.width, MAX_TALL.pdf) : 0;
   const tileH = (cardW - 2) * (picture || (text ? 5 / 4 : pdf ? 4 / 3 : 3 / 4));
   const labelRoom = tileH - (canRead || pdf ? 44 : 10) - (picture ? 6 : text ? 56 : 40);

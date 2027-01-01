@@ -7,6 +7,22 @@ export const isHex = (c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
 // A see-through PNG: drawn without a card frame.
 export const isCutout = (card, file) => card.type === 'image' && file?.alpha === 1;
 
+// How tall a picture is next to its width, turned and cropped as its card shows it. 0: not known yet.
+const shapeOf = (d, file) => (file?.width && file?.height ? (d?.rotate % 180 ? file.width / file.height : file.height / file.width) * (d?.crop ? d.crop.h / d.crop.w : 1) : 0);
+
+// Does a picture's caption lie over the bottom of it, as a title (styles.css, .img-title)? One of up to two lines
+// does. A longer text, one on a low picture and one on a cut-out stay under the picture, where nothing is cut off
+// or covered. Worked out from the text, not measured, so land.js gets the same answer as the card itself.
+const TITLE_ROOM = 140; // least height of a picture with a title: two lines, the site, and two rows of labels
+const WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\uff00-\uff60]|\p{Extended_Pictographic}/u;
+const charWidth = (ch) => (WIDE.test(ch) ? 17 : /\p{Lu}/u.test(ch) ? 11 : /\p{M}/u.test(ch) ? 0 : 8.3); // 16px semibold, on the wide side
+export function titleOver(card, w, file) {
+  if (card.type !== 'image' || isCutout(card, file) || w * shapeOf(card.data, file) < TITLE_ROOM) return false;
+  const room = (w - 26) * 0.9; // a line is seldom full: the next word goes on a new one
+  const lines = String(card.data.caption || '').split('\n').map((t) => Math.ceil([...t].reduce((sum, ch) => sum + charWidth(ch), 0) / room) || 1);
+  return lines.reduce((a, b) => a + b) <= 2;
+}
+
 // How tall a card is that isn't drawn: a guess from what is in it (cardIndex.js). Better too tall than too short.
 const HEAD = 80; // about what a card has around its text
 const linesOf = (text, w) => Math.ceil(String(text || '').length / Math.max(1, (w - 28) / 9));
@@ -17,9 +33,10 @@ function noteHeight({ data: d }, w) {
   return h;
 }
 const todoHeight = ({ data: d }, w) => (d?.items || []).reduce((h, i) => h + 8 + 24 * Math.max(1, linesOf(i.text, w) * 1.3), HEAD);
-function pictureHeight({ data: d }, w, file) {
-  const tall = file?.width && file?.height ? (d?.rotate % 180 ? file.width / file.height : file.height / file.width) : 1.5;
-  return HEAD + w * tall * (d?.crop ? d.crop.h / d.crop.w : 1) + 24 * linesOf(d?.caption, w);
+function pictureHeight(card, w, file) {
+  const d = card.data;
+  const tall = shapeOf(d, file) || 1.5 * (d?.crop ? d.crop.h / d.crop.w : 1);
+  return HEAD + w * tall + (titleOver(card, w, file) ? 0 : 24 * linesOf(d?.caption, w));
 }
 
 // For each kind of card, where it isn't like most:
