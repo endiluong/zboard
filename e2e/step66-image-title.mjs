@@ -29,10 +29,12 @@ const { cards } = await api('POST', `/api/boards/${boardId}/cards`, {
     { type: 'image', x: 80, y: 360, w: 240, data: { fileId: green, caption: LONG, source_url } },
     { type: 'image', x: 360, y: 360, w: 300, data: { fileId: low, caption: 'A low picture' } },
     { type: 'column', x: 980, y: 60, w: 280, data: { title: 'Column' } },
+    { type: 'image', x: 700, y: 420, w: 240, data: { fileId: green, caption: 'Drawn on', ink: { vw: 1000, vh: 1000, strokes: [{ c: '#ef4444', s: 30, p: [100, 900, 0.5, 500, 880, 0.5, 900, 900, 0.5] }] } } },
+    { type: 'image', x: 980, y: 420, w: 240, data: { fileId: sea, caption: 'Recommended accommodation near Birmingham' } },
   ],
 });
-const [full, two, bare, long, flat, col] = cards;
-const { cards: [inCol] } = await api('POST', `/api/boards/${boardId}/cards`, { cards: [{ type: 'image', column_id: col.id, sort: 1, data: { fileId: sea, caption: 'In a column', labels: ['Blue'] } }] });
+const [full, two, bare, long, flat, col, inked, tight] = cards;
+const { cards: [inCol] } = await api('POST', `/api/boards/${boardId}/cards`, { cards: [{ type: 'image', column_id: col.id, sort: 1, data: { fileId: sea, caption: 'In a column', labels: Array.from({ length: 12 }, (_, i) => 'Label ' + (i + 1)) } }] });
 
 const browser = await launch();
 const { page } = await login(browser);
@@ -60,6 +62,11 @@ check((await over(bare)) === 0 && (await card(bare).locator('.img-wrap > .card-l
 check((await over(long)) === 0 && (await card(long).locator('.caption').textContent()) === LONG && (await card(long).locator('.img-source').count()) === 1, 'a long text stays under the picture, whole');
 check((await over(flat)) === 0 && (await card(flat).locator('.caption').count()) === 1, 'on a low picture it stays under it');
 check((await over(inCol)) === 1 && (await inside(inCol)), 'the same in a column');
+check((await over(inked)) === 0 && (await card(inked).locator('.caption').count()) === 1, 'a picture with a drawing keeps it under, so the drawing stays clear');
+const cut = await page.locator('.img-title .caption').evaluateAll((els) => els.filter((e) => e.scrollHeight > e.clientHeight + 1).map((e) => e.textContent));
+check(cut.length === 0, 'no title is cut off', cut.join(' | '));
+const [chipsBox, picBox] = [await card(inCol).locator('.card-labels').boundingBox(), await card(inCol).locator('.img-wrap').boundingBox()];
+check(chipsBox.height < 52 && chipsBox.y >= picBox.y && (await card(inCol).locator('.label-more').count()) === 1, 'many labels in a column: two rows above the title, then +N');
 await shot(page, 'desktop');
 
 // Typed in place.
@@ -73,6 +80,19 @@ await page.keyboard.press('Enter');
 await sleep(500);
 check((await over(bare)) === 1 && (await card(bare).locator('.caption').textContent()) === 'Moss', 'and stays there');
 check((await api('GET', `/api/boards/${boardId}`)).cards.find((c) => c.id === bare.id).data.caption === 'Moss', 'saved as the caption');
+
+// Typing while the caption becomes a long one on another device: the field stays, with what was typed.
+await card(bare).locator('.img-wrap').click({ position: { x: 100, y: 40 } });
+await page.click('.item-actions [aria-label="Caption"]');
+await page.keyboard.type('Typed here');
+await api('PATCH', '/api/cards', { cards: [{ id: bare.id, data: { caption: LONG } }] });
+await sleep(600);
+check((await card(bare).locator('.caption-input').inputValue()).includes('Typed here'), 'what is typed stays when the caption changes on another device');
+await page.keyboard.press('Control+A');
+await page.keyboard.type('Moss');
+await page.keyboard.press('Enter');
+await sleep(500);
+check((await over(bare)) === 1 && (await card(bare).locator('.caption').textContent()) === 'Moss', 'and is saved');
 
 // A double click on the title opens the picture, like one on the picture.
 await page.keyboard.press('Escape');

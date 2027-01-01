@@ -263,10 +263,17 @@ function ImageBody({ card, editing, selected, inColumn, colW, file, actions, low
       {site}
     </a>
   );
-  const chips = <LabelChips labels={d.labels} fit={labelFit} />;
   const caption = <Caption card={card} editing={editing} selected={selected} inColumn={inColumn} actions={actions} />;
   // A title lies over the bottom of the picture, with the labels and the site it came from above it.
-  const over = (editing || d.caption) && titleOver(card, cardWidth(card, inColumn, colW), file);
+  // Where it is typed is settled when typing starts: if the caption changes on another device meanwhile, the
+  // field must not move, or what was typed in it would be gone.
+  const cardW = cardWidth(card, inColumn, colW);
+  const typedOver = useRef(null);
+  if (!editing) typedOver.current = null;
+  else typedOver.current ??= titleOver(card, cardW, file);
+  const over = editing ? typedOver.current : !!d.caption && titleOver(card, cardW, file);
+  // In a column there is no limit on the rows of labels, but above a title there is.
+  const chips = <LabelChips labels={d.labels} fit={over ? fitLabels(d.labels, cardW, cardW, LABEL_PAD, 2) : labelFit} />;
   return (
     <>
       <div className="img-wrap" style={{ aspectRatio: ratio, backgroundColor: !file?.alpha && file?.color ? file.color : undefined }}>

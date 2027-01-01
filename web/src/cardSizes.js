@@ -1,4 +1,5 @@
 // How big a card is, and what stands in for it, before it is drawn (cardIndex.js, and Board.jsx `waiting`).
+import { textWidth } from './measure.js';
 import { youtubeId } from './util.js';
 
 // Card colour: the old named pastels ('yellow', …) are classes; a picked colour is a hex value.
@@ -8,19 +9,36 @@ export const isHex = (c) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c);
 export const isCutout = (card, file) => card.type === 'image' && file?.alpha === 1;
 
 // How tall a picture is next to its width, turned and cropped as its card shows it. 0: not known yet.
-const shapeOf = (d, file) => (file?.width && file?.height ? (d?.rotate % 180 ? file.width / file.height : file.height / file.width) * (d?.crop ? d.crop.h / d.crop.w : 1) : 0);
+export const shapeOf = (d, file) => (file?.width && file?.height ? (d?.rotate % 180 ? file.width / file.height : file.height / file.width) * (d?.crop ? d.crop.h / d.crop.w : 1) : 0);
 
 // Does a picture's caption lie over the bottom of it, as a title (styles.css, .img-title)? One of up to two lines
-// does. A longer text, one on a low picture and one on a cut-out stay under the picture, where nothing is cut off
-// or covered. Worked out from the text, not measured, so land.js gets the same answer as the card itself.
+// does. A longer text stays under the picture, where nothing is cut off, and so does one on a low picture, on a
+// cut-out and on a picture with a drawing, which the title would cover. land.js asks this too.
 const TITLE_ROOM = 140; // least height of a picture with a title: two lines, the site, and two rows of labels
-const WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\uff00-\uff60]|\p{Extended_Pictographic}/u;
-const charWidth = (ch) => (WIDE.test(ch) ? 17 : /\p{Lu}/u.test(ch) ? 11 : /\p{M}/u.test(ch) ? 0 : 8.3); // 16px semibold, on the wide side
+// A line can break after spaces and between Chinese, Japanese or Korean characters.
+const PIECES = /[\u2e80-\u9fff\uf900-\ufaff\uff00-\uff60]|[^\s\u2e80-\u9fff\uf900-\ufaff\uff00-\uff60]+|\s+/g;
+function titleLines(text, room) {
+  let lines = 0;
+  for (const part of text.split('\n')) {
+    let x = 0;
+    lines++;
+    for (const piece of part.match(PIECES) || []) {
+      const w = textWidth(piece, 16);
+      if (x && x + w > room && piece.trim()) {
+        lines++;
+        x = 0;
+      }
+      x += w;
+      for (; x > room && piece.trim(); x -= room) lines++; // a word wider than the line
+    }
+    if (lines > 2) break;
+  }
+  return lines;
+}
 export function titleOver(card, w, file) {
-  if (card.type !== 'image' || isCutout(card, file) || w * shapeOf(card.data, file) < TITLE_ROOM) return false;
-  const room = (w - 26) * 0.9; // a line is seldom full: the next word goes on a new one
-  const lines = String(card.data.caption || '').split('\n').map((t) => Math.ceil([...t].reduce((sum, ch) => sum + charWidth(ch), 0) / room) || 1);
-  return lines.reduce((a, b) => a + b) <= 2;
+  const d = card.data;
+  if (card.type !== 'image' || isCutout(card, file) || d.ink?.strokes?.length || w * shapeOf(d, file) < TITLE_ROOM) return false;
+  return titleLines(d.caption || '', w - 28) <= 2; // 24 px of padding, the card's border, and 2 to spare
 }
 
 // How tall a card is that isn't drawn: a guess from what is in it (cardIndex.js). Better too tall than too short.
