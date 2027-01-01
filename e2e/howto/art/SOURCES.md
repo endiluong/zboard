@@ -1,14 +1,13 @@
 # Where these pictures come from
 
-All are from The Metropolitan Museum of Art's Open Access collection, public domain (CC0): free for any use, also
-commercial, without asking or naming the source. Cropped, made smaller, two with a
-little more contrast.
+All are from [Unsplash](https://unsplash.com/license): free to use, also commercially, without asking or naming the source.
+Cropped, made smaller, two a little brighter. They are the photos of the Studying board on ZBoard Multi's home page.
 
-| File | What it is | Page |
+| File | What it is | Photo |
 | --- | --- | --- |
-| `main.jpg` | Field and Tournament Armor of Johann Wilhelm, about 1565 | https://www.metmuseum.org/art/collection/search/23207 |
-| `side.jpg` | Close-Helmet, about 1515 and later | https://www.metmuseum.org/art/collection/search/26432 |
-| `wide.jpg` | Helmet and Shield in the Classical Style, about 1760–70 | https://www.metmuseum.org/art/collection/search/35870 |
-| `detail.jpg` | Armor Garniture of George Clifford, 1586 | https://www.metmuseum.org/art/collection/search/851637 |
+| `main.jpg` | Leaf veins | `images.unsplash.com/photo-1587541186087-4d99a25120fe` |
+| `wide.jpg` | A leaf, cut across | `images.unsplash.com/photo-1714846428014-1597ff18619a` |
+| `detail.jpg` | Class notes | `images.unsplash.com/photo-1769794371007-9bf419217727` |
+| `side.jpg` | A desk with books | `images.unsplash.com/photo-1769794371055-54436b54577e` |
 
 To film with other pictures, put them here under the same names, in about the same shapes, and run `record.mjs`.

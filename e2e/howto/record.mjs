@@ -13,7 +13,7 @@ const browser = await launch();
 const art = new URL('./art/', import.meta.url);
 const files = {};
 for (const f of fs.readdirSync(art).filter((n) => n.endsWith('.jpg'))) files[f] = await upload(f, 'image/jpeg', fs.readFileSync(new URL(f, art)));
-files.guide = await upload('NMM guide.pdf', 'application/pdf', await makeGuide(browser, art, 'en'));
+files.guide = await upload('Chapter 4.pdf', 'application/pdf', await makeGuide(browser, art, 'en'));
 
 for (const how of process.env.HOW?.split(',') ?? ['mouse', 'touch']) {
   const folder = path.join(out, how);

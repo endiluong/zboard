@@ -67,7 +67,7 @@ export async function stage(app, { how, out }) {
     act: (english) => page.locator('.item-actions .tool').filter({ hasText: app.tr(english) }).first(),
     row: (english) => page.locator('.action-pop .pop-row, .ctx-menu [role=menuitem]').filter({ hasText: app.tr(english) }).first(),
     // A new board for each film, shown from (x, y).
-    async board(cards, { x = touch ? 14 : 90, y = 30, zoom = 1, arrows = [], title = s.say('Hiệp sĩ bạc', 'Silver knight'), whole, large, before } = {}) {
+    async board(cards, { x = touch ? 14 : 90, y = 30, zoom = 1, arrows = [], title = s.say('Sinh học: lá cây', 'Biology: leaves'), whole, large, before } = {}) {
       const [w, h, c] = shape[large ? 'large' : whole ? 'whole' : 'board'];
       clip = c;
       await page.setViewportSize({ width: w, height: h });
@@ -232,6 +232,6 @@ async function develop(dir, out, name, { size, small, light }) {
   const run = (...args) => promisify(execFile)('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args]);
   const film = ['-f', 'concat', '-safe', '0', '-i', path.join(dir, 'list.txt')];
   await run(...film, '-vf', `fps=60,scale=${size.join(':')}:flags=lanczos,format=yuv420p`, '-c:v', 'libx264', '-preset', 'slow', '-crf', '20', '-tune', 'animation', '-movflags', '+faststart', '-an', path.join(out, `${name}.mp4`));
-  await run(...film, '-vf', `fps=${light ? 20 : 30},mpdecimate=hi=200:lo=100:frac=0.002,scale=${small}:-2:flags=lanczos`, '-fps_mode', 'vfr', '-c:v', 'libwebp_anim', '-quality', light ? '50' : '72', '-compression_level', '6', '-loop', '0', path.join(out, `${name}.webp`));
+  await run(...film, '-vf', `fps=${light ? 20 : 30},mpdecimate=hi=200:lo=100:frac=0.002,scale=${small}:-2:flags=lanczos`, '-fps_mode', 'vfr', '-c:v', 'libwebp_anim', '-quality', light ? '42' : '72', '-compression_level', '6', '-loop', '0', path.join(out, `${name}.webp`));
   await run('-i', path.join(dir, '0000.png'), '-vf', `scale=${small}:-2:flags=lanczos`, '-c:v', 'libwebp', '-quality', '82', '-compression_level', '6', path.join(out, `${name}.still.webp`));
 }

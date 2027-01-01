@@ -1,4 +1,4 @@
-// What each film shows. s: stage.mjs. The boards are about painting a model; everything on them is made up.
+// What each film shows. s: stage.mjs. The boards are about revising biology, like the first one on ZBoard Multi's home page; everything on them is made up.
 import fs from 'node:fs';
 import { wait } from './stage.mjs';
 
@@ -31,20 +31,20 @@ export const SCENES = {
     await s.film('add', async () => {
       if (s.touch) await s.press(tool, { rest: 500 });
       else await s.drag(tool, { x: 480, y: 170 }, { ms: 900 });
-      await s.type(s.say('Ánh sáng từ bên trái', 'Light comes from the left'));
+      await s.type(s.say('Gân lá dẫn nước đi khắp lá', 'Veins carry water to the whole leaf'));
       await wait(450);
       await away(s);
     });
   },
   async move(s) {
-    await s.board([picture('main', 'main', 0, 0, s.pick(300, 180)), note('n', s.pick(400, 90), s.pick(310, 262), s.pick(230, 146), s.say('Cạnh kiếm: trắng tinh', 'Sword edge: pure white'), 'yellow')]);
+    await s.board([picture('main', 'main', 0, 0, s.pick(300, 180)), note('n', s.pick(400, 90), s.pick(310, 262), s.pick(230, 146), s.say('Gân chính dày nhất', 'The main vein is thickest'), 'yellow')]);
     await s.film('move', async () => {
       const from = await s.point(s.card('n'), 0.5, 0.5);
       await s.drag(from, { x: from.x + s.pick(-40, 104), y: from.y - s.pick(240, 180) }, { hold: 650, ms: 1100 });
     });
   },
   async resize(s) {
-    await s.board([picture('wide', 'wide', 0, 0, s.pick(230, 150)), note('n', s.pick(450, 10), s.pick(20, 262), 180, s.say('Xem kỹ mặt giáp', 'Look at the armour'), 'blue')]);
+    await s.board([picture('wide', 'wide', 0, 0, s.pick(230, 150)), note('n', s.pick(450, 10), s.pick(20, 262), 180, s.say('Xem kỹ bó mạch', 'Look at the vein'), 'blue')]);
     await s.film('resize', async () => {
       await s.press(s.card('wide'));
       const p = await s.point(s.page.locator('[data-handle="resize"]').first());
@@ -53,7 +53,7 @@ export const SCENES = {
     });
   },
   async arrow(s) {
-    await s.board([note('n', 0, s.pick(20, 6), s.pick(220, 180), s.say('Thép: xanh lạnh', 'Steel: cold blue'), 'yellow'), picture('main', 'main', s.pick(370, 120), s.pick(70, 110), s.pick(260, 180))]);
+    await s.board([note('n', 0, s.pick(20, 6), s.pick(220, 180), s.say('Gân lá dẫn nước', 'Veins carry water'), 'yellow'), picture('main', 'main', s.pick(370, 120), s.pick(70, 110), s.pick(260, 180))]);
     await s.film('arrow', async () => {
       await s.press(s.card('n'));
       if (s.touch) {
@@ -69,9 +69,8 @@ export const SCENES = {
     const w = 210;
     const grid = [['main', 'wide', 'detail'], ['side', 'detail', 'main'], ['wide', 'main', 'side']];
     const cards = grid.flatMap((row, i) => row.map((name, j) => picture(`${i}${j}`, name, j * 250 + (i % 2) * 30, i * 300, w)));
-    cards.push(note('a', -240, 40, 190, s.say('Bảng màu thép', 'Steel palette'), 'blue'), note('b', 790, 60, 190, s.say('Thử ánh sáng khác', 'Try another light'), 'yellow'), note('c', -240, 420, 190, s.say('Mua sơn trắng', 'Buy white paint'), 'pink'), note('d', 800, 520, 190, s.say('Chụp ảnh sau khi xong', 'Photo when done'), 'green'));
-    await s.board(cards, { y: 20 });
-    await s.film('around', async () => {
+    cards.push(note('a', -240, 40, 190, s.say('Chương 4: lá cây', 'Chapter 4: leaves'), 'blue'), note('b', 790, 60, 190, s.say('Hỏi cô câu 12', 'Ask about no. 12'), 'yellow'), note('c', -240, 420, 190, s.say('Vẽ lại lát cắt', 'Redraw the section'), 'pink'), note('d', 800, 520, 190, s.say('Đã ôn xong phần này', 'This part is done'), 'green'));
+    const look = async () => {
       if (s.touch) {
         await s.drag({ x: 330, y: 330 }, { x: 80, y: 190 }, { ms: 750, bow: 0, rest: 600 });
         await s.pinch({ x: 180, y: 250 }, 330, 110, 1000);
@@ -85,7 +84,12 @@ export const SCENES = {
       await wheel(0, 330, 26);
       await wheel(0, -330, 26);
       await s.page.keyboard.up('Control');
-    }, { light: true });
+    };
+    // Once without the camera: then the browser has every size of the pictures, and none is blank on the way.
+    await s.board(cards, { y: 20 });
+    await look();
+    await s.board(cards, { y: 20 });
+    await s.film('around', look, { light: true });
   },
   async arrange(s) {
     const w = s.pick(150, 104);
@@ -119,13 +123,14 @@ export const SCENES = {
     });
   },
   async picture(s) {
-    await s.board([picture('main', 'main', s.pick(210, 60), 0, s.pick(300, 220))], { whole: !s.touch });
+    await s.board([picture('wide', 'wide', s.pick(190, 45), 0, s.pick(350, 250))], { whole: !s.touch }); // red shows well on it
     await s.page.evaluate(() => localStorage.setItem('zb:ink', JSON.stringify({ c: '#ef4444', s: 7 })));
     await s.film('picture', async () => {
-      await s.twice(s.card('main'));
+      await s.twice(s.card('wide'));
       await wait(900);
       await s.press(s.button('Draw on image', s.page.locator('.iv-bar')), { rest: 600 });
-      await s.stroke(ring(s.pick({ x: 420, y: 270 }, { x: 180, y: 215 }), s.pick(70, 48), s.pick(60, 42)), 1200);
+      const b = await s.page.locator('.iv-pic').last().boundingBox();
+      await s.stroke(ring({ x: b.x + b.width * 0.25, y: b.y + b.height * 0.5 }, b.width * 0.18, b.height * 0.24), 1200);
       await s.press(s.button('Save'), { rest: 700 });
       await s.press(s.button('Close', s.page.locator('.iv-bar')), { rest: 700 });
     });
@@ -141,7 +146,7 @@ export const SCENES = {
       await s.press(s.button('Draw on the pages'), { rest: 600 });
       const title = await s.page.locator('.pdf-reader .react-pdf__Page').first().boundingBox();
       await s.stroke(wave(title.x + title.width * 0.09, title.y + title.width * 0.185, title.width * 0.5, 3), 700);
-      await s.stroke(ring({ x: title.x + title.width * 0.5, y: title.y + title.width * 0.5 }, title.width * 0.16, title.width * 0.13), 1100);
+      await s.stroke(ring({ x: title.x + title.width * 0.29, y: title.y + title.width * 0.5 }, title.width * 0.16, title.width * 0.14), 1100);
       await s.press(s.button('Save'), { rest: 900 });
     });
   },
@@ -158,7 +163,7 @@ export const SCENES = {
     });
   },
   async files(s) {
-    await s.board([note('n', s.pick(20, 10), 0, s.pick(230, 200), s.say('Ảnh mẫu để tô theo', 'References to paint from'), 'yellow')]);
+    await s.board([note('n', s.pick(20, 10), 0, s.pick(230, 200), s.say('Hình cho bài lá cây', 'Pictures for the leaf lesson'), 'yellow')]);
     if (s.touch) {
       await s.film('files', async () => {
         const [chooser] = await Promise.all([s.page.waitForEvent('filechooser'), s.press(s.button('Image'))]);
@@ -194,8 +199,8 @@ export const SCENES = {
   async saved(s) {
     await s.board([picture('main', 'main', 0, 0, s.pick(150, 170))], {
       before: async () => {
-        await s.app.save(s.boardId, { kind: 'text', text: s.say('Đánh bóng ngược chiều ánh sáng', 'Highlight against the light'), page_url: 'https://paint.example/tips' });
-        for (const f of ['side.jpg', 'detail.jpg', 'wide.jpg']) await s.app.save(s.boardId, { kind: 'image', picture: f, page_url: 'https://gallery.example/knight' });
+        await s.app.save(s.boardId, { kind: 'text', text: s.say('Mạch rây đưa đường đi nuôi cây', 'Phloem carries sugar to the plant'), page_url: 'https://biology.example/phloem' });
+        for (const f of ['side.jpg', 'detail.jpg', 'wide.jpg']) await s.app.save(s.boardId, { kind: 'image', picture: f, page_url: 'https://biology.example/leaves' });
       },
       whole: true, y: s.pick(60, 20),
     });
@@ -222,10 +227,10 @@ export const SCENES = {
     });
   },
   async search(s) {
-    await s.board([picture('main', 'main', 0, 0, s.pick(200, 150)), note('a', s.pick(240, 170), 0, s.pick(200, 160), s.say('Vàng: nâu đậm trước', 'Gold: dark brown first'), 'yellow'), note('b', s.pick(480, 10), s.pick(60, 260), 200, s.say('Bạc: xám xanh, rồi trắng', 'Silver: blue grey, then white'), 'blue')], { whole: true, y: 20 });
+    await s.board([picture('main', 'main', 0, 0, s.pick(200, 150)), note('a', s.pick(240, 170), 0, s.pick(200, 160), s.say('Quang hợp cần ánh sáng', 'Photosynthesis needs light'), 'yellow'), note('b', s.pick(480, 10), s.pick(60, 260), 200, s.say('Mạch gỗ dẫn nước lên', 'Xylem brings water up'), 'blue')], { whole: true, y: 20 });
     await s.film('search', async () => {
       await s.press(s.button('Search'), { rest: 500 });
-      await s.type(s.say('Vàng', 'gold'), 130);
+      await s.type(s.say('quang', 'photo'), 130);
       await s.page.locator('.search-results li').first().waitFor();
       await wait(700);
       await s.press(s.page.locator('.search-results li').first(), { rest: 1100 });
@@ -239,10 +244,10 @@ export const SCENES = {
     });
   },
   async history(s) {
-    await s.board([picture('main', 'main', 0, 0, s.pick(250, 180)), note('n', s.pick(300, 10), s.pick(10, 196), 200, s.say('Lớp 1: xám', 'Layer 1: grey'), 'yellow')], { whole: true, y: 60 });
+    await s.board([picture('main', 'main', 0, 0, s.pick(250, 180)), note('n', s.pick(300, 10), s.pick(10, 196), 200, s.say('Mạch gỗ: nước', 'Xylem: water'), 'yellow')], { whole: true, y: 60 });
     await s.twice(s.card('n'));
     await s.page.keyboard.press('Control+a');
-    await s.type(s.say('Lớp 1: xám xanh', 'Layer 1: blue grey'), 5);
+    await s.type(s.say('Mạch gỗ: nước và muối', 'Xylem: water, salts'), 5);
     await s.page.keyboard.press('Escape');
     await wait(900);
     await s.film('history', async () => {
@@ -255,7 +260,7 @@ export const SCENES = {
     });
   },
   async colour(s) {
-    await s.board([picture('main', 'main', 0, 0, s.pick(270, 170)), note('n', s.pick(330, 10), s.pick(40, 246), s.pick(250, 200), s.say('Bóng đổ: nâu đỏ sẫm', 'Shadows: dark red brown'))]);
+    await s.board([picture('main', 'main', 0, 0, s.pick(270, 170)), note('n', s.pick(330, 10), s.pick(40, 246), s.pick(250, 200), s.say('Học thuộc phần này', 'Learn this by heart'))]);
     await s.film('colour', async () => {
       await s.press(s.card('n'));
       await s.press(s.button('Colour'));
@@ -265,8 +270,8 @@ export const SCENES = {
     });
   },
   async label(s) {
-    const text = s.say('Kim loại', 'Metal');
-    await s.board([picture('main', 'main', 0, 0, s.pick(270, 200)), note('n', s.pick(340, 10), s.pick(40, 285), 200, s.say('Thử trên mẫu nhỏ trước', 'Try it on a small one first'), 'blue')]);
+    const text = s.say('Lá cây', 'Leaves');
+    await s.board([picture('main', 'wide', 0, 0, s.pick(290, 200)), note('n', s.pick(340, 10), s.pick(40, 285), 200, s.say('Có trong đề năm ngoái', 'It was in last year’s exam'), 'blue')]);
     await s.film('label', async () => {
       await s.press(s.card('main'));
       await s.press(s.button('Labels'));
@@ -279,7 +284,7 @@ export const SCENES = {
     });
   },
   async text(s) {
-    await s.board([picture('main', 'main', 0, 0, s.pick(270, 150)), note('n', s.pick(330, 10), s.pick(60, 220), s.pick(280, 220), `<div>${s.say('Kiếm bạc', 'Silver sword')}</div><div>${s.say('Sáng nhất ở mũi kiếm', 'Brightest at the tip')}</div>`, 'yellow')]);
+    await s.board([picture('main', 'main', 0, 0, s.pick(270, 150)), note('n', s.pick(330, 10), s.pick(60, 220), s.pick(280, 220), `<div>${s.say('Quang hợp', 'Photosynthesis')}</div><div>${s.say('Nước + CO₂ thành đường', 'Water + CO₂ make sugar')}</div>`, 'yellow')]);
     await s.film('text', async () => {
       await s.twice(s.card('n'));
       await wait(600);
@@ -294,23 +299,23 @@ export const SCENES = {
     });
   },
   async todo(s) {
-    const items = [s.say('Lắp ráp', 'Build it'), s.say('Sơn lót', 'Prime it'), s.say('Lớp nền', 'Base coat')].map((text, i) => ({ id: `i${i}`, text, done: false }));
-    await s.board([picture('main', 'main', 0, 0, s.pick(270, 110)), { type: 'todo', id: 't', x: s.pick(330, 20), y: s.pick(10, 145), w: s.pick(260, 230), data: { title: s.say('Các bước', 'Steps'), items } }], { y: s.pick(30, 14) });
+    const items = [s.say('Đọc chương 4', 'Read chapter 4'), s.say('Vẽ lại lát cắt', 'Redraw the section'), s.say('Học từ mới', 'Learn the new words')].map((text, i) => ({ id: `i${i}`, text, done: false }));
+    await s.board([picture('main', 'detail', 0, 0, s.pick(270, 170)), { type: 'todo', id: 't', x: s.pick(330, 20), y: s.pick(10, 145), w: s.pick(260, 230), data: { title: s.say('Trước ngày thi', 'Before the exam'), items } }], { y: s.pick(30, 14) });
     await s.film('todo', async () => {
       const boxes = s.card('t').locator('input[type=checkbox]');
       await s.press(boxes.nth(0), { rest: 350 });
       await s.press(boxes.nth(1), { rest: 350 });
       await s.press(s.card('t').getByText(s.tr('Add item')), { rest: 400 });
-      await s.type(s.say('Tô kim loại', 'Paint the metal'), 60);
+      await s.type(s.say('Làm đề năm ngoái', 'Try an old test'), 60);
       await wait(400);
       await away(s);
     });
   },
   async column(s) {
     await s.board([
-      { type: 'column', id: 'c', x: s.pick(400, 175), y: 0, w: s.pick(220, 165), data: { title: s.say('Cần mua', 'To buy') } },
-      note('in', 0, 0, 200, s.say('Cọ số 0', 'Brush, size 0'), 'yellow', { column_id: 'c', sort: 1 }),
-      note('a', s.pick(40, 0), s.pick(10, 20), s.pick(210, 145), s.say('Sơn trắng', 'White paint'), 'blue'), picture('p', 'detail', s.pick(40, 0), s.pick(120, 130), s.pick(210, 145)),
+      { type: 'column', id: 'c', x: s.pick(400, 175), y: 0, w: s.pick(220, 165), data: { title: s.say('Cần ôn', 'To revise') } },
+      note('in', 0, 0, 200, s.say('Quang hợp', 'Photosynthesis'), 'yellow', { column_id: 'c', sort: 1 }),
+      note('a', s.pick(40, 0), s.pick(10, 20), s.pick(210, 145), s.say('Mạch gỗ', 'Xylem'), 'blue'), picture('p', 'detail', s.pick(40, 0), s.pick(120, 130), s.pick(210, 145)),
     ]);
     await s.film('column', async () => {
       const into = async () => { const b = await s.card('c').boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height - 12 }; };
@@ -319,8 +324,8 @@ export const SCENES = {
     });
   },
   async board(s) {
-    await s.board([{ type: 'board', id: 'b', x: s.pick(440, 210), y: s.pick(60, 30), title: s.say('Ý tưởng giáp', 'Armour ideas') }, picture('p', 'main', 0, 10, s.pick(230, 170)), note('n', s.pick(0, 0), s.pick(330, 262), s.pick(230, 170), s.say('Phản chiếu bầu trời', 'Reflect the sky'), 'blue')], { before: async () => {
-      await s.app.addCards(s.app.inside(s.made.b), [picture('x', 'side', s.pick(300, 185), 0, s.pick(220, 150)), note('y', s.pick(560, 0), 0, 180, s.say('Giáp vai trước', 'Shoulders first'), 'yellow')].map(({ id, picture: name, ...c }) => (name ? { ...c, data: { fileId: s.files[name].id } } : { ...c, y: s.pick(0, 250) })));
+    await s.board([{ type: 'board', id: 'b', x: s.pick(440, 210), y: s.pick(60, 30), title: s.say('Chương 4', 'Chapter 4') }, picture('p', 'main', 0, 10, s.pick(230, 170)), note('n', s.pick(0, 0), s.pick(330, 262), s.pick(230, 170), s.say('Lá thở qua khí khổng', 'Leaves breathe here'), 'blue')], { before: async () => {
+      await s.app.addCards(s.app.inside(s.made.b), [picture('x', 'side', s.pick(300, 185), 0, s.pick(220, 150)), note('y', s.pick(560, 0), 0, 180, s.say('Ôn phần này trước', 'Revise this first'), 'yellow')].map(({ id, picture: name, ...c }) => (name ? { ...c, data: { fileId: s.files[name].id } } : { ...c, y: s.pick(0, 250) })));
       await s.page.evaluate(([k, v]) => localStorage.setItem(k, JSON.stringify(v)), [s.app.viewKey(s.app.inside(s.made.b)), { x: s.pick(26, 14), y: 30, s: 1 }]);
     } });
     await s.film('board', async () => {
@@ -330,7 +335,7 @@ export const SCENES = {
     });
   },
   async cover(s) {
-    await s.board([{ type: 'board', id: 'b', x: s.pick(80, 10), y: s.pick(40, 10), title: s.say('Hiệp sĩ', 'Knight') }, picture('p', 'main', s.pick(420, 150), s.pick(0, 130), s.pick(230, 170))]);
+    await s.board([{ type: 'board', id: 'b', x: s.pick(80, 10), y: s.pick(40, 10), title: s.say('Sinh học', 'Biology') }, picture('p', 'main', s.pick(420, 150), s.pick(0, 130), s.pick(230, 170))]);
     await s.film('cover', async () => {
       await s.press(s.card('b'));
       await s.press(s.act('Cover'), { rest: 600 });
@@ -341,7 +346,7 @@ export const SCENES = {
     });
   },
   async line(s) {
-    await s.board([note('n', 0, s.pick(20, 6), s.pick(220, 180), s.say('Thép: xanh lạnh', 'Steel: cold blue'), 'yellow'), picture('main', 'main', s.pick(370, 140), s.pick(120, 160), s.pick(250, 170))], { arrows: [{ from: 'n', to: 'main' }] });
+    await s.board([note('n', 0, s.pick(20, 6), s.pick(220, 180), s.say('Gân lá dẫn nước', 'Veins carry water'), 'yellow'), picture('main', 'main', s.pick(370, 140), s.pick(120, 160), s.pick(250, 170))], { arrows: [{ from: 'n', to: 'main' }] });
     await s.film('line', async () => {
       const b = await s.page.locator('[data-arrow-id] .arrow-line').first().boundingBox();
       await s.press({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
@@ -369,8 +374,8 @@ export async function makeGuide(browser, art, lang) {
   const img = (name) => `data:image/jpeg;base64,${fs.readFileSync(new URL(name, art)).toString('base64')}`;
   const page = await browser.newPage();
   await page.setContent(`<style>body{margin:0;font:19px/1.55 system-ui;color:#23221f}section{padding:54px;height:1010px;box-sizing:border-box;break-after:page}h1{font-size:44px;margin:0 0 6px}img{width:100%;height:470px;object-fit:cover;border-radius:6px;margin:22px 0}</style>
-    <section><h1>${say('Tô kim loại không ánh kim', 'Painting metal without metal')}</h1><div>${say('Bốn bước cho một thanh kiếm sáng', 'Four steps to a bright sword')}</div><img src="${img('main.jpg')}"><ol><li>${say('Lớp nền xám xanh', 'Blue grey base coat')}</li><li>${say('Tối dần ở chỗ khuất sáng', 'Darker where no light falls')}</li><li>${say('Sáng dần về phía mũi', 'Lighter towards the tip')}</li><li>${say('Chấm trắng tinh ở cạnh', 'Pure white on the edge')}</li></ol></section>
-    <section><h1>${say('Ánh sáng ở đâu?', 'Where is the light?')}</h1><img src="${img('wide.jpg')}"></section>`);
+    <section><h1>${say('Chương 4: Lá cây', 'Chapter 4: Leaves')}</h1><div>${say('Bốn điều cần nhớ trước ngày thi', 'Four things to know before the exam')}</div><img src="${img('wide.jpg')}"><ol><li>${say('Lá tạo ra đường nhờ ánh sáng', 'A leaf makes sugar with light')}</li><li>${say('Mạch gỗ dẫn nước lên', 'Xylem brings water up')}</li><li>${say('Mạch rây đưa đường đi nuôi cây', 'Phloem carries sugar to the plant')}</li><li>${say('Khí khổng cho khí ra vào', 'Stomata let air in and out')}</li></ol></section>
+    <section><h1>${say('Gân lá', 'The veins of a leaf')}</h1><img src="${img('main.jpg')}"></section>`);
   await page.evaluate(() => Promise.all([...document.images].map((i) => i.decode())));
   const pdf = await page.pdf({ width: '816px', height: '1056px', printBackground: true });
   await page.close();
