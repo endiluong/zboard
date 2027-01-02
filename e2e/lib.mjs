@@ -24,7 +24,7 @@ const channel = process.env.PW_CHANNEL || 'msedge';
 const headless = !process.env.HEADED;
 
 // The windows that show a new browser how things work (web/src/howto.js) stay closed here: they would
-// cover the board. step66 is about them, and starts with none seen: launch({ howto: true }).
+// cover the board. step67 is about them, and starts with none seen: launch({ howto: true }).
 export const noHowTo = (context) => context.addInitScript(() => { try { localStorage.setItem('zb:howto', 'all'); } catch {} });
 
 export async function launch({ howto = false } = {}) {
