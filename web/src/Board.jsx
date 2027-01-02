@@ -421,7 +421,8 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   useEffect(() => {
     const shown = (id, w) => (S.current.cards[id] ? shownWidth(S.current.cards[id], w) : w);
     const onDraw = (ids) => flushSync(() => measure(ids));
-    const stopDrag = (dragDrawing.current = drawDrag(engine, cardNode, { onDraw }));
+    // Not when the drag is over: then `cards` gets its places and they are measured with it.
+    const stopDrag = (dragDrawing.current = drawDrag(engine, cardNode, { onDraw: (ids) => engine.getTransient().drag && worldRef.current && onDraw(ids) }));
     const stopResize = drawResize(engine, { nodeOf: cardNode, shownWidth: shown, onDraw });
     return () => (stopDrag(), stopResize());
   }, [engine, measure]);
