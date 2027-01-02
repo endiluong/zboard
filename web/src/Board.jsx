@@ -357,7 +357,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   }, [toWorld]);
 
   // Card rectangles in world units, measured from offsets (never on pan). Cards culled off
-  // screen keep their last size and follow their card's place; while dragging, only the dragged cards are measured again.
+  // screen keep their last size and follow their card's place; while dragging, only the dragged cards are measured, once per frame.
   const measureFrame = useRef(0);
   const [cardIndex] = useState(createCardIndex);
   const cardNode = (id) => worldRef.current?.querySelector(`[data-card-id="${CSS.escape(id)}"]`);
@@ -1628,7 +1628,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     };
   }, [connecting]);
   const input = useBoardInput(engine, {
-    ...{ S, boardId, cards, sel, selArrow, rects, pointer, space, isMac: IS_MAC, idAt: cardIdAt, canvas: () => canvasRef.current, cardNode },
+    ...{ S, boardId, cards, sel, selArrow, rects, pointer, space, isMac: IS_MAC, idAt: cardIdAt, canvas: () => canvasRef.current, cardNode, measure },
     ...{ setCards, setSel, setSelArrow, setBox, setHint, setDragIds, setTempArrow, setGhost, setEditing, liftCard },
     ...{ load, patchCards, moveCards, createArrow, suckInto, shrinkDragged, stopTyping, openMenu: (...at) => (setConnecting(null), showMenu(...at)) },
     raise: (z) => (zHigh.current = Math.max(zHigh.current, z)), // new cards go above what was dragged
@@ -1835,6 +1835,9 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     const ends = arrowEnds.split(',').filter((id) => cards[id]);
     return [...new Set([...nearNow, ...ends, ...always])].map((id) => cards[id]).sort(bornOrder); // as topCards
   }, [topCards, nearNow, arrowEnds, sel, editing, dragIds, clipCard, clipColumn]);
+  // During a drag `cards` still has the dragged cards where they were picked up. A render can put one back there, or
+  // in a new element (out of a column).
+  useLayoutEffect(() => input.drawDrag(), [shown]); // eslint-disable-line react-hooks/exhaustive-deps
   // A plain box in its colour for each card that waits its turn, so a fast pan never shows an empty board.
   const waiting = useMemo(() => {
     if (nearNow === near) return null;
