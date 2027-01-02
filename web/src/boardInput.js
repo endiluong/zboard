@@ -67,11 +67,11 @@ export function useBoardInput(engine, app) {
   useEffect(() => {
     const now = () => latest.current;
     let shown = engine.getState();
-    let drag = null; // { ids, start, old, over, done }: the cards as picked up, for drawing and for putting back
+    let drag = null; // { ids, start, old, by, over, done }: the cards as picked up, for drawing and for putting back, and how far they are
 
     const pickUp = (dragging) => {
       const { S } = now();
-      drag = { ids: [...dragging.keys()], start: new Map(), old: new Map(), over: null, done: false };
+      drag = { ids: [...dragging.keys()], start: new Map(), old: new Map(), by: null, over: null, done: false };
       const lifted = {};
       for (const [id, { x, y, w, z, parent }] of dragging) {
         const c = S.current.cards[id];
@@ -117,11 +117,7 @@ export function useBoardInput(engine, app) {
       const { ids, start, old } = drag;
       if (moved) {
         const { dx, dy } = moved;
-        a.setCards((p) => {
-          const n = { ...p };
-          for (const id of ids) if (n[id] && start.has(id)) n[id] = { ...n[id], x: Math.round(start.get(id).x + dx), y: Math.round(start.get(id).y + dy) };
-          return n;
-        });
+        drag.by = moved;
         const target = engine.getState().dropTarget;
         const over = target?.kind === 'board' ? target.data.el : null;
         if (over === drag.over) return;
@@ -166,6 +162,11 @@ export function useBoardInput(engine, app) {
         const has = (p) => cards[p.id]; // deleted by another device meanwhile
         const back = commit.before.filter(has).map(cardPatch);
         const target = commit.dropTarget;
+        if (target) {
+          // Until it has its place in there, a card stays where it was let go.
+          const { dx, dy } = drag.by;
+          a.setCards((p) => ({ ...p, ...Object.fromEntries([...start].filter(([id]) => p[id]).map(([id, { x, y }]) => [id, { ...p[id], x: Math.round(x + dx), y: Math.round(y + dy) }])) }));
+        }
         if (target?.kind === 'board') {
           a.suckInto({ ids: drag.ids }, target.data.el);
           a.moveCards(back.map((p) => ({ board_id: a.boardId, ...p })), target.id, start);

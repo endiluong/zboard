@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { bornOrder, boundsOf, createBoard, edgePoint, intersects, packTight, stackOrder } from 'zboard-core';
-import { boxIn, drawResize } from 'zboard-core-dom';
+import { boxIn, drawDrag, drawResize } from 'zboard-core-dom';
 import { BoardProvider, Canvas, FIRST_SIZE, Host, Slot, useBoard, useBoardEvent } from 'zboard-core-react';
 import { api, openEvents, save, uploadFile, uploadFiles, uploadLimit } from './api.js';
 import { PIECE, cancelUpload, getJobs, onFinished, repickUpload, resumeUploads, retryUpload, startUpload, subscribe } from './uploads.js';
@@ -357,7 +358,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
   }, [toWorld]);
 
   // Card rectangles in world units, measured from offsets (never on pan). Cards culled off
-  // screen keep their last size and follow their card's place; while dragging, only the dragged cards are measured again.
+  // screen keep their last size and follow their card's place; while dragging, only the dragged cards are measured, once per frame.
   const measureFrame = useRef(0);
   const [cardIndex] = useState(createCardIndex);
   const cardNode = (id) => worldRef.current?.querySelector(`[data-card-id="${CSS.escape(id)}"]`);
@@ -367,11 +368,18 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     if (!world) return;
     let m = rects.current; // copied at the first change: it holds every card of the board
     const els = only ? [...only].map((x) => (typeof x === 'string' ? cardNode(x) : x)).filter((el) => el?.isConnected) : world.querySelectorAll('[data-card-id]');
+    // A card being dragged is drawn beside its place: `cards` gets the new one on the drop.
+    const { drag } = engine.getTransient();
+    const dragged = new Set(drag?.ids);
     const change = () => (m === rects.current ? (m = new Map(m)) : m);
     for (const el of els) {
       const id = el.dataset.cardId;
       const old = m.get(id);
       const box = boxIn(world, el);
+      if (dragged.has(id)) {
+        box.x = Math.round(box.x + drag.dx);
+        box.y = Math.round(box.y + drag.dy);
+      }
       cardIndex.measured(id);
       if (old && old.x === box.x && old.y === box.y && old.w === box.w && old.h === box.h) continue;
       change().set(id, box);
@@ -407,11 +415,16 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     },
     [measure]
   );
-  // While a handle is pulled its card's width goes straight into the page, once per frame; `cards` gets it on
-  // release. Measuring moves the frame and the arrows along.
+  // While cards are dragged or a handle is pulled, the engine moves them on the page, once per frame; `cards` gets it
+  // on release. Measuring moves the frame and the arrows along, rendered at once or they come one frame late.
+  const dragDrawing = useRef(null);
   useEffect(() => {
     const shown = (id, w) => (S.current.cards[id] ? shownWidth(S.current.cards[id], w) : w);
-    return drawResize(engine, { nodeOf: cardNode, shownWidth: shown, onDraw: measure });
+    const onDraw = (ids) => flushSync(() => measure(ids));
+    // Not when the drag is over: then `cards` gets its places and they are measured with it.
+    const stopDrag = (dragDrawing.current = drawDrag(engine, cardNode, { onDraw: (drawn) => engine.getTransient().drag && worldRef.current && onDraw(drawn.keys()) }));
+    const stopResize = drawResize(engine, { nodeOf: cardNode, shownWidth: shown, onDraw });
+    return () => (stopDrag(), stopResize());
   }, [engine, measure]);
   // The engine gets every change to the cards here, and nowhere else: from this tab, the server or another
   // device. Not during a drag: the drop brings them, so the engine keeps the
@@ -1539,7 +1552,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       const ghost = el.cloneNode(true);
       for (const a of ['data-card-id', 'data-drop-board', 'data-lift', 'data-shrink']) ghost.removeAttribute(a);
       ghost.className = el.className.replace(/\b(dragging|selected)\b/g, '') + ' suck-ghost';
-      Object.assign(ghost.style, { left: '0px', top: '0px', width: w + 'px', height: el.offsetHeight + 'px', transform: '', transformOrigin: '0 0', zIndex: '' });
+      Object.assign(ghost.style, { left: '0px', top: '0px', width: w + 'px', height: el.offsetHeight + 'px', transform: '', translate: '', transformOrigin: '0 0', zIndex: '' });
       document.body.appendChild(ghost);
       const anim = ghost.animate(
         [
@@ -1829,12 +1842,19 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     return [...ends].join();
   }, [near, area, arrows, cards, rectsVersion]);
   const shown = useMemo(() => {
-    if (!nearNow) return topCards;
+    // A dragged card is drawn from where it was picked up, also when another device moved it meanwhile.
+    const { dragging } = engine.getState();
+    const pickedUp = (c) => {
+      const from = dragging.get(c.id);
+      return from && (from.x !== c.x || from.y !== c.y) ? { ...c, x: from.x, y: from.y } : c;
+    };
+    if (!nearNow) return dragging.size ? topCards.map(pickedUp) : topCards;
     // Drawn wherever they are. A playing video goes on off screen.
     const always = [...sel, editing, ...dragIds, clipCard, clipColumn].filter((id) => cards[id] && !(cards[id].column_id && cards[cards[id].column_id]));
     const ends = arrowEnds.split(',').filter((id) => cards[id]);
-    return [...new Set([...nearNow, ...ends, ...always])].map((id) => cards[id]).sort(bornOrder); // as topCards
-  }, [topCards, nearNow, arrowEnds, sel, editing, dragIds, clipCard, clipColumn]);
+    return [...new Set([...nearNow, ...ends, ...always])].map((id) => pickedUp(cards[id])).sort(bornOrder); // as topCards
+  }, [engine, topCards, nearNow, arrowEnds, sel, editing, dragIds, clipCard, clipColumn]);
+  useLayoutEffect(() => dragDrawing.current?.paint(), [shown]); // a card that came out of a column has a new element
   // A plain box in its colour for each card that waits its turn, so a fast pan never shows an empty board.
   const waiting = useMemo(() => {
     if (nearNow === near) return null;

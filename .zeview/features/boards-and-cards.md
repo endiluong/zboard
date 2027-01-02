@@ -42,6 +42,7 @@ Preconditions: app started with `zv-app.sh`, logged in, `.canvas` visible.
 - which cards a big board draws, the rules alone: `node web/test/culling.mjs`; in the page: `step53-far-out.mjs`
 - same, with `step55-card-types.mjs`: width, colour strip, copied text and double click of every kind of card, and a kind nobody knows
 - same, with `step51-resize.mjs`: the card, its frame and its arrows follow while a handle is held; one save on release, undo, cancel, columns, cards widened by labels
+- same, with `step68-drag.mjs`: dragged cards stay under the pointer and their arrows move in the same frame, through a remote change, a cancel, a quick drop and a column
 - same, with `step46-move-to-board.mjs` (Move to board: window, landing, undo, roles, phone)
 - same, with `step19.mjs` (Back through the board tree)
 - same, with `step35-stacking.mjs` (stacking) and `step28-handles-on-top.mjs` (touch handles)

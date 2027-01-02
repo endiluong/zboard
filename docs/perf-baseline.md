@@ -338,6 +338,20 @@ In a very fast pan many cards are only a plain box until it slows down.
 An earlier version of the change, on 204 cards (180 notes, 24 images) at 2x, two runs each: at most one late frame in every run, before and after; far pan
 js95 8.0 and 8.6 before, 6.1 and 5.5 after.
 
+### A drag that leaves the list of cards alone, headless Chromium
+
+3 Jan 2027, the cloud agents' machine, 10,000 notes and 1,000 images. A drag used to copy and sort the whole list of cards on
+every move; now the engine (`drawDrag` in zboard-core-dom) moves the dragged
+cards on the page, and the list gets them on the drop.
+
+js50 / js95 can't be compared here: the new way does its work in the next animation frame, after they stop counting. So this is
+Chrome's own counter of all main-thread work (CDP `TaskDuration`) over 1.8 s of each drag, per frame. One run each.
+
+| test | before | after |
+| --- | --- | --- |
+| drag 1 | 8.0 ms | 1.7 ms |
+| drag 100 | 12.9 ms | 4.8 ms |
+
 ### Owner's PC
 
 ```
