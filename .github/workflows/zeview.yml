@@ -12,7 +12,7 @@
 #   CLAUDE_CODE_OAUTH_TOKEN  from `claude setup-token` (uses your Claude plan), or ANTHROPIC_API_KEY instead
 #   ZEVIEW_READ_TOKEN        fine-grained token with Contents: read on endiluong/zeview (it is private)
 # Optional repository variable ZEVIEW_REF pins the Zeview version (a tag or commit); default main.
-# The last step needs Zeview 0.1.3 or newer.
+# The clean-review step needs Zeview 0.1.5 or newer.
 name: Zeview review
 
 on:
@@ -44,6 +44,7 @@ jobs:
       contents: write        # push screenshots to the zeview-evidence branch
       pull-requests: write   # write the evidence pack into the PR body
       issues: read           # read issues the PR links
+      statuses: write        # show the result on the PR, also for a run started by hand
     env:
       CI: 'true'
       PR: ${{ github.event.pull_request.number || inputs.pr }}
@@ -123,12 +124,13 @@ jobs:
             });'
 
       # The step above is green whenever the review ran. This one is red unless the PR's latest
-      # commit has a posted review with no criticals.
+      # commit has a posted review with no criticals. It also runs when the review broke off, and posts
+      # the result on the PR as "Zeview review", because a run started by hand doesn't show there.
       - name: Require a clean review
-        if: env.PR_OPEN == 'true'
+        if: ${{ !cancelled() && env.PR_OPEN == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 zeview-plugin/scripts/zeview-gate.py "$PR"
+        run: python3 zeview-plugin/scripts/zeview-gate.py "$PR" --status
 
       - uses: actions/upload-artifact@v4
         if: always() && env.PR_OPEN == 'true'
