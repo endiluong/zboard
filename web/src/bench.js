@@ -410,12 +410,13 @@ async function timedDrag(prep, key, el, ids, x0, y0, rx, ry) {
   const start = ids.map(cardPos);
   const want = start.map((c) => ({ id: c.id, x: Math.round(c.x + DROP / s), y: Math.round(c.y + DROP / s) }));
   Object.assign(prep, { start, el, x0, y0 });
-  const left0 = px(el, 'left');
+  const left = () => px(el, 'left') + px(el, 'translate'); // the engine draws a drag beside the card's place
+  const left0 = left();
   pointer('pointerdown', el, x0, y0);
   const frames = await timed(2500, (p) => {
     const a = p * Math.PI * 2;
     pointer('pointermove', document.body, Math.round(x0 + Math.sin(a) * rx + p * DROP), Math.round(y0 + (1 - Math.cos(a)) * ry + p * DROP));
-    watch(key, Math.abs(px(el, 'left') - left0));
+    watch(key, Math.abs(left() - left0));
   }, () => pointer('pointerup', document.body, x0 + DROP, y0 + DROP));
   await settle(300);
   seen[key + 'Off'] = Math.max(...ids.map(cardPos).map(posOff(want)));

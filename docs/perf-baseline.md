@@ -349,8 +349,8 @@ Chrome's own counter of all main-thread work (CDP `TaskDuration`) over 1.8 s of 
 
 | test | before | after |
 | --- | --- | --- |
-| drag 1 | 8.0 ms | 2.3 ms |
-| drag 100 | 12.9 ms | 4.9 ms |
+| drag 1 | 8.0 ms | 1.7 ms |
+| drag 100 | 12.9 ms | 4.8 ms |
 
 ### Owner's PC
 
