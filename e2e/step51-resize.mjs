@@ -65,6 +65,28 @@ check(near(await arrow(), x1 + 160, 2), 'its arrow starts at the new edge', `${x
 check(patches.length === 0 && (await saved(note)) === 240, 'nothing is saved while the handle is held');
 await shot('resize-held');
 
+// In the same frame, not one later: a resize observer looks after the frame's own callbacks, just before the browser draws.
+await page.evaluate((id) => {
+  const el = document.querySelector(`[data-card-id="${id}"]`);
+  const line = document.querySelector('.arrow-line');
+  const probe = document.body.appendChild(document.createElement('div'));
+  probe.style.cssText = 'position:fixed;width:1px;height:1px;visibility:hidden';
+  const seen = (window.seen = []);
+  new ResizeObserver(() => seen.push([el.offsetWidth, +line.getAttribute('x1') - parseFloat(el.style.left) - el.offsetWidth])).observe(probe);
+  const tick = (i) => {
+    probe.style.width = `${1 + (i % 2)}px`;
+    window.ticking = requestAnimationFrame(() => tick(i + 1));
+  };
+  tick(0);
+}, note.id);
+for (let i = 1; i <= 16; i++) await page.mouse.move(at.x + 160 + i * 10, at.y);
+for (let i = 15; i >= 0; i--) await page.mouse.move(at.x + 160 + i * 10, at.y);
+const seen = await page.evaluate(() => (cancelAnimationFrame(window.ticking), window.seen));
+const moving = seen.filter(([w], i) => i && w !== seen[i - 1][0]);
+const apart = moving.filter(([, gap]) => Math.abs(gap) > 1.5);
+check(moving.length > 10 && !apart.length, 'its edge and the arrow move in the same frame', `${apart.length} of ${moving.length} frames apart`);
+await frames();
+
 // Let go, then undo.
 await page.mouse.up();
 await sleep(500);

@@ -368,7 +368,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
     if (!world) return;
     let m = rects.current; // copied at the first change: it holds every card of the board
     const els = only ? [...only].map((x) => (typeof x === 'string' ? cardNode(x) : x)).filter((el) => el?.isConnected) : world.querySelectorAll('[data-card-id]');
-    // A card being dragged is drawn beside its place: `cards` gets the new one on the drop.
+    // A card being dragged is drawn beside its place, with what is in it: `cards` gets the new one on the drop.
     const { drag } = engine.getTransient();
     const dragged = new Set(drag?.ids);
     const change = () => (m === rects.current ? (m = new Map(m)) : m);
@@ -376,7 +376,7 @@ export default function Board({ boardId, focus, onInfo, savedOpen, onCloseSaved,
       const id = el.dataset.cardId;
       const old = m.get(id);
       const box = boxIn(world, el);
-      if (dragged.has(id)) {
+      if (dragged.has(id) || dragged.has(S.current.cards[id]?.column_id)) {
         box.x = Math.round(box.x + drag.dx);
         box.y = Math.round(box.y + drag.dy);
       }

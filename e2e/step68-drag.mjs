@@ -114,6 +114,49 @@ await page.mouse.up();
 await sleep(500);
 check((await saved(kid)).column_id === col.id && (await card(col).locator(`[data-card-id="${kid.id}"]`).count()) === 1, 'and goes back into the column');
 
+// A column is dragged with a card in it: the arrow to that card follows, and the card keeps its place in the arrow's eyes after.
+await api('POST', '/api/boards/root/arrows', { from_card: b.id, to_card: kid.id });
+await page.reload();
+await card(kid).waitFor();
+await sleep(500);
+const end = () => page.locator('.arrow-line').nth(1).evaluate((el) => [+el.getAttribute('x2'), +el.getAttribute('y2')]);
+const head = card(col).locator('.column-head, .col-head, header').first();
+const grab = (await head.count()) ? await center(head) : await card(col).boundingBox().then((r) => ({ x: r.x + r.width / 2, y: r.y + 14 }));
+const end0 = await end();
+await page.mouse.move(grab.x, grab.y);
+await page.mouse.down();
+for (let i = 1; i <= 6; i++) await page.mouse.move(grab.x - i * 20, grab.y + i * 30);
+await sleep(80);
+const end1 = await end();
+check(Math.abs(end1[1] - end0[1]) > 120, 'the arrow to a card in a dragged column follows', JSON.stringify([end0, end1]));
+await page.mouse.up();
+await sleep(500);
+const end2 = await end();
+check(Math.hypot(end2[0] - end1[0], end2[1] - end1[1]) < 2, 'and is right when the column is let go', JSON.stringify([end1, end2]));
+
+// The board is scrolled and zoomed during a drag: the card stays under the pointer and is dropped there.
+const offset = async () => {
+  const r = await card(a).boundingBox();
+  return [r.x + r.width / 2, r.y + r.height / 2];
+};
+const s0 = await center(card(a));
+await page.mouse.move(s0.x, s0.y);
+await page.mouse.down();
+await page.mouse.move(s0.x + 60, s0.y + 60, { steps: 4 });
+await page.mouse.wheel(0, 200);
+await sleep(200);
+const near = ([x, y]) => Math.abs(x - s0.x - 60) < 3 && Math.abs(y - s0.y - 60) < 3;
+check(near(await offset()), 'a scroll during a drag leaves the card under the pointer', JSON.stringify([await offset(), s0]));
+await page.keyboard.down('Control');
+await page.mouse.wheel(0, 120);
+await page.keyboard.up('Control');
+await sleep(300);
+check(near(await offset()), 'and so does a zoom', JSON.stringify([await offset(), s0]));
+const put = await at(a);
+await page.mouse.up();
+await sleep(500);
+check(near(await offset()) && same(await saved(a), put.x, put.y), 'and it is dropped there', JSON.stringify([await offset(), put]));
+
 check(!errors.length, 'no errors on the page', errors.join(' | '));
 await browser.close();
 done();
