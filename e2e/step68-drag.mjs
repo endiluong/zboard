@@ -20,7 +20,12 @@ await page.reload();
 const card = (x) => page.locator(`[data-card-id="${x.id}"]`);
 await card(a).waitFor();
 await sleep(500);
-const at = (x) => card(x).evaluate((el) => ({ x: parseFloat(el.style.left), y: parseFloat(el.style.top) }));
+// Its place on the board. During a drag the engine draws it beside that, with `translate`.
+const at = (x) =>
+  card(x).evaluate((el) => {
+    const [dx = 0, dy = 0] = el.style.translate.split(' ').map((v) => parseFloat(v) || 0);
+    return { x: parseFloat(el.style.left) + dx, y: parseFloat(el.style.top) + dy };
+  });
 const line = () => page.locator('.arrow-line').first().evaluate((el) => ['x1', 'y1', 'x2', 'y2'].map((k) => +el.getAttribute(k)).join());
 const same = (p, x, y) => Math.abs(p.x - x) <= 1 && Math.abs(p.y - y) <= 1;
 const pull = async (x, dx, dy) => {
@@ -38,6 +43,29 @@ const from = await pull(a, 120, 60);
 check(same(await at(a), 220, 160), 'the card is under the pointer during the drag', JSON.stringify(await at(a)));
 const line1 = await line();
 check(line1 !== line0, 'its arrow follows during the drag');
+// In the same frame, not one later. Straight down, where the arrow leaves from the card's lower edge. A resize observer
+// looks after everything that the frame's own callbacks did, just before the browser draws.
+await page.evaluate((id) => {
+  const probe = document.body.appendChild(document.createElement('div'));
+  probe.style.cssText = 'position:fixed;width:1px;height:1px;visibility:hidden';
+  const el = document.querySelector(`[data-card-id="${id}"]`);
+  const arrow = document.querySelector('.arrow-line');
+  const seen = (window.seen = []);
+  const top = () => parseFloat(el.style.top) + (parseFloat(el.style.translate.split(' ')[1]) || 0);
+  new ResizeObserver(() => seen.push([top(), +arrow.getAttribute('y1') - top() - el.offsetHeight])).observe(probe);
+  const tick = (i) => {
+    probe.style.width = `${1 + (i % 2)}px`;
+    window.ticking = requestAnimationFrame(() => tick(i + 1));
+  };
+  tick(0);
+}, a.id);
+for (let i = 1; i <= 20; i++) await page.mouse.move(from.x + 120, from.y + 60 + i * 8);
+for (let i = 19; i >= 0; i--) await page.mouse.move(from.x + 120, from.y + 60 + i * 8);
+const seen = await page.evaluate(() => (cancelAnimationFrame(window.ticking), window.seen));
+const moving = seen.filter(([top], i) => i && top !== seen[i - 1][0]);
+const apart = moving.filter(([, gap]) => Math.abs(gap) > 1.5);
+check(moving.length > 10 && !apart.length, 'card and arrow move in the same frame', `${apart.length} of ${moving.length} frames apart: ${JSON.stringify(apart.slice(0, 4))}`);
+await sleep(80);
 // The board is drawn again: another device writes in this very card and adds one.
 await api('PATCH', '/api/cards', { cards: [{ id: a.id, data: { html: 'A, changed elsewhere' } }] });
 await make([note(100, 600, 'new from elsewhere')]);

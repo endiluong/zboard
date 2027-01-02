@@ -48,60 +48,12 @@ const cardPatch = ({ parent, order, ...rest }) => ({ ...rest, ...(parent !== und
 const sameIds = (a, b) => a.size === b.size && [...a].every((id) => b.has(id));
 
 /**
- * Moves the dragged cards on the page, once per frame, without touching `cards`: on a big board that list takes
- * longer to copy and sort than the move itself. It writes the same `left` and `top` as Cards.jsx does, and `cards`
- * gets them on the drop. onDraw(ids): after each time, to measure them, so the arrows follow.
- */
-function createDragDrawing({ nodeOf, onDraw }) {
-  const nodes = new Map();
-  let places = new Map(); // id -> { x, y }
-  let frame = 0;
-  const find = (id) => {
-    if (!nodes.get(id)?.isConnected) nodes.set(id, nodeOf(id));
-    return nodes.get(id);
-  };
-  function write() {
-    cancelAnimationFrame(frame);
-    frame = 0;
-    for (const [id, { x, y }] of places) {
-      const node = find(id);
-      if (!node || node.classList.contains('in-column')) continue; // not out of its column on the page yet
-      node.style.left = `${x}px`;
-      node.style.top = `${y}px`;
-    }
-  }
-  function draw() {
-    if (!places.size) return;
-    write();
-    onDraw(places.keys());
-  }
-  return {
-    to(next) {
-      places = next;
-      frame ||= requestAnimationFrame(draw);
-    },
-    /** At once: after a render, which can put in new elements, and before the browser shows it. */
-    draw,
-    /** Where they stay. What React has as their place may be the same as before the drag, and then it writes nothing. */
-    end(last) {
-      places = last;
-      write();
-      places = new Map();
-      nodes.clear();
-    },
-    stop: () => cancelAnimationFrame(frame),
-  };
-}
-
-/**
  * Shows in Board.jsx what the engine's gestures do, through its own setters, and answers the handlers
  * for the canvas and the toolbar. `app` is Board.jsx's side of it, new on every render.
  */
 export function useBoardInput(engine, app) {
   const latest = useRef(app);
   latest.current = app;
-  const drawing = useRef(null);
-  drawing.current ??= createDragDrawing({ nodeOf: (id) => latest.current.cardNode(id), onDraw: (ids) => latest.current.measure(ids) });
   const telling = useRef(false); // the engine is being told, so what it answers is no news
 
   // The selection lives in both. What the app selects goes to the engine once the engine has the cards.
@@ -115,11 +67,11 @@ export function useBoardInput(engine, app) {
   useEffect(() => {
     const now = () => latest.current;
     let shown = engine.getState();
-    let drag = null; // { ids, start, old, at, over, done }: the cards as picked up, for drawing and for putting back; where they are now, and where they were dropped
+    let drag = null; // { ids, start, old, by, over, done }: the cards as picked up, for drawing and for putting back, and how far they are
 
     const pickUp = (dragging) => {
       const { S } = now();
-      drag = { ids: [...dragging.keys()], start: new Map(), old: new Map(), at: new Map(), over: null, done: null };
+      drag = { ids: [...dragging.keys()], start: new Map(), old: new Map(), by: null, over: null, done: false };
       const lifted = {};
       for (const [id, { x, y, w, z, parent }] of dragging) {
         const c = S.current.cards[id];
@@ -165,8 +117,7 @@ export function useBoardInput(engine, app) {
       const { ids, start, old } = drag;
       if (moved) {
         const { dx, dy } = moved;
-        drag.at = new Map([...start].map(([id, { x, y }]) => [id, { x: Math.round(x + dx), y: Math.round(y + dy) }]));
-        drawing.current.to(drag.at);
+        drag.by = moved;
         const target = engine.getState().dropTarget;
         const over = target?.kind === 'board' ? target.data.el : null;
         if (over === drag.over) return;
@@ -181,7 +132,6 @@ export function useBoardInput(engine, app) {
       // Over. The state and the drop have been told already.
       if (drag.over) delete drag.over.dataset.dropInto;
       a.shrinkDragged({ ids, start }, null);
-      drawing.current.end(drag.done || old);
       if (!drag.done) {
         // Cancelled: back to where they were. Another device may have moved one meanwhile, and the drag drew over
         // that, so the board is read again.
@@ -208,12 +158,15 @@ export function useBoardInput(engine, app) {
         const a = now();
         const { cards, sel } = a.S.current;
         const { start } = drag;
-        // A card that goes into a column or a board gets its place from there: until then it stays where it was let go.
-        drag.done = new Map(drag.at);
-        if (!commit.dropTarget) for (const { id, x, y } of commit.patches) if (drag.done.has(id)) drag.done.set(id, { x, y });
+        drag.done = true;
         const has = (p) => cards[p.id]; // deleted by another device meanwhile
         const back = commit.before.filter(has).map(cardPatch);
         const target = commit.dropTarget;
+        if (target) {
+          // Until it has its place in there, a card stays where it was let go.
+          const { dx, dy } = drag.by;
+          a.setCards((p) => ({ ...p, ...Object.fromEntries([...start].filter(([id]) => p[id]).map(([id, { x, y }]) => [id, { ...p[id], x: Math.round(x + dx), y: Math.round(y + dy) }])) }));
+        }
         if (target?.kind === 'board') {
           a.suckInto({ ids: drag.ids }, target.data.el);
           a.moveCards(back.map((p) => ({ board_id: a.boardId, ...p })), target.id, start);
@@ -240,7 +193,6 @@ export function useBoardInput(engine, app) {
       // and anything else ends without a result. Nothing is drawn any more: the page's elements are gone.
       stopState();
       stopFrames();
-      drawing.current.stop();
       const end = engine.getState().gesture === 'drag' ? engine.pointerUp : engine.pointerCancel;
       for (const e of last.values()) end(e);
       stops.forEach((stop) => stop());
@@ -248,8 +200,6 @@ export function useBoardInput(engine, app) {
   }, [engine]);
 
   return {
-    /** Puts the dragged cards where the pointer has them, after a render. */
-    drawDrag: () => drawing.current.draw(),
     onPointerDown(e) {
       const { S, rects, idAt, isMac, space, stopTyping, searchTag } = latest.current;
       if (e.target.closest('.ctx-menu')) return;
