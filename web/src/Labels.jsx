@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from './api.js';
 import { Icon } from './icons.jsx';
+import { textWidth } from './measure.js';
 
 // Labels are short names on cards. Each name always gets the same colour.
 const LABEL_COLORS = ['#c45ba0', '#e2553f', '#d97a2b', '#b58a12', '#3f9b5e', '#2f9a9c', '#4f6fd8', '#8a5cc9'];
@@ -42,21 +43,7 @@ export function LabelChips({ labels, fit, counted }) {
 // { w, shown }, and squeezed (see LabelChips).
 const CHIP_PAD = 16;
 const CHIP_GAP = 4;
-let ctx = null;
-const textWidths = new Map();
-function chipWidth(label) {
-  let tw = textWidths.get(label);
-  if (tw == null) {
-    if (!ctx) {
-      ctx = document.createElement('canvas').getContext('2d');
-      ctx.font = `600 12px ${getComputedStyle(document.body).fontFamily || 'sans-serif'}`;
-    }
-    tw = Math.ceil(ctx.measureText(label).width) + 1;
-    if (textWidths.size > 2000) textWidths.clear();
-    textWidths.set(label, tw);
-  }
-  return tw + CHIP_PAD;
-}
+const chipWidth = (label) => Math.ceil(textWidth(label, 12)) + 1 + CHIP_PAD;
 // Rows the chips take in `room` px, and how many fit with a "+N" chip after them.
 function pack(widths, room) {
   let rows = 1;

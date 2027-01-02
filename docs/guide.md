@@ -24,7 +24,7 @@ Everything about using, installing and looking after ZBoard. For the short versi
   drawings, styled arrows, colours, undo, live sync between devices.
 - **Actions**: selecting a card flips the left toolbar (the bottom bar on a phone) to that card's actions;
   click empty board or Done to flip back. Images: Draw on, Edit (crop and rotate, kept on the card,
-  the file is untouched), Caption, Color, Labels, More (open, download original or with its drawing, replace image,
+  the file is untouched), Caption (a short one shows as a title over the picture, a long one under it), Color, Labels, More (open, download original or with its drawing, replace image,
   duplicate, copy, front/back, delete). Arrows: colour, start/end heads, label, dashed, weight.
 - **Board covers**: a board card has an icon, text or picture cover and shows how many cards it holds. A picture
   cover (one of the board's own pictures, from Cover → Picture) makes the board card look like a picture card.
