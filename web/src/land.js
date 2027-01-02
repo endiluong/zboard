@@ -2,6 +2,7 @@
 // arranged before. Nobody drew that board here, so how tall its cards are is worked out from their
 // data and rounded up: a gap that is a bit too big is fine, a covered card is not.
 import { widthOf } from './Cards.jsx';
+import { shapeOf, titleOver } from './cardSizes.js';
 import { labelTag } from './Labels.jsx';
 import { isPdf } from './pdf.js';
 import { isVideo } from './video.js';
@@ -13,22 +14,22 @@ const GAP = 12; // least space around a card that comes out of a column
 const IN_COLUMN = 22; // a card in a column is this much narrower than the column
 
 // The text that decides a card's height, with the class that styles it: laid out for real in `heights`.
-function textOf({ type, data }) {
+function textOf(card, w, files) {
+  const { type, data } = card;
   if (type === 'note') return ['note-body rich', sanitize(data.html)];
   if (type === 'color') return ['color-name', escapeHtml(data.name || 'name')];
-  if ((type === 'image' || type === 'file') && data.caption) return ['caption', escapeHtml(data.caption)];
+  if ((type === 'image' || type === 'file') && data.caption && !titleOver(card, w, files[data.fileId])) return ['caption', escapeHtml(data.caption)];
   return null;
 }
 
 // Everything but that text, from the sizes in styles.css. A picture whose size isn't known counts as a tall one.
-function restOf({ type, data, child }, w, files) {
+function restOf(card, w, files) {
+  const { type, data, child } = card;
   const labels = data.labels?.length && type !== 'image' && type !== 'file' ? 22 * Math.ceil(data.labels.reduce((sum, l) => sum + labelTag(l).length * 9 + 20, 0) / Math.max(60, w - 24)) + 12 : 0;
   const f = files[data.fileId];
   if (type === 'image') {
-    const turned = (data.rotate || 0) % 180;
-    const crop = data.crop || { w: 1, h: 1 };
-    const tall = f?.width && f?.height ? ((turned ? f.width : f.height) * crop.h) / ((turned ? f.height : f.width) * crop.w) : 2;
-    return Math.max(40, w * tall) + (data.source_url ? 40 : 0);
+    const over = data.caption && titleOver(card, w, f); // then the site is on the picture too
+    return Math.max(40, w * (shapeOf(data, f) || 2)) + (data.source_url && !over ? 40 : 0);
   }
   if (type === 'file') {
     const most = isPdf(f) ? 1.5 : !f || isVideo(f) ? 1.8 : 0.75;
@@ -52,7 +53,7 @@ function heights(list, files) {
   const box = document.createElement('div');
   box.style.cssText = 'position: absolute; left: 0; top: 0; visibility: hidden; contain: strict;';
   const texts = list.map(({ card, w }) => {
-    const text = textOf(card);
+    const text = textOf(card, w, files);
     if (!text) return null;
     const el = document.createElement('div');
     el.className = text[0];
