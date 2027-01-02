@@ -23,7 +23,13 @@ await fetch(BASE + '/api/boards/root/cards', { method: 'POST', headers: { cookie
 // --disable-gpu --disable-software-rasterizer: without them headless Chromium in WSL never runs
 // requestAnimationFrame and every click hangs waiting for the element to be stable.
 const browser = await chromium.launch({ headless: true, args: ['--disable-gpu', '--disable-software-rasterizer'] });
-const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+// Without the windows that show a new browser how things work.
+const open = async (options) => {
+  const context = await browser.newContext(options);
+  await context.addInitScript(() => localStorage.setItem('zb:howto', 'all'));
+  return context.newPage();
+};
+const page = await open({ viewport: { width: 1280, height: 800 } });
 page.on('pageerror', (e) => console.log('  page error:', e.message));
 await page.goto(BASE + '/');
 await page.fill('input[type=password]', 'testpw');
@@ -133,7 +139,7 @@ check(await page.evaluate(() => document.activeElement?.getAttribute('aria-label
 check((await page.locator('.search-results li:not(.sr-empty)').count()) >= 1, 'and the results show');
 
 // 7. Phone: the failure reads as one centred line of text with the button inline.
-const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
+const phone = await open({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 await phone.goto(BASE + '/');
 await phone.fill('input[type=password]', 'testpw');
 await phone.click('button[type=submit]');

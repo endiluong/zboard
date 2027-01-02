@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { DEMO } from './demo.js';
 import DrawLayer from './Draw.jsx';
+import { useHowTo } from './howto.js';
 import { Icon } from './icons.jsx';
 import { rotatedImgStyle } from './ImageEditor.jsx';
 import { inkView, strokePath, wholePictureInk } from './ink.js';
@@ -25,6 +26,7 @@ export default function ImageViewer({ fileId, name, card: live, onSaveInk, onClo
   if (live) last.current = live;
   const card = last.current;
   const data = card?.data;
+  useHowTo('picture', !!card && owns(card));
   const [draw, setDraw] = useState(null); // while drawing: { unit, ...startInk }; strokes are in screen pixels of the fitted picture (unit = its scale)
   const rot = (draw || data)?.rotate || 0; // turned elsewhere while drawing: it stays as it was drawn on
   // Its size as shown, turned.

@@ -4,6 +4,7 @@ import { bootDone } from './boot.js';
 import { DEMO } from './demo.js';
 import './theme.css';
 import './styles.css';
+import './howto.css';
 
 const root = createRoot(document.getElementById('root'));
 

@@ -551,8 +551,18 @@ function ExtensionSection() {
   );
 }
 
+// The short films of everything the board can do (HowTo.jsx).
+const HelpSection = ({ onHelp }) => (
+  <section className="menu-section">
+    <h4>Help</h4>
+    <div className="menu-buttons">
+      <button onClick={onHelp}>How everything works</button>
+    </div>
+  </section>
+);
+
 // Everybody but master: who they are, and the way out.
-function SmallMenu({ onClose, onLogout }) {
+function SmallMenu({ onClose, onHelp, onLogout }) {
   const { name, role, arrange } = whoAmI();
   return (
     <div className="overlay clear" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -561,6 +571,7 @@ function SmallMenu({ onClose, onLogout }) {
           <h4>Colours</h4>
           <ThemeChoice />
         </section>
+        <HelpSection onHelp={onHelp} />
         <section className="menu-section">
           <h4>Signed in as {name}</h4>
           <p className="muted">{role === 'visitor' ? 'You can look at every board, but not change anything.' : `You can add cards and change the ones you made. ${arrange ? 'Other cards you can move and label, but not change.' : 'Other cards stay as they are.'} Nothing can be deleted.`}</p>
@@ -577,7 +588,7 @@ export default function Menu(props) {
   return isMaster() ? <MasterMenu {...props} /> : <SmallMenu {...props} />;
 }
 
-function MasterMenu({ boardId, boardTitle, onClose, onHistory, onLogout }) {
+function MasterMenu({ boardId, boardTitle, onClose, onHistory, onHelp, onLogout }) {
   const [stats, setStats] = useState(null);
   const [cleanupBusy, setCleanupBusy] = useState(false); // pauses the Google Drive buttons
 
@@ -592,6 +603,7 @@ function MasterMenu({ boardId, boardTitle, onClose, onHistory, onLogout }) {
           <h4>Colours</h4>
           <ThemeChoice />
         </section>
+        <HelpSection onHelp={onHelp} />
         <section className="menu-section">
           <h4>Stats</h4>
           {stats ? (

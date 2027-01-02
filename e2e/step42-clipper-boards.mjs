@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { api, BASE, check, done, PASSWORD, sleep, solidPng } from './lib.mjs';
+import { api, BASE, check, done, PASSWORD, sleep, solidPng, noHowTo } from './lib.mjs';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PW || 'playwright-core');
 const SITE = `http://localhost:${process.env.SITE_PORT || 4602}`;
@@ -41,6 +41,7 @@ const ctx = await chromium.launchPersistentContext(profile, {
   viewport: { width: 1200, height: 800 },
   args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
 });
+await noHowTo(ctx);
 const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent('serviceworker'));
 await sw.evaluate(({ server, token }) => chrome.storage.local.set({ server, token, board: 'root' }), { server: BASE, token });
 

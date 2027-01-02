@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { api, BASE, check, done, PASSWORD, sleep, solidPng as png } from './lib.mjs';
+import { api, BASE, check, done, PASSWORD, sleep, solidPng as png, noHowTo } from './lib.mjs';
 
 const { chromium } = createRequire(import.meta.url)(process.env.PW || 'playwright-core');
 const SITE = `http://localhost:${process.env.SITE_PORT || 4600}`;
@@ -58,6 +58,7 @@ const ctx = await chromium.launchPersistentContext(profile, {
   viewport: { width: 1440, height: 900 },
   args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
 });
+await noHowTo(ctx);
 const sw = ctx.serviceWorkers()[0] || (await ctx.waitForEvent('serviceworker'));
 const extId = sw.url().split('/')[2];
 check(/^chrome-extension:\/\//.test(sw.url()), 'extension loads (MV3 service worker running)');

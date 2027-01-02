@@ -47,6 +47,7 @@ Z's server on :3000 and the mini PC are prod: never driven, never restarted, nev
 - Run a repo e2e script: `cd e2e && PW=$PWD/node_modules/playwright-core ZB_URL=$URL SHOT_DIR=$RUN_DIR/<feature> node --require $H/zv-pw-wsl.cjs stepNN.mjs`. Each prints `PASS`/`FAIL` lines and `FAILS=<n>`; exit code 1 on any fail. Each needs a fresh empty data dir: stop and start the app between scripts.
 - Live drive scripts: `$H/drive-<feature>.mjs`, run as `ZB_URL=$URL OUT=$RUN_DIR/<feature> PW=$PWD/e2e/node_modules/playwright-core node $H/drive-<feature>.mjs`.
 - Handles: login is `input[type=password]` + `button[type=submit]`, then `.canvas`; search panel `.search-panel`, results `.search-results li`, empty state `.sr-empty`; toolbar `.toolbar`; the left toolbar flips to card actions when a card is selected (`.toolbar.show-actions`, Esc flips back).
+- First visit: a browser that has seen nothing gets the "How it works" window (`dialog.howto`) on the board, and once more on each screen it opens. `e2e/lib.mjs` turns it off; elsewhere use `addInitScript(() => localStorage.setItem('zb:howto', 'all'))`, or press `Escape`.
 - Seed data: `POST /api/login {"password":"testpw"}` for a cookie, then `POST /api/boards/root/cards {"cards":[{"type":"note","x":60,"y":60,"data":{"html":"<p>text</p>"}}]}`.
 
 ## Evidence

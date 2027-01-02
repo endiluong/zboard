@@ -5,6 +5,8 @@ import Board from './Board.jsx';
 import { saveBoardName } from './boardCache.js';
 import { bootDone } from './boot.js';
 import History from './History.jsx';
+import { useHowTo } from './howto.js';
+import HowTo, { Help } from './HowTo.jsx';
 import Keys, { NotFound } from './Keys.jsx';
 import Menu from './Menu.jsx';
 import { isMaster, setMe } from './role.js';
@@ -60,6 +62,7 @@ export default function App() {
   const [info, setInfo] = useState({ board: null, breadcrumbs: [] });
   const [search, setSearch] = useState(null);
   const [menu, setMenu] = useState(false);
+  const [help, setHelp] = useState(false);
   const [savedOpen, setSavedOpen] = useState(false); // false, true (opened by hand) or 'auto'
   const [clipCount, setClipCount] = useState(0);
   // Saved items open by themselves on a board that has some, once per visit: closing the panel
@@ -80,6 +83,7 @@ export default function App() {
     },
     [route.board]
   );
+  useHowTo('saved', savedOpen === true && isMaster()); // opened by hand
   const closeHistory = useCallback(() => setHistoryOpen(false), []);
 
   useEffect(() => {
@@ -172,8 +176,9 @@ export default function App() {
         onClipCount={onClipCount}
       />
       {search && <Search initial={search} boardId={route.board} boardTitle={info.board?.title} onClose={() => setSearch(null)} />}
-      {menu && <Menu boardId={route.board} boardTitle={info.board?.title} onClose={() => setMenu(false)} onHistory={() => (setMenu(false), setHistoryOpen(true))} onLogout={logout} />}
+      {menu && <Menu boardId={route.board} boardTitle={info.board?.title} onClose={() => setMenu(false)} onHistory={() => (setMenu(false), setHistoryOpen(true))} onHelp={() => (setMenu(false), setHelp(true))} onLogout={logout} />}
       {historyOpen && <History onClose={closeHistory} />}
+      {help ? <Help onClose={() => setHelp(false)} /> : <HowTo />}
     </div>
   );
 }

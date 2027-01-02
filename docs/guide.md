@@ -40,6 +40,9 @@ Everything about using, installing and looking after ZBoard. For the short versi
   Edge) and drops the picked colour beside the picture.
 - **Zoom**: −, +, the zoom level (click for 100%) and Fit to screen (Shift+1) sit bottom right. Big
   boards stay smooth: the board moves as one GPU layer, and far out it is drawn as a single picture.
+- **Help**: the first time a screen is opened in a browser, a window shows how it works with short films: six on
+  the first board, one for drawing, an opened picture, a PDF, cropping, Saved items and History. All of them are in
+  **Menu → Help**, with a mouse on a computer and with a finger on a phone.
 - **Light and dark**: the switch with a sun and a moon in the top bar (on a phone in the Menu). It starts light;
   **Menu → Colours** can also follow the device. Each browser keeps its own choice. Cards keep the colours you gave
   them, a little softer in the dark, and black ink on the board shows as light gray there (on pictures and PDFs it
